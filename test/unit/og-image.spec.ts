@@ -47,6 +47,7 @@ describe('giftIdOfOgImage', () => {
     expect(giftIdOfOgImage(`/_og/d/c_Home,component_Gift,id_${ID}.png`)).toBeNull()
     expect(giftIdOfOgImage(`/_og/d/c_Gift,id_${ID},id_${ID}.png`)).toBeNull()
     expect(giftIdOfOgImage(`/_og/d/c_Gift,id_${ID},props_eyJpZCI6IngifQ.png`)).toBeNull()
+    expect(giftIdOfOgImage(`/_og/d/c_Home,component__Gift,id_${ID}.png`)).toBeNull()
   })
 
   it('refuses every other route under /_og/', () => {

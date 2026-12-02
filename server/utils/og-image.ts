@@ -35,7 +35,7 @@ export function giftIdOfOgImage(pathname: string): string | null | undefined {
   for (const part of match[1]!.replace(ENCODED_COMMA, ',').split(PARAM_SEPARATOR)) {
     const separator = KEY_SEPARATOR.exec(part)
     if (!separator) {
-      continue
+      return null
     }
     const index = separator.index + separator[1]!.length
     const key = part.slice(0, index)
