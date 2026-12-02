@@ -1,0 +1,45 @@
+import type { Gift, GiftKind } from '#shared/types/gift'
+import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
+
+/** Wording for gifts, shared by the canvas tags, the list and the gift page. */
+export function useGiftText() {
+  function kindName(kind: GiftKind): string {
+    return kind === 'present' ? 'Present' : 'Ornament'
+  }
+
+  /** Who a gift is from: the sender's login, or Santa for an anonymous gift. */
+  function sender(gift: Gift): string {
+    return gift.anonymous ? 'Santa' : gift.from.login
+  }
+
+  /** One sentence that carries everything a tag shows. */
+  function summary(gift: Gift): string {
+    if (gift.kind === 'present') {
+      const since = gift.anonymous ? '' : `, sponsoring since ${gift.since}${gift.isNew ? ', new this Christmas' : ''}`
+      return `Present for ${gift.to.login} from ${sender(gift)}${since}.`
+    }
+    return `Ornament for ${gift.to.login} from ${sender(gift)}: “${ORNAMENT_MESSAGES[gift.message]}”`
+  }
+
+  /** The line under a gift tag's names. Nothing an anonymous gift withholds. */
+  function tagLine(gift: Gift): string {
+    if (gift.kind === 'ornament') return `“${ORNAMENT_MESSAGES[gift.message]}”`
+    if (gift.anonymous) return 'A sponsorship'
+    return gift.isNew ? `Sponsoring since ${gift.since}, new this Christmas` : `Sponsoring since ${gift.since}`
+  }
+
+  function title(gift: Gift): string {
+    return `${kindName(gift.kind)} for ${gift.to.login}`
+  }
+
+  /** Short enough for a document title with the site name, even for a 39-character login. */
+  function pageTitle(gift: Gift): string {
+    return `${gift.to.login}’s ${gift.kind}`
+  }
+
+  function placedOn(gift: Gift): string {
+    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(gift.placedAt))
+  }
+
+  return { kindName, sender, summary, tagLine, title, pageTitle, placedOn, message: (key: keyof typeof ORNAMENT_MESSAGES) => ORNAMENT_MESSAGES[key] }
+}

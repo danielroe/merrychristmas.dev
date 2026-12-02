@@ -1,0 +1,7 @@
+/* The theme's fonts, as in shared/utils/art/style.ts. Set in a stylesheet so @nuxt/fonts adds a fallback sized to match each web font. */
+:root {
+  --font-wordmark: "Jacquard 24", "Jersey 10", serif;
+  --font-display: "Jersey 10", "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --font-label: "Jersey 10", "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+}

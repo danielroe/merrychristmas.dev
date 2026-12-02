@@ -1,0 +1,83 @@
+import type { OrnamentMessageKey } from '../utils/ornament-messages'
+
+export type GiftKind = 'present' | 'ornament'
+
+export interface GiftParty {
+  login: string
+  type: 'User' | 'Organization'
+  avatarUrl: string
+  /** The Bluesky handle the account's public GitHub profile lists, without the leading `@`. Recipients only. */
+  bluesky?: string
+  /** The X handle the account's public GitHub profile lists, without the leading `@`. Recipients only. */
+  x?: string
+  /** Whether the account has a GitHub Sponsors listing, when known. Recipients on the gift route only. */
+  hasSponsorsListing?: boolean
+}
+
+interface GiftBase {
+  /** Public ID: 20 lowercase hex characters. Seeds the gift's appearance and position. */
+  id: string
+  kind: GiftKind
+  /** ISO 8601 timestamp, truncated to the UTC day. */
+  placedAt: string
+}
+
+/** An anonymous present names its recipient and never its sender, the year it started or whether it is new. */
+export interface AnonymousPresent extends GiftBase {
+  kind: 'present'
+  anonymous: true
+  to: GiftParty
+}
+
+/** An anonymous ornament names its recipient and never its sender. */
+export interface AnonymousOrnament extends GiftBase {
+  kind: 'ornament'
+  anonymous: true
+  to: GiftParty
+  message: OrnamentMessageKey
+}
+
+export type AnonymousGift = AnonymousPresent | AnonymousOrnament
+
+export interface OpenPresent extends GiftBase {
+  kind: 'present'
+  anonymous: false
+  to: GiftParty
+  from: GiftParty
+  /** Year the sponsorship started. */
+  since: number
+  /** Whether the sponsorship was created on or after 1 December 2026. */
+  isNew: boolean
+}
+
+export interface OpenOrnament extends GiftBase {
+  kind: 'ornament'
+  anonymous: false
+  to: GiftParty
+  from: GiftParty
+  message: OrnamentMessageKey
+}
+
+export type Gift = AnonymousGift | OpenPresent | OpenOrnament
+
+export interface TreeStats {
+  presents: number
+  ornaments: number
+  /** Presents whose sponsorship was created on or after 1 December 2026. */
+  newThisChristmas: number
+}
+
+/** Response of `GET /api/tree`. The order of the IDs carries no meaning. */
+export interface TreeSnapshot {
+  stats: TreeStats
+  presents: string[]
+  ornaments: string[]
+}
+
+/** Response of `GET /api/gifts`. */
+export interface GiftPage {
+  items: Gift[]
+  nextCursor: string | null
+}
+
+export const GIFT_ID_PATTERN = /^[0-9a-f]{20}$/

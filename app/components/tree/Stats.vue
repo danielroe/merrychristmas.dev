@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import type { TreeStats } from '#shared/types/gift'
+import { statRows } from '#shared/utils/art/stats'
+
+const { stats, thinned = false } = defineProps<{
+  stats: TreeStats | null | undefined
+  /** Whether the tree's far view is leaving some gifts out. */
+  thinned?: boolean
+}>()
+
+const copy = useTreeCopy()
+const locale = useTreeLocale()
+const rows = computed(() => statRows(stats, locale.value, 'en-GB'))
+</script>
+
+<template>
+  <div class="tree-stats-plate frame">
+    <dl
+      class="tree-stats"
+      :aria-busy="stats ? undefined : 'true'"
+    >
+      <div
+        v-for="row in rows"
+        :key="row.icon"
+        class="tree-stats__row"
+        :class="`tree-stats__row--${row.icon}`"
+      >
+        <dt>
+          <TreeStatIcon
+            :icon="row.icon"
+            :scale="row.icon === 'light' ? 3 : 2"
+          />
+          <span class="visually-hidden">{{ copy.statTerms[row.icon] }}</span>
+        </dt>
+        <dd>
+          <span class="tree-stats__value">{{ row.value }}</span>{{ ' ' }}<span class="tree-stats__label">{{ row.label }}</span>
+        </dd>
+      </div>
+    </dl>
+    <p
+      class="tree-stats__more"
+      :class="{ 'tree-stats__more--shown': thinned }"
+    >
+      <template v-if="thinned">
+        {{ copy.thinned }}
+      </template>
+    </p>
+  </div>
+</template>
+
+<style scoped>
+.tree-stats-plate {
+  padding: 0.625rem 1rem 0.75rem;
+  max-width: 22rem;
+}
+
+.tree-stats {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+}
+
+.tree-stats__row {
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  align-items: center;
+  column-gap: 0.625rem;
+}
+
+.tree-stats dt {
+  display: grid;
+  place-items: center;
+}
+
+.tree-stats dd {
+  margin: 0;
+  line-height: 1.25;
+}
+
+.tree-stats__value {
+  font-family: var(--font-label);
+  font-size: 1.75rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tree-stats__label {
+  font-size: 0.9375rem;
+  color: var(--color-text-soft);
+}
+
+.tree-stats__row--light .tree-stats__value {
+  display: block;
+  font-size: 3rem;
+  color: var(--color-accent-strong);
+}
+
+.tree-stats__more {
+  min-height: calc(1lh + 0.375rem + var(--unit));
+  box-sizing: border-box;
+  margin-top: 0.5rem;
+  padding-top: 0.375rem;
+  border-top: var(--unit) solid transparent;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.tree-stats__more--shown {
+  border-top-color: var(--color-line);
+}
+
+@media (width < 40rem) {
+  .tree-stats-plate {
+    padding: 0.375rem 0.625rem 0.5rem;
+    max-width: none;
+  }
+
+  .tree-stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .tree-stats__row {
+    grid-template-columns: 1.75rem 1fr;
+    align-items: start;
+    column-gap: 0.375rem;
+  }
+
+  .tree-stats dt {
+    min-height: 1.5rem;
+  }
+
+  .tree-stats__value,
+  .tree-stats__row--light .tree-stats__value {
+    display: block;
+    font-size: 1.5rem;
+  }
+
+  .tree-stats__label {
+    display: block;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+  }
+
+  .tree-stats__more {
+    margin-top: 0.25rem;
+    padding-top: 0.25rem;
+  }
+}
+</style>
