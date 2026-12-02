@@ -1,24 +1,71 @@
-# Nuxt Site Template
+# merrychristmas.dev
 
-A starting point for a Nuxt site, with linting, type checking, unit/component tests (Vitest), browser tests (Playwright) and OG images already configured. It runs on Node 26 and the Nuxt 5 nightly.
+Merry Christmas and much love!
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
+Sign in with GitHub, and you can place GitHub sponsorships as pixel-art presents under a tree, or thank-yous as ornaments.
 
 ## Setup
 
 ```bash
 pnpm install
-cp .env.example .env # then fill in NUXT_APP_SECRET
+cp .env.example .env
+pnpm dev
 ```
 
-`NUXT_APP_SECRET` signs OG image URLs. Development generates a throwaway secret, but a production build does not, so OG image requests return a 500 until it is set. Generate one with `openssl rand -base64 32`.
+The development server starts on `http://localhost:3000`. If you want to sign-in, you'll need to create a GitHub OAuth app.
 
-## Development
+## Environment variables
 
-Start the development server on `http://localhost:3000`:
+| Variable | Needed | What it does |
+| --- | --- | --- |
+| `NUXT_APP_SECRET` | In production | Signs share image URLs and seals sign-in sessions. Generate one with `openssl rand -base64 32`. |
+| `NUXT_GIFT_ID_SECRET` | In production | Keys every gift's public ID. Never change it once gifts exist, or every gift's ID and link changes. |
+| `NUXT_OAUTH_GITHUB_CLIENT_ID` | For sign-in | The GitHub OAuth app's client ID. |
+| `NUXT_OAUTH_GITHUB_CLIENT_SECRET` | For sign-in | The GitHub OAuth app's client secret. |
+| `DATABASE_URL` | On Vercel | Postgres (Neon). When unset, an in-process PGlite database is used, which is empty on every start. |
+| `NUXT_TOTALS_ACCOUNT_IDS` | No | GitHub account IDs, separated by commas, that may read the sponsorship totals at `/api/account/totals` and on `/me`. |
+| `DISCOVER_MAX_SCANS` | No | How many dependency scans the site runs at once, across every instance. Defaults to 20. |
+| `NUXT_PUBLIC_REMOVAL_CONTACT` | No | The address for removal requests on the privacy page. Defaults to `daniel@roe.dev`. |
+| `NUXT_PUBLIC_GIFTS_API_BASE` | No | Development only: points the tree at a fixture dataset instead of `/api`. |
+
+The OAuth app requests the `read:user` scope. Its callback URL is `<site>/auth/github`, and GitHub accepts a localhost callback on any port.
+
+## Data
+
+Postgres is migrated during the build, and requires `DATABASE_URL` to be set. The server will check to make sure every migration has been applied on the first query.
+
+After changing `server/database/schema.ts`, run:
 
 ```bash
-pnpm dev
+pnpm db:generate
+```
+
+> [!NOTE]
+> `/api/gifts` and `/api/gifts/:id` will reflect a change at once, but `/api/tree` may be cached for up to 15 seconds.
+
+## Tree scene
+
+The tree, the gift list and the gift pages read the gift API from `/api`, but in development you can point it at generated fixtures if you want:
+
+```bash
+NUXT_PUBLIC_GIFTS_API_BASE=/_fixtures/api/medium pnpm dev
+```
+
+The size is `empty`, `one`, `small`, `medium`, `large` (50,000 presents and 20,000 ornaments), `<presents>x<ornaments>`, or `<presents>x<ornaments>x<new>` to set how many presents are new this Christmas.
+
+To measure frame times with the large dataset:
+
+```bash
+TREE_PERF=1 pnpm exec playwright test tests/perf.spec.ts
+```
+
+## Terminal tree
+
+If you curl the site, you'll get the live tree. 🎄
+
+```bash
+curl -L merrychristmas.dev
+curl -L 'merrychristmas.dev/?plain'  # without colour codes
 ```
 
 ## Testing
@@ -31,25 +78,18 @@ pnpm test:nuxt     # vitest, nuxt environment in a browser
 pnpm test:browser  # playwright
 ```
 
-`test:nuxt` and `test:browser` drive a real Chromium, so install it once with `pnpm exec playwright install chromium chromium-headless-shell`.
+`test:nuxt` and `test:browser` need Chromium to be installed with `pnpm exec playwright install chromium chromium-headless-shell`. The browser tests use a fake GitHub and an in-process database, so network access isn't required.
 
-Browser snapshots were generated on Linux, so they are only asserted in CI and inside the Playwright container. To update them locally, run:
+Browser snapshots are (re)generated on Linux, which you can do via Docker locally:
 
 ```bash
 pnpm test:browser:update
 ```
 
-## Production
+## Deploying
 
 ```bash
 pnpm build     # build for production
-pnpm generate  # prerender to .output/public, including HTML validation
 pnpm preview   # preview the production build locally
+pnpm generate  # check that every page prerenders; the site itself needs a server
 ```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
-
-## Before deploying
-
-- Set the real site URL in `nuxt.config.ts` (`site.url`). It is used for absolute `og:image` URLs, and `example.com` is a placeholder.
-- Replace `public/robots.txt` and the OG image component in `app/components/OgImage/Site.takumi.vue`, which is selected with `defineOgImage('SiteTakumi', ...)`.
