@@ -1,0 +1,90 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Page } from '@playwright/test'
+import type { FakeRequest, FakeWorld } from '../../test/fixtures/github/fake-github'
+import { createWorld } from '../../test/fixtures/github/world'
+
+export const GIFT_ID_SECRET = 'browser-test-gift-id-secret-long-enough'
+const rootDir = fileURLToPath(new URL('../..', import.meta.url))
+const preload = fileURLToPath(new URL('../../test/fixtures/github/preload.ts', import.meta.url))
+
+/**
+ * Options for the `nuxt` fixture that run the server against the fake GitHub, with a world and
+ * request log of its own for each test file and worker.
+ */
+export function fakeGitHubServer(name: string, env: Record<string, string> = {}) {
+  const dir = join(tmpdir(), 'merrychristmas-tests', `${name}-${process.pid}`)
+  mkdirSync(dir, { recursive: true })
+  const worldPath = join(dir, 'world.json')
+  const logPath = join(dir, 'requests.ndjson')
+  writeFileSync(worldPath, JSON.stringify(createWorld()))
+  writeFileSync(logPath, '')
+
+  return {
+    nuxt: {
+      rootDir,
+      env: {
+        NUXT_APP_SECRET: 'playwright-test-secret-that-is-long-enough',
+        NUXT_GIFT_ID_SECRET: GIFT_ID_SECRET,
+        NUXT_OAUTH_GITHUB_CLIENT_ID: 'test-client-id',
+        NUXT_OAUTH_GITHUB_CLIENT_SECRET: 'test-client-secret',
+        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preload}`,
+        FAKE_GITHUB_WORLD: worldPath,
+        FAKE_GITHUB_LOG: logPath,
+        ...env,
+      },
+    },
+    updateWorld(change: (world: FakeWorld) => void) {
+      const world = JSON.parse(readFileSync(worldPath, 'utf8')) as FakeWorld
+      change(world)
+      writeFileSync(worldPath, JSON.stringify(world))
+    },
+    requests(): FakeRequest[] {
+      return readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as FakeRequest)
+    },
+  }
+}
+
+/** The GitHub authorize URL `/auth/github` redirects to, read without following it. */
+export async function authorizeUrl(page: Page): Promise<URL> {
+  const response = await page.request.get('/auth/github', { maxRedirects: 0 })
+  return new URL(response.headers().location!)
+}
+
+/** Returns from GitHub's authorize page to the callback, as GitHub does once the user agrees. */
+export async function returnFromGitHub(page: Page, code: string) {
+  const authorize = await authorizeUrl(page)
+  const callback = new URL(authorize.searchParams.get('redirect_uri')!)
+  callback.searchParams.set('code', code)
+  callback.searchParams.set('state', authorize.searchParams.get('state')!)
+  await page.goto(callback.href)
+}
+
+/** Signs in through `/auth/github` as the fake user with this OAuth code. */
+export async function signIn(page: Page, code: string) {
+  await returnFromGitHub(page, code)
+  await page.waitForURL(/\/me$/)
+}
+
+/** A same-origin JSON request from the page, as the app makes them. */
+export async function api(page: Page, method: string, path: string, body?: unknown) {
+  if (page.url() === 'about:blank') {
+    await page.goto('/robots.txt')
+  }
+  return await page.evaluate(async ({ method, path, body }) => {
+    const response = await fetch(path, {
+      method,
+      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    const text = await response.text()
+    const isJson = response.headers.get('content-type')?.includes('json') && !response.headers.get('content-type')?.includes('ndjson')
+    return { status: response.status, json: isJson && text ? JSON.parse(text) : null, text, headers: Object.fromEntries(response.headers) }
+  }, { method, path, body }) as { status: number, json: AnyJson, text: string, headers: Record<string, string> }
+}
+
+// Responses are read loosely in tests, which assert their shape.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyJson = any

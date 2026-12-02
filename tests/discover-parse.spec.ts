@@ -1,0 +1,112 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test } from '@nuxt/test-utils/playwright'
+import type { Page } from '@playwright/test'
+import { fakeGitHubServer, signIn } from './support/fake-github'
+
+const server = fakeGitHubServer('discover-parse')
+test.use({ nuxt: server.nuxt })
+test.describe.configure({ mode: 'serial' })
+
+const FIRST_LOAD_TIMEOUT = 30_000
+/** A 5 MB lockfile is read in well under a second, so this leaves room for a busy machine. */
+const PARSE_TIMEOUT = 10_000
+/** Text in the file that is not a package name, so it must never leave the browser. */
+const MARKER = 'only-in-the-lockfile-7f3a9c'
+
+/** A `pnpm-lock.yaml` of about 5 MB: 200 direct dependencies and enough packages to fill it. */
+function largeLockfile() {
+  const lines = ['lockfileVersion: \'9.0\'', '', 'importers:', '', '  .:', '    dependencies:']
+  for (let i = 0; i < 200; i++) {
+    lines.push(`      direct-${i}:`, `        specifier: ^1.0.0`, `        version: 1.0.0`)
+  }
+  lines.push('', 'packages:', '')
+  let length = lines.join('\n').length
+  let i = 0
+  while (length < 5 * 1024 * 1024) {
+    const name = i < 200 ? `direct-${i}` : `transitive-${i}`
+    const entry = [`  ${name}@1.0.0:`, `    resolution: {integrity: sha512-${MARKER}${String(i).padStart(60, '0')}}`, `    engines: {node: '>=18'}`, '']
+    lines.push(...entry)
+    length += entry.join('\n').length + 1
+    i++
+  }
+  const text = lines.join('\n')
+  const dir = join(tmpdir(), 'merrychristmas-tests')
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, `pnpm-lock-${process.pid}.yaml`)
+  writeFileSync(path, text)
+  return { path, packages: i, bytes: Buffer.byteLength(text) }
+}
+
+const lockfile = largeLockfile()
+
+async function recordLongTasks(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __longTasks: number[] }
+    w.__longTasks = []
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        w.__longTasks.push(Math.round(entry.duration))
+      }
+    }).observe({ type: 'longtask' })
+  })
+}
+
+async function longTasks(page: Page) {
+  return await page.evaluate(() => (window as unknown as { __longTasks: number[] }).__longTasks)
+}
+
+async function readLargeLockfile(page: Page) {
+  await page.goto('/discover')
+  await page.getByLabel('Or choose files').setInputFiles({ name: 'pnpm-lock.yaml', mimeType: 'text/yaml', buffer: readFileSync(lockfile.path) })
+  await page.waitForTimeout(500)
+  await recordLongTasks(page)
+  const started = Date.now()
+  await page.getByRole('button', { name: 'Read the packages' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText(`Found ${lockfile.packages} packages in pnpm-lock.yaml.`, { timeout: PARSE_TIMEOUT })
+  return Date.now() - started
+}
+
+test('parses a 5 MB pnpm-lock.yaml without a long task on the main thread, and sends none of it', async ({ page }) => {
+  expect(lockfile.bytes).toBeGreaterThan(5 * 1000 * 1000)
+  const bodies: string[] = []
+  page.on('request', (request) => {
+    bodies.push(request.postData() ?? '')
+  })
+  await signIn(page, 'dave')
+  const elapsed = await readLargeLockfile(page)
+  await page.waitForTimeout(200)
+  const tasks = await longTasks(page)
+  test.info().annotations.push({ type: 'parse', description: JSON.stringify({ bytes: lockfile.bytes, packages: lockfile.packages, elapsed, longTasks: tasks }) })
+  expect(tasks).toEqual([])
+
+  const scan = page.waitForRequest('**/api/discover')
+  await page.getByRole('button', { name: 'Scan 500 packages' }).click()
+  const body = (await scan).postDataJSON() as { packages: { name: string, direct: boolean }[] }
+  expect(body.packages).toHaveLength(500)
+  expect(body.packages.every(p => Object.keys(p).sort().join() === 'direct,name')).toBe(true)
+  expect(bodies.some(text => text.includes(MARKER) || text.includes('resolution') || text.includes('lockfileVersion'))).toBe(false)
+})
+
+test('parses on the main thread when a worker cannot start', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.Worker = function () {
+      throw new Error('Workers are not allowed here.')
+    } as unknown as typeof Worker
+  })
+  await signIn(page, 'dave')
+  await page.goto('/discover')
+  const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
+  await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
+  await page.getByRole('button', { name: 'Read the packages' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Found 3 packages in The pasted text.', { timeout: FIRST_LOAD_TIMEOUT })
+})
+
+test('names the file that is not a lockfile', async ({ page }) => {
+  await signIn(page, 'dave')
+  await page.goto('/discover')
+  await page.getByLabel('Or choose files').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+  await page.getByRole('button', { name: 'Read the packages' }).click()
+  await expect(page.getByRole('alert')).toHaveText('notes.txt: This is not a pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock or package.json.')
+})

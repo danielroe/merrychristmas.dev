@@ -1,0 +1,479 @@
+/**
+ * An in-memory GitHub and npm registry that responds in the shapes their documentation gives,
+ * used as `fetch` in unit tests and patched over `globalThis.fetch` in the browser test server.
+ */
+
+export interface FakeAccount {
+  id: number
+  login: string
+  type: 'User' | 'Organization' | 'Bot'
+  hasSponsorsListing?: boolean
+  sponsorsCount?: number
+  /** The activity `GET /users/{login}/events` shows, shaped to get this label from `@unveil/identity`. */
+  activity?: 'organic' | 'mixed' | 'automation' | 'insufficient-data' | 'error'
+  /** The profile's X username, as GitHub's `twitterUsername` gives it. */
+  twitterUsername?: string | null
+  /** The profile's social accounts. GitHub lists them for users only. */
+  socialAccounts?: { provider: string, url: string }[]
+}
+
+export interface FakeSponsorship {
+  id: string
+  createdAt: string
+  isOneTimePayment?: boolean
+  privacyLevel?: 'PUBLIC' | 'PRIVATE'
+  /** Past sponsorships are only listed with `activeOnly: false`. */
+  isActive?: boolean
+  to: string
+  /** The tier's price, $5 a month when unset. Null when GitHub reports no readable tier. */
+  tier?: { monthlyPriceInCents: number } | null
+}
+
+export interface FakeContributor {
+  login: string
+  /** Commits per week, newest week last. */
+  weeklyCommits: number[]
+}
+
+export interface FakeRepo {
+  owner: string
+  name: string
+  /** `nameWithOwner` when the repository was renamed. */
+  canonical?: string
+  isPrivate?: boolean
+  /** How many `202` responses `stats/contributors` gives before the statistics. */
+  pendingResponses?: number
+  /** Responds with `204`, as GitHub does for an empty repository. */
+  empty?: boolean
+  /** Milliseconds `stats/contributors` takes to respond, as it can for a large repository. */
+  delayMs?: number
+  contributors?: FakeContributor[]
+  /** Files by path, such as `package.json` or `.github/FUNDING.yml`. */
+  files?: Record<string, string>
+  pushedAt?: string
+  /** Failures GitHub gives only to these logins, as a permission problem or an outage would. */
+  failFor?: Record<string, {
+    /** The repository's name and privacy in GraphQL. */
+    name?: 'FORBIDDEN' | 'NULL'
+    /** Any `FUNDING.yml` read from this repository through the contents API. */
+    funding?: number | 'throw'
+    stats?: number | 'throw'
+  }>
+}
+
+export interface FakeWorld {
+  /** Seconds since the epoch the fake clock reads, which stats weeks are counted back from. */
+  now: number
+  accounts: FakeAccount[]
+  /** OAuth code to login. The access token for a code is `gho_<code>`. */
+  codes: Record<string, string>
+  /** Codes whose token exchange or profile fetch responds with a 502. */
+  brokenCodes?: Record<string, 'token' | 'profile'>
+  sponsorships: Record<string, FakeSponsorship[]>
+  repos: FakeRepo[]
+  /** npm package name to its `repository` field. */
+  packages: Record<string, unknown>
+  /** Remaining REST and GraphQL calls per login. Defaults to 5000. */
+  rateLimitRemaining?: Record<string, number>
+  /** The OAuth scopes each login's token was granted. Defaults to `read:user`, all the site asks for. */
+  scopes?: Record<string, string[]>
+}
+
+/**
+ * GraphQL fields that need an OAuth scope, as GitHub enforces them: the field, a pattern that finds
+ * it in a query, and the scopes any one of which grants it. A scope also grants its narrower ones.
+ */
+const SCOPED_FIELDS: { field: string, pattern: RegExp, scopes: string[] }[] = [
+  { field: 'platform', pattern: /\bfundingLinks\s*\{[^}]*\bplatform\b/, scopes: ['public_repo'] },
+  { field: 'url', pattern: /\bfundingLinks\s*\{[^}]*\burl\b/, scopes: ['public_repo'] },
+  { field: 'sponsorshipsAsSponsor', pattern: /\bviewer\b[\s\S]*\bsponsorshipsAsSponsor\b/, scopes: ['read:user'] },
+]
+const SCOPE_IMPLIES: Record<string, string[]> = {
+  repo: ['public_repo', 'repo:status', 'repo_deployment', 'repo:invite', 'security_events'],
+  user: ['read:user', 'user:email', 'user:follow'],
+}
+
+function grants(granted: string[], scope: string): boolean {
+  return granted.includes(scope) || granted.some(g => SCOPE_IMPLIES[g]?.includes(scope))
+}
+
+/** GitHub's response to a query with a field the token's scopes do not cover. */
+function insufficientScopes(query: string, granted: string[]): { type: string, message: string, locations: { line: number, column: number }[] }[] {
+  return SCOPED_FIELDS
+    .filter(rule => rule.pattern.test(query) && !rule.scopes.some(scope => grants(granted, scope)))
+    .map((rule) => {
+      const before = query.slice(0, query.search(new RegExp(`\\b${rule.field}\\b`)))
+      const lines = before.split('\n')
+      return {
+        type: 'INSUFFICIENT_SCOPES',
+        locations: [{ line: lines.length, column: lines.at(-1)!.length + 1 }],
+        message: `Your token has not been granted the required scopes to execute this query. The '${rule.field}' field requires one of the following scopes: [${rule.scopes.map(s => `'${s}'`).join(', ')}], but your token has only been granted the: [${granted.map(s => `'${s}'`).join(', ')}] scopes. Please modify your token's scopes at: https://github.com/settings/tokens.`,
+      }
+    })
+}
+
+export interface FakeRequest {
+  method: string
+  url: string
+  authorization: string | null
+}
+
+export interface FakeFetchOptions {
+  onRequest?: (request: FakeRequest) => void
+}
+
+const WEEK = 7 * 24 * 60 * 60
+
+function json(body: unknown, init: ResponseInit = {}): Response {
+  return new Response(JSON.stringify(body), {
+    ...init,
+    headers: { 'content-type': 'application/json; charset=utf-8', ...init.headers },
+  })
+}
+
+function avatarUrl(id: number) {
+  return `https://avatars.githubusercontent.com/u/${id}?v=4`
+}
+
+export function nodeIdFor(account: FakeAccount): string {
+  return `${account.type === 'Organization' ? 'O' : 'U'}_fake${account.id}`
+}
+
+const DAY = 24 * 60 * 60 * 1000
+
+function isoAt(ms: number) {
+  return new Date(ms).toISOString()
+}
+
+function activityEvent(type: string, at: number, repo: string, login: string) {
+  return { type, created_at: isoAt(at), repo: { name: repo }, actor: { login, type: 'User' }, payload: { action: 'opened' } }
+}
+
+/** Events and account age that `@unveil/identity` 3.3 classifies as the account's `activity`. */
+function activityFor(account: FakeAccount, nowSeconds: number) {
+  const now = nowSeconds * 1000
+  const steady = Array.from({ length: 60 }, (_, i) => activityEvent(
+    ['PushEvent', 'IssueCommentEvent', 'PullRequestEvent', 'PullRequestReviewEvent'][i % 4]!,
+    now - i * DAY - (9 + (i % 8)) * 60 * 60 * 1000,
+    `${account.login}/repo${i % 3}`,
+    account.login,
+  ))
+  const forks = (count: number, gapMinutes: number) => Array.from({ length: count }, (_, i) => activityEvent('ForkEvent', now - i * gapMinutes * 60 * 1000, `someone/repo${i}`, account.login))
+  switch (account.activity) {
+    case 'automation':
+      return { createdAt: now - 5 * DAY, events: [...forks(40, 20), ...steady.slice(0, 20)] }
+    case 'mixed':
+      return { createdAt: now - 60 * DAY, events: [...forks(6, 60), ...steady.slice(0, 40)] }
+    case 'insufficient-data':
+      return { createdAt: now - 3000 * DAY, events: steady.slice(0, 3) }
+    default:
+      return { createdAt: now - 3000 * DAY, events: steady }
+  }
+}
+
+function restAccount(account: FakeAccount, nowSeconds = 0) {
+  return {
+    created_at: isoAt(activityFor(account, nowSeconds).createdAt),
+    public_repos: 30,
+    followers: 50,
+    following: 10,
+    login: account.login,
+    id: account.id,
+    node_id: nodeIdFor(account),
+    avatar_url: avatarUrl(account.id),
+    gravatar_id: '',
+    url: `https://api.github.com/users/${account.login}`,
+    html_url: `https://github.com/${account.login}`,
+    type: account.type,
+    user_view_type: 'public',
+    site_admin: false,
+  }
+}
+
+function graphqlAccount(account: FakeAccount) {
+  return {
+    __typename: account.type === 'Organization' ? 'Organization' : 'User',
+    databaseId: account.id,
+    login: account.login,
+    avatarUrl: avatarUrl(account.id),
+  }
+}
+
+export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}): typeof globalThis.fetch {
+  const pendingSeen = new Map<string, number>()
+  const byLogin = (login: string) => world.accounts.find(a => a.login.toLowerCase() === login.toLowerCase())
+  const findRepo = (owner: string, name: string) => world.repos.find(r =>
+    `${r.owner}/${r.name}`.toLowerCase() === `${owner}/${name}`.toLowerCase()
+    || r.canonical?.toLowerCase() === `${owner}/${name}`.toLowerCase())
+
+  function loginForToken(authorization: string | null): string | null {
+    const token = authorization?.replace(/^(?:Bearer|token) /, '')
+    if (!token?.startsWith('gho_')) {
+      return null
+    }
+    const code = token.slice(4)
+    return world.codes[code] ?? null
+  }
+
+  const scopesOf = (login: string) => world.scopes?.[login] ?? ['read:user']
+
+  function rateHeaders(login: string, resource: string) {
+    const remaining = world.rateLimitRemaining?.[login] ?? 5000
+    return {
+      'x-oauth-scopes': scopesOf(login).join(', '),
+      'x-ratelimit-limit': '5000',
+      'x-ratelimit-remaining': String(remaining),
+      'x-ratelimit-reset': String(world.now + 3600),
+      'x-ratelimit-resource': resource,
+    }
+  }
+
+  function stats(repo: FakeRepo) {
+    const weeks = 60
+    return (repo.contributors ?? []).map((contributor) => {
+      const account = byLogin(contributor.login)!
+      const commits = [...Array.from({ length: weeks - contributor.weeklyCommits.length }, () => 0), ...contributor.weeklyCommits]
+      return {
+        total: commits.reduce((a, b) => a + b, 0),
+        weeks: commits.map((c, i) => ({ w: world.now - (weeks - 1 - i) * WEEK, a: c * 3, d: c, c })),
+        author: restAccount(account),
+      }
+    })
+  }
+
+  function graphql(login: string, body: { query: string, variables?: Record<string, unknown> }): Response {
+    const headers = rateHeaders(login, 'graphql')
+    const { query, variables = {} } = body
+    const scopeErrors = insufficientScopes(query, scopesOf(login))
+    if (scopeErrors.length > 0) {
+      return json({ errors: scopeErrors }, { headers })
+    }
+    if (query.includes('sponsorshipsAsSponsor')) {
+      const viewer = byLogin(login)!
+      const withTier = /\btier\s*\{/.test(query)
+      const activeOnly = !/activeOnly:\s*false/.test(query)
+      const pageSize = Math.min(100, Number(/first:\s*(\d+)/.exec(query)?.[1] ?? 100))
+      const offset = typeof variables.after === 'string' ? Number(variables.after) : 0
+      const all = (world.sponsorships[login] ?? []).filter(s => !activeOnly || s.isActive !== false)
+      const hasNextPage = offset + pageSize < all.length
+      const nodes = all.slice(offset, offset + pageSize).map(s => ({
+        id: s.id,
+        createdAt: s.createdAt,
+        isActive: s.isActive !== false,
+        isOneTimePayment: s.isOneTimePayment ?? false,
+        privacyLevel: s.privacyLevel ?? 'PUBLIC',
+        ...(withTier ? { tier: s.tier === null ? null : { monthlyPriceInCents: s.tier?.monthlyPriceInCents ?? 500, isOneTime: s.isOneTimePayment ?? false } } : {}),
+        sponsorable: graphqlAccount(byLogin(s.to)!),
+      }))
+      return json({
+        data: {
+          viewer: {
+            ...graphqlAccount(viewer),
+            sponsorshipsAsSponsor: { pageInfo: { hasNextPage, endCursor: hasNextPage ? String(offset + pageSize) : null }, nodes },
+          },
+        },
+      }, { headers })
+    }
+    if (query.includes('repository(owner:')) {
+      const data: Record<string, unknown> = {}
+      const errors: unknown[] = []
+      for (const key of Object.keys(variables).filter(k => k.startsWith('o'))) {
+        const i = key.slice(1)
+        const repo = findRepo(String(variables[`o${i}`]), String(variables[`n${i}`]))
+        const failure = repo?.failFor?.[login]?.name
+        if (failure) {
+          data[`r${i}`] = null
+          if (failure === 'FORBIDDEN') {
+            errors.push({ type: 'FORBIDDEN', path: [`r${i}`], message: 'Resource not accessible by integration' })
+          }
+          continue
+        }
+        if (!repo || repo.isPrivate) {
+          data[`r${i}`] = null
+          errors.push({ type: 'NOT_FOUND', path: [`r${i}`], message: 'Could not resolve to a Repository.' })
+          continue
+        }
+        data[`r${i}`] = {
+          nameWithOwner: repo.canonical ?? `${repo.owner}/${repo.name}`,
+          isPrivate: false,
+        }
+      }
+      return json(errors.length > 0 ? { data, errors } : { data }, { headers })
+    }
+    if (query.includes('repositoryOwner(')) {
+      const data: Record<string, unknown> = {}
+      for (const key of Object.keys(variables).filter(k => k.startsWith('l'))) {
+        const account = byLogin(String(variables[key]))
+        data[`a${key.slice(1)}`] = account && account.type !== 'Bot'
+          ? {
+              ...graphqlAccount(account),
+              hasSponsorsListing: account.hasSponsorsListing ?? false,
+              sponsors: { totalCount: account.sponsorsCount ?? 0 },
+              twitterUsername: account.twitterUsername ?? null,
+              ...(account.type === 'User' ? { socialAccounts: { nodes: account.socialAccounts ?? [] } } : {}),
+            }
+          : null
+      }
+      return json({ data }, { headers })
+    }
+    if (query.includes('nodes(ids')) {
+      const ids = variables.ids as string[]
+      const nodes = ids.map((id) => {
+        const account = world.accounts.find(a => nodeIdFor(a) === id)
+        if (!account || account.type === 'Bot') {
+          return null
+        }
+        return {
+          databaseId: account.id,
+          hasSponsorsListing: account.hasSponsorsListing ?? false,
+          sponsors: { totalCount: account.sponsorsCount ?? 0 },
+        }
+      })
+      return json({ data: { nodes } }, { headers })
+    }
+    return json({ errors: [{ message: 'The test GitHub does not know this query.' }] }, { headers })
+  }
+
+  async function rest(login: string, method: string, url: URL, accept: string | null, signal: AbortSignal): Promise<Response> {
+    const headers = rateHeaders(login, 'core')
+    const segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+    const notFound = () => json({ message: 'Not Found', status: '404' }, { status: 404, headers })
+
+    if (method === 'GET' && segments.length === 1 && segments[0] === 'user') {
+      return json(restAccount(byLogin(login)!), { headers })
+    }
+    if (method === 'GET' && segments[0] === 'user' && segments[1] === 'repos') {
+      const repos = world.repos
+        .filter(r => r.owner.toLowerCase() === login.toLowerCase() && !r.isPrivate)
+        .map(r => ({ name: r.name, full_name: `${r.owner}/${r.name}`, owner: { login: r.owner }, private: false, pushed_at: r.pushedAt ?? null }))
+      return json(repos, { headers })
+    }
+    if (method === 'GET' && segments[0] === 'users' && segments.length === 2) {
+      const account = byLogin(segments[1]!)
+      return account ? json(restAccount(account, world.now), { headers }) : notFound()
+    }
+    if (method === 'GET' && segments[0] === 'users' && segments[2] === 'events' && segments.length === 3) {
+      const account = byLogin(segments[1]!)
+      if (!account) {
+        return notFound()
+      }
+      if (account.activity === 'error') {
+        return json({ message: 'Server Error' }, { status: 500, headers })
+      }
+      return json(activityFor(account, world.now).events, { headers })
+    }
+    if (method === 'GET' && segments[0] === 'repos' && segments.length >= 3) {
+      const repo = findRepo(segments[1]!, segments[2]!)
+      if (!repo || repo.isPrivate) {
+        return notFound()
+      }
+      const rest = segments.slice(3)
+      if (rest.length === 0) {
+        return json({ name: repo.name, full_name: `${repo.owner}/${repo.name}`, private: false, owner: { login: repo.owner } }, { headers })
+      }
+      if (rest[0] === 'stats' && rest[1] === 'contributors') {
+        if (repo.delayMs) {
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, repo.delayMs)
+            signal.addEventListener('abort', () => {
+              clearTimeout(timer)
+              reject(signal.reason)
+            }, { once: true })
+          })
+        }
+        const failure = repo.failFor?.[login]?.stats
+        if (failure === 'throw') {
+          throw new TypeError('fetch failed')
+        }
+        if (failure) {
+          return json({ message: 'Failure' }, { status: failure, headers })
+        }
+        const key = `${repo.owner}/${repo.name}`
+        const seen = pendingSeen.get(key) ?? 0
+        if (seen < (repo.pendingResponses ?? 0)) {
+          pendingSeen.set(key, seen + 1)
+          return json({}, { status: 202, headers })
+        }
+        if (repo.empty) {
+          return new Response(null, { status: 204, headers })
+        }
+        return json(stats(repo), { headers })
+      }
+      if (rest[0] === 'contents') {
+        const path = rest.slice(1).join('/')
+        const failure = repo.name === '.github' || path.startsWith('.github') ? repo.failFor?.[login]?.funding : undefined
+        if (failure === 'throw') {
+          throw new TypeError('fetch failed')
+        }
+        if (failure) {
+          return json({ message: 'Failure' }, { status: failure, headers })
+        }
+        const content = repo.files?.[path]
+        if (content === undefined) {
+          const prefix = path ? `${path}/` : ''
+          const entries = new Map<string, { name: string, path: string, type: string, size: number }>()
+          for (const [file, body] of Object.entries(repo.files ?? {}).filter(([file]) => file.startsWith(prefix))) {
+            const [name, ...deeper] = file.slice(prefix.length).split('/')
+            entries.set(name!, { name: name!, path: `${prefix}${name}`, type: deeper.length > 0 ? 'dir' : 'file', size: deeper.length > 0 ? 0 : body.length })
+          }
+          return entries.size > 0 ? json([...entries.values()], { headers }) : notFound()
+        }
+        if (accept === 'application/vnd.github.raw+json') {
+          return new Response(content, { headers: { ...headers, 'content-type': 'application/vnd.github.raw+json; charset=utf-8' } })
+        }
+        return json({ name: rest.at(-1), path, encoding: 'base64', content: btoa(content), size: content.length }, { headers })
+      }
+    }
+    return notFound()
+  }
+
+  return async function fakeFetch(input, init) {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    const authorization = request.headers.get('authorization')
+    options.onRequest?.({ method: request.method, url: url.href, authorization })
+
+    if (url.origin === 'https://github.com' && url.pathname === '/login/oauth/access_token' && request.method === 'POST') {
+      const text = await request.text()
+      const params = text.trim().startsWith('{') ? JSON.parse(text) as Record<string, string> : Object.fromEntries(new URLSearchParams(text))
+      const code = params.code ?? ''
+      if (world.brokenCodes?.[code] === 'token') {
+        return new Response(`upstream failure body for ${code}`, { status: 502 })
+      }
+      if (!world.codes[code]) {
+        return json({ error: 'bad_verification_code', error_description: 'The code passed is incorrect or expired.' })
+      }
+      return json({ access_token: `gho_${code}`, token_type: 'bearer', scope: scopesOf(world.codes[code]!).join(',') })
+    }
+
+    if (url.origin === 'https://registry.npmjs.org' && request.method === 'GET') {
+      const match = /^\/(.+)\/latest$/.exec(url.pathname)
+      const name = match ? decodeURIComponent(match[1]!) : ''
+      if (!(name in world.packages)) {
+        return json({ error: 'Not found' }, { status: 404 })
+      }
+      const repository = world.packages[name]
+      return json({ name, version: '1.0.0', ...(repository === undefined || repository === null ? {} : { repository }) })
+    }
+
+    if (url.origin === 'https://api.github.com') {
+      const login = loginForToken(authorization)
+      if (!login) {
+        return json({ message: 'Bad credentials', status: '401' }, { status: 401 })
+      }
+      const code = authorization!.replace(/^(?:Bearer|token) gho_/, '')
+      if (world.brokenCodes?.[code] === 'profile' && url.pathname === '/user') {
+        return new Response(`upstream failure body for ${code}`, { status: 502 })
+      }
+      if ((world.rateLimitRemaining?.[login] ?? 5000) <= 0) {
+        return json({ message: 'API rate limit exceeded' }, { status: 403, headers: rateHeaders(login, 'core') })
+      }
+      if (url.pathname === '/graphql' && request.method === 'POST') {
+        return graphql(login, await request.json() as { query: string, variables?: Record<string, unknown> })
+      }
+      return rest(login, request.method, url, request.headers.get('accept'), request.signal)
+    }
+
+    throw new TypeError(`The test network refuses ${request.method} ${url.origin}.`)
+  }
+}

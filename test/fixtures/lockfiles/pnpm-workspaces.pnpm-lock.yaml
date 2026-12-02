@@ -1,0 +1,48 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      has-flag:
+        specifier: 4.0.0
+        version: 4.0.0
+
+  packages/app:
+    dependencies:
+      '@fixture/lib':
+        specifier: workspace:*
+        version: link:../lib
+      defu:
+        specifier: 6.1.4
+        version: 6.1.4
+
+  packages/lib:
+    dependencies:
+      color-name:
+        specifier: 1.1.4
+        version: 1.1.4
+
+packages:
+
+  color-name@1.1.4:
+    resolution: {integrity: sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA==}
+
+  defu@6.1.4:
+    resolution: {integrity: sha512-mEQCMmwJu317oSz8CwdIOdwf3xMif1ttiM8LTufzc3g6kR+9Pe236twL8j3IYT1F7GfRgGcW6MWxzZjLIkuHIg==}
+
+  has-flag@4.0.0:
+    resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
+    engines: {node: '>=8'}
+
+snapshots:
+
+  color-name@1.1.4: {}
+
+  defu@6.1.4: {}
+
+  has-flag@4.0.0: {}
