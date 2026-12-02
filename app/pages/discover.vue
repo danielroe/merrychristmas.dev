@@ -341,7 +341,7 @@ function formatTime(iso: string | null) {
         Discover who you depend on
       </h1>
       <p class="hero__lead">
-        Your project stands on other people’s work. Find who wrote your dependencies this year, and thank them with a present or an ornament.
+        Find who wrote your dependencies this year, and thank them with a present or an ornament.
       </p>
     </header>
     <p
