@@ -4,6 +4,8 @@ Merry Christmas and much love!
 
 Sign in with GitHub, and you can place GitHub sponsorships as pixel-art presents under a tree, or thank-yous as ornaments.
 
+![The merrychristmas.dev home page: a pixel-art Christmas tree hung with ornaments on a snowy night, presents piled under it, a Make a gift button, and a panel counting 330 new sponsorships this Christmas, 2,000 sponsorships in all and 1,000 thank-yous.](.github/assets/tree.webp)
+
 ## Setup
 
 ```bash
@@ -67,6 +69,8 @@ If you curl the site, you'll get the live tree. 🎄
 curl -L merrychristmas.dev
 curl -L 'merrychristmas.dev/?plain'  # without colour codes
 ```
+
+![A terminal after running curl -L merrychristmas.dev: the tree drawn in coloured block characters, presents piled under it, and the counts of sponsorships and thank-yous below.](.github/assets/terminal.png)
 
 ## Testing
 
