@@ -23,7 +23,8 @@ import { repoKey } from './repository'
 import type { GitHubRepoRef } from './repository'
 import type { OptedOut } from './opt-outs'
 import { withOptOuts } from './opt-outs'
-import { readSponsoredAccounts, SPONSORED_WAIT_MS, withoutSponsored } from './sponsored'
+import { mergeHidden, readSponsoredAccounts, SPONSORED_WAIT_MS, withoutHiddenAccounts } from './sponsored'
+import type { HiddenAccounts } from './sponsored'
 
 const DAY = 24 * 60 * 60 * 1000
 export const PACKAGE_CACHE_TTL = 7 * DAY
@@ -59,11 +60,11 @@ export interface DiscoverOptions {
    */
   optedOut?: () => Promise<ReadonlySet<number>>
   /**
-   * The scanning account's GitHub ID. Its own sponsor count, read with its own token, can include
-   * its private sponsors, so it is left unknown in this scan, and nothing this scan reads about the
-   * account is written to the shared cache.
+   * The scanning account. It is left out of its own scan, and nothing this scan reads about it is
+   * written to the shared cache: its own sponsor count, read with its own token, can include its
+   * private sponsors.
    */
-  viewerId?: number
+  viewer?: { id: number, login: string }
   /** How long a contributor waits for a full batch of Sponsors listing lookups before a partial batch. */
   profileIdleMs?: number
   /** Whether this scan still holds its account's slot. Checked at most every `leaseCheckMs`. */
@@ -224,12 +225,16 @@ export function discover(packages: ParsedPackage[], options: DiscoverOptions): A
   const sponsored = options.hideSponsored
     ? readSponsoredAccounts(budget.github, options.sponsoredWaitMs ?? SPONSORED_WAIT_MS)
     : Promise.resolve(null)
+  const viewer: HiddenAccounts | null = options.viewer
+    ? { ids: new Set([options.viewer.id]), logins: new Set([options.viewer.login.toLowerCase()]) }
+    : null
   const optedOut: Promise<OptedOut> = options.optedOut
     ? options.optedOut().catch(() => 'all' as const)
     : Promise.resolve(new Set<number>())
   const ready = Promise.all([sponsored, optedOut]).then(([hidden, refusing]) => {
+    const leftOut = mergeHidden(viewer, hidden)
     filter = (event) => {
-      const shown = hidden ? withoutSponsored(event, hidden) : event
+      const shown = leftOut ? withoutHiddenAccounts(event, leftOut) : event
       return shown && withOptOuts(shown, refusing)
     }
     const events = held!
@@ -534,28 +539,24 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
         const values = byKey([...new Map([
           ...notFound.map(login => ({ login: login.toLowerCase(), accountId: null, displayLogin: null, type: null, avatarUrl: null, fetchedAt: now })),
           ...accounts.map(a => ({ login: a.login.toLowerCase(), accountId: a.id, displayLogin: a.login, type: a.type, avatarUrl: a.avatarUrl, fetchedAt: now })),
-        ].map(value => [value.login, value])).values()].filter(value => value.accountId !== options.viewerId), value => value.login)
+        ].map(value => [value.login, value])).values()].filter(value => value.accountId !== options.viewer?.id), value => value.login)
         if (values.length > 0) {
           await db.insert(namedAccounts).values(values).onConflictDoUpdate({
             target: namedAccounts.login,
             set: { accountId: sql`excluded.account_id`, displayLogin: sql`excluded.display_login`, type: sql`excluded.type`, avatarUrl: sql`excluded.avatar_url`, fetchedAt: sql`excluded.fetched_at` },
           })
         }
-        const shared = accounts.map(a => a.profile).filter(p => p.id !== options.viewerId)
+        const shared = accounts.map(a => a.profile).filter(p => p.id !== options.viewer?.id)
         if (shared.length > 0) {
           await upsertProfiles(shared)
         }
-        found.push(...accounts.map(a => ({ ...a, profile: withoutOwnCount(a.profile) })))
+        found.push(...accounts)
       })
     }
     if (found.length > 0) {
       channel.push({ type: 'accounts', accounts: found.map(({ id, login, type, avatarUrl }) => ({ id, login, type, avatarUrl })) })
       channel.push({ type: 'sponsors', profiles: found.map(a => a.profile) })
     }
-  }
-
-  function withoutOwnCount(profile: SponsorProfile): SponsorProfile {
-    return profile.id === options.viewerId ? { ...profile, sponsorsCount: null } : profile
   }
 
   async function upsertProfiles(profiles: SponsorProfile[]) {
@@ -600,12 +601,12 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
           ...profiles,
           ...batch.filter(c => missing.has(c.nodeId)).map(c => ({ id: c.id, hasSponsorsListing: false, sponsorsCount: null })),
         ]
-        const shared = all.filter(p => p.id !== options.viewerId)
+        const shared = all.filter(p => p.id !== options.viewer?.id)
         if (shared.length > 0) {
           await upsertProfiles(shared)
         }
         if (all.length > 0) {
-          channel.push({ type: 'sponsors', profiles: all.map(withoutOwnCount) })
+          channel.push({ type: 'sponsors', profiles: all })
         }
       })
     }

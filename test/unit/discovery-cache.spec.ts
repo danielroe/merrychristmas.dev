@@ -250,11 +250,11 @@ describe('the shared profile and named account cache', () => {
   })
 })
 
-describe('the scanning account\'s own sponsor count', () => {
-  async function scanAs(db: Database, world: FakeWorld, login: string, viewerId: number) {
+describe('the scanning account', () => {
+  async function scanAs(db: Database, world: FakeWorld, login: string, id: number) {
     const fetch = createFakeFetch(world)
     const events: DiscoverEvent[] = []
-    for await (const event of discover([{ name: 'four-lib', direct: true }], { db, github: createGitHubClient(`gho_${login}`, { fetch }), fetch, now: () => NOW, sleep: async () => {}, viewerId })) {
+    for await (const event of discover([{ name: 'four-lib', direct: true }], { db, github: createGitHubClient(`gho_${login}`, { fetch }), fetch, now: () => NOW, sleep: async () => {}, viewer: { id, login } })) {
       events.push(event)
     }
     return events
@@ -266,7 +266,7 @@ describe('the scanning account\'s own sponsor count', () => {
   it.each([
     ['a contributor', 'maintainer-two', 2002, 250, undefined],
     ['named in a funding file', 'maintainer-one', 2001, 3, 'github: [tiny-org, maintainer-one]\n'],
-  ])('is neither shared nor ranked with when the scanning account is %s', async (_, login, id, count, funding) => {
+  ])('is left out of its own scan, and nothing read about it is shared, when the scanning account is %s', async (_, login, id, count, funding) => {
     const db = await createPgliteDatabase()
     const world = createWorld()
     world.codes[login] = login
@@ -275,17 +275,12 @@ describe('the scanning account\'s own sponsor count', () => {
     }
 
     const own = await scanAs(db, world, login, id)
-    expect(profilesOf(own, id).length).toBeGreaterThan(0)
-    expect(profilesOf(own, id).every(p => p.hasSponsorsListing && p.sponsorsCount === null)).toBe(true)
-    expect(rankedAs(own, login)).toMatchObject({ hasSponsorsListing: true, sponsorsCount: null })
+    expect(JSON.stringify(own)).not.toContain(login)
     expect(await db.select().from(sponsorProfiles).where(eq(sponsorProfiles.accountId, id))).toEqual([])
 
     const other = await scanAs(db, world, 'bob', 1002)
     expect(profilesOf(other, id).map(p => p.sponsorsCount)).toContain(count)
     expect(rankedAs(other, login)).toMatchObject({ sponsorsCount: count })
-
-    const again = await scanAs(db, world, login, id)
-    expect(rankedAs(again, login)).toMatchObject({ sponsorsCount: count })
   })
 })
 

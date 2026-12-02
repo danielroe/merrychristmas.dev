@@ -43,7 +43,7 @@ export default defineHandler(async (event) => {
     signal: controller.signal,
     hideSponsored: true,
     optedOut: () => readOptedOutAccounts(db),
-    viewerId: account.id,
+    viewer: { id: account.id, login: account.login },
     isCurrent: () => holdsScanSlot(db, account.id, scanId),
   })
   const encoder = new TextEncoder()

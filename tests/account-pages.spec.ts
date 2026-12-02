@@ -238,6 +238,19 @@ test('leaves the accounts the visitor sponsors out of their scan, without saying
   await expect(page.getByRole('main')).not.toContainText(/maintainer-one|maintainer-two|tiny-org|sponsor already|already sponsor/i)
 })
 
+test('leaves the account that runs the scan out of it', async ({ page }) => {
+  await signIn(page, 'maintainer-one')
+  await page.goto('/discover')
+  const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
+  await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
+  await page.getByRole('button', { name: 'Scan the file' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 4 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
+  const people = page.getByRole('list', { name: 'People and organisations' })
+  await expect(people.locator(':scope > li p:first-child > a')).toHaveText(['maintainer-two', 'tiny-org', 'helper', 'patchy-dev'])
+  await expect(people).not.toContainText('maintainer-one')
+  await expect(page.getByRole('list', { name: 'Projects' })).not.toContainText('maintainer-one')
+})
+
 test('scans a repository and ranks the people behind it', async ({ page }) => {
   await signIn(page, 'dave')
   await page.goto('/discover')

@@ -19,8 +19,10 @@ async function scanAs(db: Database, world: FakeWorld, login: string, { wrap, ...
   const requests: FakeRequest[] = []
   const fake = createFakeFetch(world, { onRequest: request => requests.push(request) })
   const fetch = wrap ? wrap(fake) : fake
+  const account = world.accounts.find(a => a.login === login)
+  const viewer = account ? { viewer: { id: account.id, login } } : {}
   const events: DiscoverEvent[] = []
-  for await (const event of discover(PACKAGES, { db, github: createGitHubClient(`gho_${login}`, { fetch }), fetch, now: () => NOW, sleep: async () => {}, hideSponsored: true, ...options })) {
+  for await (const event of discover(PACKAGES, { db, github: createGitHubClient(`gho_${login}`, { fetch }), fetch, now: () => NOW, sleep: async () => {}, hideSponsored: true, ...viewer, ...options })) {
     events.push(event)
   }
   const ranking = (events.find(e => e.type === 'ranked') as { ranking: DiscoveryRanking }).ranking
@@ -45,8 +47,24 @@ async function cacheRows(db: Database) {
   return await Promise.all(tables.map(table => db.select().from(table).orderBy(sql`1`)))
 }
 
-/**
- * The automated-account cache. Accounts left out of a scan are not checked, so it can hold fewer
+describe('leaving out the scanning account', () => {
+  it('leaves the scanning account out of every event, where it contributed and where a funding file names it', async () => {
+    const db = await createPgliteDatabase()
+    const world = createWorld()
+    const own = await scanAs(db, world, 'maintainer-one')
+    const { ids, text } = mentioned(own.events)
+    expect(ids.has(2001)).toBe(false)
+    expect(text).not.toContain('maintainer-one')
+    expect(people(own.ranking)).not.toContain('maintainer-one')
+    expect(own.ranking.projects.find(p => p.repo === 'one/core')!.sponsorLogins).toEqual(['tiny-org'])
+
+    const carol = await scanAs(db, world, 'carol')
+    expect(people(carol.ranking)).toContain('maintainer-one')
+    expect(carol.ranking.projects.find(p => p.repo === 'one/core')!.sponsorLogins).toContain('maintainer-one')
+  })
+})
+
+/** The automated-account cache. Accounts left out of a scan are not checked, so it can hold fewer
  * rows after one user's scan than another's, but never a row of its own.
  */
 async function identityRows(db: Database) {

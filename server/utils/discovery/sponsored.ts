@@ -3,14 +3,26 @@ import type { DiscoverEvent, FundingLink } from '../../../shared/utils/discovery
 import type { GitHubClient } from '../github'
 import { fetchViewerSponsorships } from '../sponsorships'
 
-/** The accounts the signed-in user sponsors, read once per scan and kept only for that scan. */
-export interface SponsoredAccounts {
+/** The accounts a scan leaves out: the scanning account itself, and the ones it sponsors. */
+export interface HiddenAccounts {
   ids: ReadonlySet<number>
   /**
    * The same accounts by their lowercased login, as GitHub reported it with the sponsorships, for
    * funding links that name an account before its ID is known.
    */
   logins: ReadonlySet<string>
+}
+
+/** The union of the sets of accounts a scan leaves out, ignoring the ones it could not read. */
+export function mergeHidden(...sets: (HiddenAccounts | null)[]): HiddenAccounts | null {
+  const known = sets.filter((set): set is HiddenAccounts => set !== null)
+  if (known.length === 0) {
+    return null
+  }
+  return {
+    ids: new Set(known.flatMap(set => [...set.ids])),
+    logins: new Set(known.flatMap(set => [...set.logins])),
+  }
 }
 
 /** How long a scan waits for the sponsorships before showing everyone. */
@@ -20,7 +32,7 @@ export const SPONSORED_WAIT_MS = 5000
  * The viewer's active sponsorships, public and private, of users and organisations. Resolves to
  * null when they cannot be read in `waitMs`, so a scan never fails or waits on them.
  */
-export async function readSponsoredAccounts(github: GitHubClient, waitMs = SPONSORED_WAIT_MS): Promise<SponsoredAccounts | null> {
+export async function readSponsoredAccounts(github: GitHubClient, waitMs = SPONSORED_WAIT_MS): Promise<HiddenAccounts | null> {
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<null>((resolve) => {
@@ -50,13 +62,13 @@ export async function readSponsoredAccounts(github: GitHubClient, waitMs = SPONS
   }
 }
 
-function keepLink(link: FundingLink, hidden: SponsoredAccounts): boolean {
+function keepLink(link: FundingLink, hidden: HiddenAccounts): boolean {
   const login = githubFundingLogin(link)
   return login === null || !hidden.logins.has(login.toLowerCase())
 }
 
 /** The event with every account in `hidden` left out, or null when nothing of it is left to send. */
-export function withoutSponsored(event: DiscoverEvent, hidden: SponsoredAccounts): DiscoverEvent | null {
+export function withoutHiddenAccounts(event: DiscoverEvent, hidden: HiddenAccounts): DiscoverEvent | null {
   switch (event.type) {
     case 'repo':
       return {
