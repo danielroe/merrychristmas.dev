@@ -38,22 +38,36 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
   let lastText = ''
   let validator = ''
 
-  /** The tree's text when it differs from the last response, or null when it has not changed. */
-  async function fetchText(): Promise<string | null> {
+  /**
+   * The tree's text and validator when it differs from the last response, or null when it has
+   * not changed. Neither is remembered until `remember` is called, so a response that fails to
+   * apply is fetched again on the next check.
+   */
+  async function fetchText(): Promise<{ text: string, etag: string } | null> {
     const response = await fetch(url, { headers: validator ? { 'if-none-match': validator } : {} })
     if (response.status === 304) return null
     if (!response.ok) throw new Error(`The tree responded with ${response.status}`)
-    validator = response.headers.get('etag') ?? ''
+    const etag = response.headers.get('etag') ?? ''
     const text = await response.text()
-    if (text === lastText) return null
-    lastText = text
-    return text
+    if (text === lastText) {
+      validator = etag
+      return null
+    }
+    return { text, etag }
+  }
+
+  function remember(fetched: { text: string, etag: string }) {
+    lastText = fetched.text
+    validator = fetched.etag
   }
 
   async function load(): Promise<TreeSnapshot> {
     lastText = ''
     validator = ''
-    return JSON.parse((await fetchText())!) as TreeSnapshot
+    const fetched = (await fetchText())!
+    const parsed = JSON.parse(fetched.text) as TreeSnapshot
+    remember(fetched)
+    return parsed
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   let speakTimer: ReturnType<typeof setTimeout> | undefined
@@ -74,9 +88,10 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
     const previous = snapshot.value
     if (previous && !document.hidden) {
       try {
-        const text = await fetchText()
-        if (text !== null) {
-          const parsed = await options.parse?.(text) ?? parseHere(previous, text)
+        const fetched = await fetchText()
+        if (fetched !== null) {
+          const parsed = await options.parse?.(fetched.text) ?? parseHere(previous, fetched.text)
+          remember(fetched)
           const next = parsed.snapshot
           const statsChanged = JSON.stringify(previous.stats) !== JSON.stringify(next.stats)
           if (parsed.added.length || parsed.removed.length || statsChanged) {
