@@ -1,0 +1,230 @@
+<script setup lang="ts">
+import type { AccountGift, AccountSponsorship } from '#shared/utils/account/types'
+import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
+
+const props = defineProps<{
+  gift: AccountGift
+  /** The active sponsorship behind a present, once it has loaded. */
+  sponsorship?: AccountSponsorship
+  busy: boolean
+}>()
+
+const emit = defineEmits<{
+  setAnonymous: [anonymous: boolean]
+  remove: []
+}>()
+
+const id = useId()
+const { focusGift } = useTreeFocus()
+const step = ref<'switch' | 'remove' | null>(null)
+const switchButton = useTemplateRef('switchButton')
+const removeButton = useTemplateRef('removeButton')
+const confirmButton = useTemplateRef('confirmButton')
+
+const kindName = computed(() => props.gift.kind === 'present' ? 'present' : 'ornament')
+const label = computed(() => `${props.gift.kind === 'present' ? 'Present' : 'Ornament'} for ${props.gift.to.login}`)
+
+async function ask(next: 'switch' | 'remove') {
+  step.value = next
+  await nextTick()
+  confirmButton.value?.focus()
+}
+
+async function cancel() {
+  const from = step.value
+  step.value = null
+  await nextTick()
+  ;(from === 'switch' ? switchButton : removeButton).value?.focus()
+}
+
+let refocusSwitch = false
+
+function confirm() {
+  refocusSwitch = step.value === 'switch'
+  if (refocusSwitch) emit('setAnonymous', !props.gift.anonymous)
+  else emit('remove')
+  step.value = null
+}
+
+watch(() => props.busy, async (busy) => {
+  if (busy || !refocusSwitch) return
+  refocusSwitch = false
+  await nextTick()
+  switchButton.value?.focus()
+})
+</script>
+
+<template>
+  <AccountRow :title-id="`${id}-name`">
+    <template #art>
+      <TreeSprite
+        :id="gift.id"
+        :kind="gift.kind"
+        :scale="3"
+      />
+    </template>
+    <template #title>
+      {{ label }}
+    </template>
+    <template #meta>
+      <template v-if="gift.message">
+        “{{ ORNAMENT_MESSAGES[gift.message] }}”
+      </template>
+      <template v-else-if="gift.since">
+        Sponsoring since {{ gift.since }}
+      </template>
+    </template>
+    <template #tags>
+      <AccountTag v-if="gift.anonymous">
+        Anonymous
+      </AccountTag>
+      <AccountTag
+        v-if="gift.pending"
+        tone="waiting"
+      >
+        On the tree within a few hours
+      </AccountTag>
+      <AccountTag v-if="gift.lockedAnonymous">
+        Private on GitHub
+      </AccountTag>
+      <AccountTag
+        v-if="sponsorship?.isNew"
+        tone="new"
+      >
+        New this Christmas
+      </AccountTag>
+      <AccountTag v-if="sponsorship?.isOneTimePayment">
+        One-time
+      </AccountTag>
+    </template>
+
+    <div
+      v-if="step"
+      class="confirm"
+    >
+      <p :id="`${id}-confirm-text`">
+        <template v-if="step === 'remove'">
+          Remove the {{ kindName }} for {{ gift.to.login }} from the tree?
+        </template>
+        <template v-else-if="gift.anonymous">
+          It gets a new link and a new look, with your name and theirs on it.
+        </template>
+        <template v-else>
+          It gets a new link and a new look, with their name on it and not yours. The old link stops working, and images already shared elsewhere stay as they are.
+        </template>
+      </p>
+      <p class="actions">
+        <button
+          ref="confirmButton"
+          type="button"
+          class="button"
+          :class="step === 'remove' ? 'button--danger' : 'button--primary'"
+          :aria-describedby="`${id}-confirm-text`"
+          :disabled="busy"
+          @click="confirm"
+        >
+          {{ step === 'remove' ? 'Yes, remove it' : gift.anonymous ? 'Make it public' : 'Make it anonymous' }}
+        </button>
+        <button
+          type="button"
+          class="button"
+          @click="cancel"
+        >
+          {{ step === 'remove' ? 'Keep it' : gift.anonymous ? 'Keep it anonymous' : 'Keep it public' }}
+        </button>
+      </p>
+    </div>
+    <p
+      v-else
+      class="actions"
+    >
+      <template v-if="!gift.pending">
+        <NuxtLink
+          :id="`${id}-view`"
+          class="button button--primary"
+          :to="`/gift/${gift.id}`"
+          :aria-labelledby="`${id}-view ${id}-name`"
+        >
+          View it
+        </NuxtLink>
+        <a
+          :id="`${id}-tree`"
+          class="button"
+          :href="`/?gift=${gift.id}`"
+          :aria-labelledby="`${id}-tree ${id}-name`"
+          @click.prevent="focusGift(gift.id)"
+        >Show it on the tree</a>
+      </template>
+      <button
+        v-if="!gift.lockedAnonymous"
+        :id="`${id}-switch`"
+        ref="switchButton"
+        type="button"
+        class="quiet"
+        :aria-labelledby="`${id}-switch ${id}-name`"
+        :disabled="busy"
+        @click="ask('switch')"
+      >
+        {{ gift.anonymous ? 'Make public' : 'Make anonymous' }}
+      </button>
+      <button
+        :id="`${id}-remove`"
+        ref="removeButton"
+        type="button"
+        class="button button--danger remove"
+        :aria-labelledby="`${id}-remove ${id}-name`"
+        :disabled="busy"
+        @click="ask('remove')"
+      >
+        <TreeIcon name="close" />
+        Remove
+      </button>
+    </p>
+  </AccountRow>
+</template>
+
+<style scoped>
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  max-width: none;
+}
+
+.remove {
+  margin-inline-start: auto;
+}
+
+.quiet {
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--color-text-soft);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.quiet:hover {
+  color: var(--color-accent-strong);
+}
+
+.quiet[disabled] {
+  color: var(--color-text-faint);
+  cursor: not-allowed;
+}
+
+.confirm {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.confirm > p:first-child {
+  font-weight: 700;
+}
+</style>

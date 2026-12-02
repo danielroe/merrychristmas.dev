@@ -1,0 +1,483 @@
+<script setup lang="ts">
+import type { AccountGift, AccountSponsorship } from '#shared/utils/account/types'
+import type { PlacementBatch, PlaceRequest } from '~/composables/usePresentPlacement'
+
+useSeoMeta({ title: 'Your presents and ornaments' })
+useHead({ noscript: [{ innerHTML: '<style>.account__noscript{display:block!important}</style>' }] })
+
+const route = useRoute()
+const { loggedIn, user } = useUserSession()
+const { sponsorships, status: sponsorshipsStatus, error: sponsorshipsError, refresh: refreshSponsorships } = useAccountSponsorships()
+const { gifts, error: giftsError, refresh: refreshGifts, setAnonymous, remove, ready: giftsReady } = useAccountGifts()
+const { received, error: receivedError, remove: removeReceived, setOptedOut, ready: receivedReady } = useAccountReceived()
+const { totals, ready: totalsReady } = useAccountTotals()
+const { declined, ready: declinedReady } = useAccountDeclined()
+await Promise.all([giftsReady, receivedReady, totalsReady, declinedReady])
+
+const receivedSummary = computed(() => {
+  const { presents, ornaments } = received.value.summary
+  const parts = [
+    presents > 0 ? `${presents} ${presents === 1 ? 'present' : 'presents'}` : '',
+    ornaments > 0 ? `${ornaments} ${ornaments === 1 ? 'ornament' : 'ornaments'}` : '',
+  ].filter(Boolean)
+  return `${parts.join(' and ')} for you so far.`
+})
+
+const message = ref('')
+const busy = ref(false)
+const receivedHeading = useTemplateRef('receivedHeading')
+const presentsHeading = useTemplateRef('presentsHeading')
+const ornamentsHeading = useTemplateRef('ornamentsHeading')
+const loadingMessage = ref('')
+const anonymousChoices = reactive(new Map<string, boolean>())
+
+const declinedOrnaments = computed(() => declined.value.filter(d => !gifts.value.some(g => g.kind === 'ornament' && g.to.login.toLowerCase() === d.to.login.toLowerCase())))
+const presents = computed(() => gifts.value.filter(g => g.kind === 'present'))
+const ornaments = computed(() => gifts.value.filter(g => g.kind === 'ornament'))
+const sponsorshipsLoading = computed(() => isLoading(sponsorshipsStatus.value) && sponsorships.value.length === 0)
+const SKELETON_ROWS = 2
+const presentsList = useTemplateRef('presentsList')
+
+const placement = usePresentPlacement({
+  sponsorships,
+  reconcile: () => Promise.all([refreshGifts(), refreshSponsorships()]),
+  onBatch: batch => message.value = batchText(batch),
+})
+
+function rowKey(gift: { kind: string, to: { login: string } }) {
+  return `${gift.kind}:${gift.to.login.toLowerCase()}`
+}
+
+interface PresentRow {
+  key: string
+  gift?: AccountGift
+  sponsorship?: AccountSponsorship
+  optimistic: boolean
+  error?: string
+}
+
+/** Row keys in the order they first appeared, so a row keeps its place while its state changes. */
+const rowOrder = shallowRef<string[]>([])
+watch([presents, sponsorships], () => {
+  const keys = [...presents.value.map(rowKey), ...sponsorships.value.map(s => rowKey({ kind: 'present', to: s.to }))]
+  const live = new Set(keys)
+  const order = rowOrder.value.filter(key => live.has(key))
+  for (const key of keys) {
+    if (!order.includes(key)) order.push(key)
+  }
+  rowOrder.value = order
+}, { immediate: true })
+
+function optimisticGift(sponsorship: AccountSponsorship, request: PlaceRequest): AccountGift {
+  const anonymous = sponsorship.isPrivate || request.anonymous
+  return {
+    id: anonymous ? '' : sponsorship.id,
+    kind: 'present',
+    to: sponsorship.to,
+    anonymous,
+    lockedAnonymous: sponsorship.isPrivate,
+    placedAt: new Date().toISOString(),
+    since: sponsorship.since,
+    message: null,
+    pending: anonymous,
+    publishAt: null,
+  }
+}
+
+/** One row per recipient: a placed present, a present being placed, or a sponsorship to place. */
+const presentRows = computed((): PresentRow[] => {
+  const gifts = new Map(presents.value.map(g => [rowKey(g), g]))
+  const sponsorshipsByKey = new Map(sponsorships.value.map(s => [rowKey({ kind: 'present', to: s.to }), s]))
+  return rowOrder.value.map((key) => {
+    const gift = gifts.get(key)
+    const sponsorship = sponsorshipsByKey.get(key)
+    const request = sponsorship ? placement.optimistic.value.get(sponsorship.id) : undefined
+    if (gift) return { key, gift, sponsorship, optimistic: false }
+    if (sponsorship && request) return { key, gift: optimisticGift(sponsorship, request), sponsorship, optimistic: true }
+    return { key, sponsorship, optimistic: false, error: sponsorship ? placement.errors.value.get(sponsorship.id) : undefined }
+  })
+})
+
+const placeable = computed(() => presentRows.value.flatMap(row => !row.gift && row.sponsorship && !row.sponsorship.declined ? [row.sponsorship] : []))
+
+function isLoading(status: string) {
+  return status === 'idle' || status === 'pending'
+}
+
+const REFETCH_INTERVAL_MS = 15_000
+let lastRefetch = 0
+
+function refetchOnReturn() {
+  if (!loggedIn.value || document.visibilityState !== 'visible' || Date.now() - lastRefetch < REFETCH_INTERVAL_MS) {
+    return
+  }
+  lastRefetch = Date.now()
+  void refreshSponsorships()
+}
+
+onMounted(() => {
+  lastRefetch = Date.now()
+  if (sponsorshipsLoading.value) loadingMessage.value = 'Loading your sponsorships.'
+  window.addEventListener('focus', refetchOnReturn)
+  document.addEventListener('visibilitychange', refetchOnReturn)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', refetchOnReturn)
+  document.removeEventListener('visibilitychange', refetchOnReturn)
+})
+
+async function run(task: () => Promise<string>, fallback: string) {
+  busy.value = true
+  try {
+    message.value = await task()
+  }
+  catch (error) {
+    message.value = useAccountErrorMessage(error, fallback)
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+/** One announcement per request: what was placed, and how many were refused. Each refused row says why. */
+function batchText({ requests, result, error }: PlacementBatch): string {
+  if (!result) {
+    const reason = useAccountErrorMessage(error, 'Something went wrong.')
+    return requests.length === 1
+      ? `The present could not be placed: ${reason} Try again.`
+      : `${requests.length} presents could not be placed: ${reason} Try again to place them.`
+  }
+  const placed = result.placed.length
+  const refused = result.declined.length + result.optedOut.length + result.notFound.length
+  const anonymous = requests.some(request => result.placed.includes(request.id) && (request.anonymous || sponsorships.value.find(s => s.id === request.id)?.isPrivate))
+  const parts: string[] = []
+  if (placed === 1) parts.push(anonymous ? 'Placed 1 present under the tree. It will appear there within a few hours.' : 'Placed 1 present under the tree.')
+  else if (placed > 1) parts.push(`Placed ${placed} presents under the tree.${anonymous ? ' Anonymous ones appear on the tree within a few hours.' : ''}`)
+  if (refused > 0) parts.push(refused === 1 ? '1 could not be placed.' : `${refused} could not be placed.`)
+  return parts.join(' ') || 'Nothing new was placed. Those sponsorships are already under the tree.'
+}
+
+/** Moves focus from a place button that is about to go to the next row's, so placing can go on from the keyboard. */
+async function keepFocusAfterPlacing(requests: PlaceRequest[]) {
+  const buttons = () => [...presentsList.value?.querySelectorAll<HTMLButtonElement>('[data-place]') ?? []]
+  const before = buttons()
+  const index = before.indexOf(document.activeElement as HTMLButtonElement)
+  placement.place(requests)
+  if (index === -1) return
+  await nextTick()
+  const after = buttons()
+  ;(after[index] ?? after[index - 1] ?? presentsHeading.value)?.focus()
+}
+
+function placeOne(request: PlaceRequest) {
+  return keepFocusAfterPlacing([request])
+}
+
+async function placeUnplaced() {
+  placement.place(placeable.value.map(s => ({ id: s.id, anonymous: s.isPrivate || anonymousChoices.get(s.id) === true })))
+  await nextTick()
+  presentsHeading.value?.focus()
+}
+
+function toggle(id: string, anonymous: boolean) {
+  return run(async () => {
+    await setAnonymous(id, anonymous)
+    return anonymous
+      ? 'It is anonymous now, with a new link. It will appear on the tree within a few hours.'
+      : 'It is public now, with a new link.'
+  }, 'That could not be changed. Try again.')
+}
+
+function removeGift(id: string, kind: string) {
+  return run(async () => {
+    await remove(id)
+    await nextTick()
+    ;(kind === 'present' ? presentsHeading : ornamentsHeading).value?.focus()
+    if (kind === 'present') void refreshSponsorships()
+    return 'Removed from the tree.'
+  }, 'That could not be removed. Try again.')
+}
+
+function removeForMe(id: string) {
+  return run(async () => {
+    await removeReceived(id)
+    await nextTick()
+    receivedHeading.value?.focus()
+    return 'Removed from the tree. The same person cannot place it for you again.'
+  }, 'That could not be removed. Try again.')
+}
+
+function changeOptOut(optedOut: boolean) {
+  return run(async () => {
+    await setOptedOut(optedOut)
+    return optedOut ? 'Gifts are off. Every gift for you has been removed.' : 'Gifts are on again.'
+  }, 'That could not be changed. Try again.')
+}
+
+watch(sponsorshipsLoading, (loading) => {
+  if (!loading) loadingMessage.value = ''
+})
+</script>
+
+<template>
+  <div class="page account">
+    <div class="account__header">
+      <h1 class="display">
+        Your presents and ornaments
+      </h1>
+      <template v-if="loggedIn">
+        <p class="account__lead">
+          Signed in as <strong>{{ user?.login }}</strong>.
+        </p>
+        <p class="account__lead">
+          Public gifts carry your name and theirs. Anonymous gifts carry only theirs and appear on the tree a few hours after you place them.
+        </p>
+      </template>
+    </div>
+    <p
+      v-if="loggedIn"
+      role="status"
+      class="account__status frame"
+    >
+      {{ message }}
+    </p>
+
+    <AccountSignIn
+      v-if="!loggedIn"
+      reason="Sign in to see your GitHub sponsorships and place them under the tree."
+      :failed="route.query.signin === 'failed'"
+    />
+
+    <template v-else>
+      <p class="account__noscript frame">
+        This page reads your sponsorships and changes your gifts with JavaScript. Turn it on to place, change or remove them.
+      </p>
+
+      <AccountTotals
+        v-if="totals"
+        :totals="totals"
+      />
+
+      <section aria-labelledby="received-heading">
+        <h2
+          id="received-heading"
+          ref="receivedHeading"
+          tabindex="-1"
+        >
+          Gifts for you
+        </h2>
+        <AccountOptOut
+          :opted-out="received.optedOut"
+          :busy="busy"
+          @change="changeOptOut"
+        />
+        <p
+          v-if="receivedError"
+          role="alert"
+        >
+          {{ useAccountErrorMessage(receivedError, 'The gifts placed for you could not be read.') }}
+        </p>
+        <p v-else-if="received.gifts.length === 0">
+          {{ received.optedOut ? 'You have turned gifts off.' : 'Nothing has been placed for you yet.' }}
+        </p>
+        <template v-else>
+          <p>{{ receivedSummary }}</p>
+          <p v-if="received.gifts.some(gift => gift.anonymous)">
+            Gifts from Santa are anonymous. Their senders chose not to be named.
+          </p>
+          <ul class="items items--cards">
+            <AccountReceivedItem
+              v-for="gift in received.gifts"
+              :key="gift.id"
+              :gift="gift"
+              :busy="busy"
+              @remove="removeForMe(gift.id)"
+            />
+          </ul>
+        </template>
+      </section>
+
+      <section aria-labelledby="ornaments-heading">
+        <h2
+          id="ornaments-heading"
+          ref="ornamentsHeading"
+          tabindex="-1"
+        >
+          Your ornaments
+        </h2>
+        <p
+          v-if="giftsError"
+          role="alert"
+        >
+          {{ useAccountErrorMessage(giftsError, 'Your gifts could not be read.') }}
+        </p>
+        <p v-else-if="ornaments.length === 0 && declinedOrnaments.length === 0">
+          You have not hung any ornaments yet. <NuxtLink to="/discover">Find people to thank</NuxtLink>.
+        </p>
+        <ul
+          v-else
+          class="items"
+        >
+          <AccountDeclinedItem
+            v-for="item in declinedOrnaments"
+            :key="`declined:${item.to.login.toLowerCase()}`"
+            :login="item.to.login"
+          />
+          <AccountGiftItem
+            v-for="gift in ornaments"
+            :key="rowKey(gift)"
+            :gift="gift"
+            :busy="busy"
+            @set-anonymous="toggle(gift.id, $event)"
+            @remove="removeGift(gift.id, gift.kind)"
+          />
+        </ul>
+      </section>
+
+      <section aria-labelledby="presents-heading">
+        <h2
+          id="presents-heading"
+          ref="presentsHeading"
+          tabindex="-1"
+        >
+          Your presents
+        </h2>
+        <p>
+          Each active GitHub sponsorship can become a present. Nothing goes under the tree until you place it, and amounts are never shown.
+          Started a sponsorship on GitHub? Come back to this tab and it appears here.
+        </p>
+        <p
+          class="visually-hidden"
+          role="status"
+        >
+          {{ loadingMessage }}
+        </p>
+        <ul
+          v-if="presentRows.length > 0 || sponsorshipsLoading"
+          ref="presentsList"
+          class="items"
+          :aria-busy="sponsorshipsLoading ? 'true' : undefined"
+        >
+          <template
+            v-for="row in presentRows"
+            :key="row.key"
+          >
+            <AccountGiftItem
+              v-if="row.gift"
+              :gift="row.gift"
+              :sponsorship="row.sponsorship"
+              :busy="busy || row.optimistic"
+              @set-anonymous="toggle(row.gift.id, $event)"
+              @remove="removeGift(row.gift.id, 'present')"
+            />
+            <AccountSponsorshipItem
+              v-else-if="row.sponsorship"
+              :sponsorship="row.sponsorship"
+              :error="row.error"
+              :anonymous-choice="anonymousChoices.get(row.sponsorship.id)"
+              @update:anonymous="anonymousChoices.set(row.sponsorship.id, $event)"
+              @place="placeOne"
+            />
+          </template>
+          <template v-if="sponsorshipsLoading">
+            <AccountRowSkeleton
+              v-for="n in SKELETON_ROWS"
+              :key="`skeleton:${n}`"
+            />
+          </template>
+        </ul>
+        <p
+          v-if="sponsorshipsError"
+          role="alert"
+        >
+          {{ useAccountErrorMessage(sponsorshipsError, 'Your sponsorships could not be read from GitHub.') }}
+        </p>
+        <p v-else-if="!sponsorshipsLoading && sponsorships.length === 0 && presents.length === 0">
+          You have no active sponsorships yet. <NuxtLink to="/discover">Find people to sponsor</NuxtLink>.
+        </p>
+        <p v-if="placeable.length > 1">
+          <button
+            type="button"
+            class="button button--primary"
+            @click="placeUnplaced"
+          >
+            Place all {{ placeable.length }} under the tree
+          </button>
+        </p>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.5rem;
+  max-width: 60rem;
+}
+
+.account__header {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 1rem;
+}
+
+.account__lead {
+  color: var(--color-text-soft);
+}
+
+.account__status,
+.account__noscript {
+  justify-self: start;
+  padding: 0.5rem 1rem;
+  font-weight: 700;
+}
+
+.account__status {
+  min-height: calc(2lh + 1rem + var(--unit) * 4);
+}
+
+.account__status:empty {
+  visibility: hidden;
+}
+
+.account__status:empty::before {
+  content: '\a0';
+}
+
+.account__noscript {
+  display: none;
+}
+
+section {
+  display: grid;
+  gap: 1rem;
+}
+
+section > p {
+  color: var(--color-text-soft);
+}
+
+h2 {
+  font-family: var(--font-display);
+  font-size: 2.25rem;
+}
+
+h2:focus-visible {
+  outline-offset: 0.25rem;
+}
+
+.items {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items--cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+</style>
