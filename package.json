@@ -24,7 +24,7 @@
     "test:nuxt": "vitest --project nuxt",
     "test:browser": "playwright test",
     "test:browser:ui": "playwright test --ui",
-    "test:browser:update": "docker run --rm -e CI=1 --network host -v $(pwd):/work/ -v /tmp/playwright-node-modules:/work/node_modules -w /work/ mcr.microsoft.com/playwright:v1.65.1-noble bash -c 'npm i -g pnpm@11.24.0 && pnpm i && pnpm playwright test --update-snapshots'"
+    "test:browser:update": "docker run --rm -e CI=1 --network host -v $(pwd):/work/ -v /tmp/playwright-node-modules:/work/node_modules -w /work/ mcr.microsoft.com/playwright:v1.65.1-noble bash -c 'npm i -g pnpm@12.23.0 && pnpm i && pnpm playwright test --update-snapshots'"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.1",
