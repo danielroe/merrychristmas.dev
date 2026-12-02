@@ -1,0 +1,2 @@
+ALTER TABLE "gifts" ADD COLUMN "anonymous_nonce" text;--> statement-breakpoint
+ALTER TABLE "gifts" ADD CONSTRAINT "gifts_anonymous_nonce" CHECK ("gifts"."anonymous_nonce" is null or "gifts"."anonymous");

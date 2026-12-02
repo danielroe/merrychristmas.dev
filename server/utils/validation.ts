@@ -1,0 +1,136 @@
+import { createError } from 'nuxt/server'
+import { isGiftId, isGitHubLogin, isPackageName, MAX_PRESENTS_PER_REQUEST } from '../../shared/utils/account/validation'
+import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
+import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
+import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
+import type { GiftQuery } from './gifts'
+import type { HangOrnamentRequest } from './ornaments'
+import type { PlacePresentRequest } from './presents'
+
+export const MAX_GIFT_PAGE_SIZE = 100
+export const DEFAULT_GIFT_PAGE_SIZE = 50
+
+function invalid(message: string): never {
+  throw createError({ status: 400, message })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function single(value: unknown): string | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  if (typeof value !== 'string') {
+    invalid('Each query parameter may be given once.')
+  }
+  return value
+}
+
+/** Validates the query of `GET /api/gifts`. */
+export function parseGiftQuery(query: Record<string, unknown>): GiftQuery {
+  const kind = single(query.kind)
+  const q = single(query.q)
+  const cursor = single(query.cursor)
+  const limit = single(query.limit)
+
+  if (kind !== undefined && kind !== '' && kind !== 'present' && kind !== 'ornament') {
+    invalid('`kind` must be `present` or `ornament`.')
+  }
+  if (q !== undefined && q !== '' && !/^[a-z\d-]{1,39}$/i.test(q)) {
+    invalid('`q` must be part of a GitHub login.')
+  }
+  if (cursor !== undefined && !isGiftId(cursor)) {
+    invalid('`cursor` is not a valid cursor.')
+  }
+  if (limit !== undefined && (!/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_GIFT_PAGE_SIZE)) {
+    invalid(`\`limit\` must be between 1 and ${MAX_GIFT_PAGE_SIZE}.`)
+  }
+  return {
+    kind: kind === 'present' || kind === 'ornament' ? kind : undefined,
+    q: q ? q.toLowerCase() : undefined,
+    cursor,
+    limit: limit === undefined ? DEFAULT_GIFT_PAGE_SIZE : Number(limit),
+  }
+}
+
+/** Validates the body of `POST /api/account/presents`. */
+export function parsePlacePresentsBody(body: unknown): PlacePresentRequest[] {
+  if (!isRecord(body) || !Array.isArray(body.presents)) {
+    invalid('Send `presents`, a list of `{ id, anonymous }`.')
+  }
+  if (body.presents.length === 0 || body.presents.length > MAX_PRESENTS_PER_REQUEST) {
+    invalid(`Place between 1 and ${MAX_PRESENTS_PER_REQUEST} presents at a time.`)
+  }
+  const seen = new Set<string>()
+  return body.presents.map((item: unknown) => {
+    if (!isRecord(item) || !isGiftId(item.id) || typeof item.anonymous !== 'boolean') {
+      invalid('Each present needs an `id` and an `anonymous` flag.')
+    }
+    if (seen.has(item.id)) {
+      invalid('Each present may be listed once.')
+    }
+    seen.add(item.id)
+    return { id: item.id, anonymous: item.anonymous }
+  })
+}
+
+/** Validates the body of `POST /api/account/ornaments`. */
+export function parseOrnamentBody(body: unknown): HangOrnamentRequest {
+  if (!isRecord(body)) {
+    invalid('Send `to`, `message` and `anonymous`.')
+  }
+  if (!isGitHubLogin(body.to)) {
+    invalid('`to` must be a GitHub login.')
+  }
+  if (typeof body.message !== 'string' || !isOrnamentMessageKey(body.message)) {
+    invalid('`message` must be one of the preset messages.')
+  }
+  if (typeof body.anonymous !== 'boolean') {
+    invalid('`anonymous` must be true or false.')
+  }
+  return { to: body.to, message: body.message, anonymous: body.anonymous }
+}
+
+/** Validates the body of `PATCH /api/account/gifts/:id`. */
+export function parseAnonymousBody(body: unknown): boolean {
+  if (!isRecord(body) || typeof body.anonymous !== 'boolean') {
+    invalid('`anonymous` must be true or false.')
+  }
+  return body.anonymous
+}
+
+/** Validates the body of `PUT /api/account/opt-out`. */
+export function parseOptOutBody(body: unknown): boolean {
+  if (!isRecord(body) || typeof body.optedOut !== 'boolean') {
+    invalid('`optedOut` must be true or false.')
+  }
+  return body.optedOut
+}
+
+/** Validates the body of `POST /api/discover`. */
+export function parseDiscoverBody(body: unknown): ParsedPackage[] {
+  if (!isRecord(body) || !Array.isArray(body.packages)) {
+    invalid('Send `packages`, a list of `{ name, direct }`.')
+  }
+  if (body.packages.length === 0 || body.packages.length > MAX_SCAN_PACKAGES) {
+    invalid(`Scan between 1 and ${MAX_SCAN_PACKAGES} packages at a time.`)
+  }
+  const packages = new Map<string, boolean>()
+  for (const item of body.packages as unknown[]) {
+    if (!isRecord(item) || !isPackageName(item.name) || typeof item.direct !== 'boolean') {
+      invalid('Each package needs a valid npm `name` and a `direct` flag.')
+    }
+    packages.set(item.name, item.direct || packages.get(item.name) === true)
+  }
+  return [...packages].map(([name, direct]) => ({ name, direct }))
+}
+
+/** Validates a gift ID route parameter. */
+export function parseGiftIdParam(id: string | undefined): string {
+  if (!isGiftId(id)) {
+    throw createError({ status: 404, message: 'Gift not found.' })
+  }
+  return id
+}

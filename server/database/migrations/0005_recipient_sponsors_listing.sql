@@ -1,0 +1,1 @@
+ALTER TABLE "recipient_handles" ADD COLUMN "sponsors_listing" boolean;

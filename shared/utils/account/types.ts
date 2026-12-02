@@ -1,0 +1,95 @@
+import type { Gift, GiftKind, GiftParty } from '../../types/gift'
+import type { OrnamentMessageKey } from '../ornament-messages'
+
+/** One of the signed-in user's active sponsorships, as `GET /api/account/sponsorships` returns it. */
+export interface AccountSponsorship {
+  /** The sponsorship's reference for placing it. */
+  id: string
+  to: GiftParty
+  since: number
+  isNew: boolean
+  isOneTimePayment: boolean
+  /** Private sponsorships can only be placed anonymously. */
+  isPrivate: boolean
+  placed: boolean
+  /** The current ID of its present, once placed. */
+  giftId: string | null
+  /** Its recipient removed its present, so it cannot be placed again. */
+  declined: boolean
+}
+
+/** A gift of the signed-in user's that its recipient removed, as `GET /api/account/declined` returns it. */
+export interface DeclinedGift {
+  kind: 'ornament'
+  to: { login: string }
+}
+
+/** A gift the signed-in user has placed, as `GET /api/account/gifts` returns it. */
+export interface AccountGift {
+  id: string
+  kind: GiftKind
+  to: GiftParty
+  anonymous: boolean
+  /** Whether the gift must stay anonymous, because its sponsorship is private. */
+  lockedAnonymous: boolean
+  placedAt: string
+  since: number | null
+  message: OrnamentMessageKey | null
+  /** Whether the gift is anonymous and not yet public. */
+  pending: boolean
+  /** When a pending gift becomes public. */
+  publishAt: string | null
+}
+
+/** Response of `POST /api/account/presents`. */
+export interface PlacePresentsResult {
+  placed: string[]
+  alreadyPlaced: string[]
+  /** IDs that do not match an active sponsorship of the signed-in user. */
+  notFound: string[]
+  /** IDs whose present the recipient removed, which cannot be placed again. */
+  declined: string[]
+  /** IDs whose recipient has turned gifts off. */
+  optedOut: string[]
+}
+
+/** A public repository the signed-in user can scan, as `GET /api/account/repos` returns it. */
+export interface AccountRepo {
+  owner: string
+  name: string
+  pushedAt: string | null
+}
+
+/** A file read from a repository, as `GET /api/account/repos/:owner/:name/manifests` returns it. */
+export interface RepoManifest {
+  name: string
+  content: string
+}
+
+/** A gift for the signed-in user, in the shape the public routes give it, so an anonymous one names no sender. */
+export type ReceivedGift = Gift
+
+/** Response of `GET /api/account/received`: public gifts addressed to the signed-in account. */
+export interface ReceivedGifts {
+  /** Counts of the gifts returned. */
+  summary: { presents: number, ornaments: number }
+  /** Ordered by ID. */
+  gifts: ReceivedGift[]
+  /** Whether the account has turned gifts off. */
+  optedOut: boolean
+}
+
+/** One running total: how many sponsorships, the sum of their prices in US cents, and how many had no readable price. */
+export interface TotalsBucket {
+  count: number
+  cents: number
+  unpriced: number
+}
+
+/** Response of `GET /api/account/totals`, for the accounts on the server's allowlist only. */
+export interface SponsorshipTotals {
+  /** Sponsorships created on or after 1 December 2026. */
+  christmas: { monthly: TotalsBucket, oneTime: TotalsBucket }
+  /** Every sponsorship under the tree, new ones included. */
+  all: { monthly: TotalsBucket, oneTime: TotalsBucket }
+}

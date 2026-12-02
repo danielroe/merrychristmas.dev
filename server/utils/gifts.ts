@@ -1,0 +1,208 @@
+import { and, asc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
+import type { Gift, GiftKind, GiftPage, GiftParty, TreeSnapshot, TreeStats } from '../../shared/types/gift'
+import type { AccountGift, ReceivedGift, ReceivedGifts } from '../../shared/utils/account/types'
+import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
+import { gifts, recipientHandles } from '../database/schema'
+import type { Database } from './database'
+import { createGiftId } from './gift-id'
+import { handlesFresh, handlesOf } from './handles'
+import { isOptedOut } from './recipients'
+import { anonymousNonce, defaultPublishContext, publishAt } from './publish'
+import type { PublishContext } from './publish'
+
+export type GiftRow = typeof gifts.$inferSelect
+
+export function recipientOf(row: GiftRow): GiftParty {
+  return { login: row.recipientLogin, type: row.recipientType, avatarUrl: row.recipientAvatarUrl }
+}
+
+export function senderOf(row: GiftRow): GiftParty {
+  return { login: row.senderLogin, type: row.senderType, avatarUrl: row.senderAvatarUrl }
+}
+
+/** The start of the UTC day, so public times cannot link gifts that appeared together. */
+export function placementDay(time: Date): string {
+  return `${time.toISOString().slice(0, 10)}T00:00:00.000Z`
+}
+
+function isPublic(now: Date) {
+  return lte(gifts.publishAt, now)
+}
+
+/**
+ * The public view of a gift. An anonymous gift names its recipient and never its sender, the year
+ * its sponsorship started or whether it is new, and carries the day it became public. An ornament
+ * whose stored message is not a known one is not shown.
+ */
+export function toPublicGift(row: GiftRow): Gift | null {
+  const placedAt = placementDay(row.anonymous ? row.publishAt : row.placedAt)
+  if (row.kind === 'present') {
+    return row.anonymous
+      ? { id: row.id, kind: 'present', placedAt, anonymous: true, to: recipientOf(row) }
+      : { id: row.id, kind: 'present', placedAt, anonymous: false, to: recipientOf(row), from: senderOf(row), since: row.sinceYear!, isNew: row.isNew }
+  }
+  const message = row.message ?? ''
+  if (!isOrnamentMessageKey(message)) {
+    return null
+  }
+  return row.anonymous
+    ? { id: row.id, kind: 'ornament', placedAt, anonymous: true, to: recipientOf(row), message }
+    : { id: row.id, kind: 'ornament', placedAt, anonymous: false, to: recipientOf(row), from: senderOf(row), message }
+}
+
+function publicGifts(rows: GiftRow[]): Gift[] {
+  return rows.map(toPublicGift).filter((gift): gift is Gift => gift !== null)
+}
+
+export function toAccountGift(row: GiftRow, now: Date): AccountGift {
+  const message = row.message ?? ''
+  const pending = row.publishAt > now
+  return {
+    id: row.id,
+    kind: row.kind,
+    to: recipientOf(row),
+    anonymous: row.anonymous,
+    lockedAnonymous: row.lockedAnonymous,
+    placedAt: row.placedAt.toISOString(),
+    since: row.sinceYear,
+    message: isOrnamentMessageKey(message) ? message : null,
+    pending,
+    publishAt: pending ? row.publishAt.toISOString() : null,
+  }
+}
+
+/** The gifts the tree's stats count as presents, and as new this Christmas, among its public gifts. Everything else is an ornament. */
+const countsAsPresent = eq(gifts.kind, 'present')
+const countsAsNew = sql`(${gifts.kind} = 'present' and ${gifts.isNew})`
+
+export async function getTreeSnapshot(db: Database, now = new Date()): Promise<TreeSnapshot> {
+  const rows = await db.select({ id: gifts.id, present: sql<boolean>`${countsAsPresent}`.mapWith(Boolean), isNew: sql<boolean>`${countsAsNew}`.mapWith(Boolean) }).from(gifts)
+    .where(isPublic(now))
+    .orderBy(asc(gifts.id))
+  const presents = rows.filter(row => row.present)
+  return {
+    stats: {
+      presents: presents.length,
+      ornaments: rows.length - presents.length,
+      newThisChristmas: rows.filter(row => row.isNew).length,
+    },
+    presents: presents.map(row => row.id),
+    ornaments: rows.filter(row => !row.present).map(row => row.id),
+  }
+}
+
+/** The tree snapshot's stats alone, counted in the database. */
+export async function getTreeStats(db: Database, now = new Date()): Promise<TreeStats> {
+  const [row] = await db.select({
+    presents: sql<number>`count(*) filter (where ${countsAsPresent})`.mapWith(Number),
+    ornaments: sql<number>`count(*) filter (where not ${countsAsPresent})`.mapWith(Number),
+    newThisChristmas: sql<number>`count(*) filter (where ${countsAsNew})`.mapWith(Number),
+  }).from(gifts).where(isPublic(now))
+  return { presents: row?.presents ?? 0, ornaments: row?.ornaments ?? 0, newThisChristmas: row?.newThisChristmas ?? 0 }
+}
+
+/** A public gift, with the recipient's Bluesky and X handles for share drafts when they are known. */
+export async function getGift(db: Database, id: string, now = new Date()): Promise<Gift | null> {
+  const [row] = await db.select({ gift: gifts, handles: recipientHandles }).from(gifts)
+    .leftJoin(recipientHandles, and(eq(recipientHandles.accountId, gifts.recipientId), handlesFresh(now)))
+    .where(and(eq(gifts.id, id), isPublic(now)))
+    .limit(1)
+  const gift = row ? toPublicGift(row.gift) : null
+  if (!row || !gift) {
+    return null
+  }
+  return row.handles ? { ...gift, to: { ...gift.to, ...handlesOf(row.handles) } } : gift
+}
+
+export interface GiftQuery {
+  kind?: GiftKind
+  /** Lowercase login fragment, matched against open gifts only. */
+  q?: string
+  /** The ID of the last gift on the previous page. */
+  cursor?: string
+  limit: number
+}
+
+/** Public gifts ordered by ID, which says nothing about when or with what they were placed. */
+export async function listGifts(db: Database, query: GiftQuery, now = new Date()): Promise<GiftPage> {
+  const conditions = [
+    isPublic(now),
+    query.kind ? eq(gifts.kind, query.kind) : undefined,
+    query.cursor === undefined ? undefined : gt(gifts.id, query.cursor),
+    query.q
+      ? or(ilike(gifts.recipientLogin, `%${query.q}%`), and(eq(gifts.anonymous, false), ilike(gifts.senderLogin, `%${query.q}%`)))
+      : undefined,
+  ]
+  const rows = await db.select().from(gifts)
+    .where(and(...conditions))
+    .orderBy(asc(gifts.id))
+    .limit(query.limit + 1)
+  const page = rows.slice(0, query.limit)
+  return {
+    items: publicGifts(page),
+    nextCursor: rows.length > query.limit ? page.at(-1)!.id : null,
+  }
+}
+
+export async function listAccountGifts(db: Database, senderId: number, now = new Date()): Promise<AccountGift[]> {
+  const rows = await db.select().from(gifts).where(eq(gifts.senderId, senderId)).orderBy(asc(gifts.seq))
+  return rows.map(row => toAccountGift(row, now))
+}
+
+export type ChangeResult = { ok: true, gift: AccountGift } | { ok: false, reason: 'not-found' | 'locked' }
+
+/**
+ * Switches one of the sender's own gifts between open and anonymous. The switch gives it a new
+ * ID, so the old ID stops resolving at once. Becoming anonymous draws a fresh nonce, so the ID is
+ * new every time, and the gift waits for a new random delay before it is public.
+ */
+export async function setGiftAnonymous(
+  db: Database,
+  secret: string,
+  senderId: number,
+  id: string,
+  anonymous: boolean,
+  context: PublishContext = defaultPublishContext,
+): Promise<ChangeResult> {
+  const [row] = await db.select().from(gifts).where(and(eq(gifts.id, id), eq(gifts.senderId, senderId))).limit(1)
+  if (!row) {
+    return { ok: false, reason: 'not-found' }
+  }
+  if (row.lockedAnonymous && !anonymous) {
+    return { ok: false, reason: 'locked' }
+  }
+  if (row.anonymous === anonymous) {
+    return { ok: true, gift: toAccountGift(row, context.now()) }
+  }
+  const nonce = anonymous ? anonymousNonce(context) : null
+  const newId = await createGiftId(secret, row.kind, row.sourceHash, nonce)
+  const [updated] = await db.update(gifts).set({ id: newId, anonymous, anonymousNonce: nonce, publishAt: publishAt(anonymous, context) })
+    .where(and(eq(gifts.id, id), eq(gifts.senderId, senderId), sql`(${anonymous} or not ${gifts.lockedAnonymous})`))
+    .returning()
+  return updated ? { ok: true, gift: toAccountGift(updated, context.now()) } : { ok: false, reason: 'not-found' }
+}
+
+/** Removes one of the sender's own gifts. */
+export async function removeGift(db: Database, senderId: number, id: string): Promise<boolean> {
+  const removed = await db.delete(gifts).where(and(eq(gifts.id, id), eq(gifts.senderId, senderId))).returning({ id: gifts.id })
+  return removed.length > 0
+}
+
+/**
+ * Public gifts addressed to an account, matched on its GitHub account ID, in the shape the public
+ * routes give them. A pending anonymous gift is left out.
+ */
+export async function listReceivedGifts(db: Database, recipientId: number, now = new Date()): Promise<ReceivedGifts> {
+  const rows = await db.select().from(gifts)
+    .where(and(eq(gifts.recipientId, recipientId), isPublic(now)))
+    .orderBy(asc(gifts.id))
+  const received: ReceivedGift[] = publicGifts(rows)
+  return {
+    summary: {
+      presents: received.filter(gift => gift.kind === 'present').length,
+      ornaments: received.filter(gift => gift.kind === 'ornament').length,
+    },
+    gifts: received,
+    optedOut: await isOptedOut(db, recipientId),
+  }
+}

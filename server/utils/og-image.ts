@@ -1,0 +1,62 @@
+import { GIFT_ID_PATTERN } from '../../shared/types/gift'
+
+const OG_IMAGE_PATH = /^\/_og\/[ds]\/([^/.]+)\.png$/
+/** The separators `nuxt-og-image` reads a segment with: a comma before each key, and its first single underscore. */
+const ENCODED_COMMA = /%2c/gi
+const PARAM_SEPARATOR = /,(?=\w+_)/
+const KEY_SEPARATOR = /(^|[^_])_(?!_)/
+const KEY_ALIASES: Record<string, string> = { c: 'component' }
+/** Image components that show no gift. */
+const UNGATED_COMPONENTS = new Set(['Home'])
+
+/**
+ * The gift a share image URL is for. `undefined` when the URL is not under `/_og/` or is an
+ * image that shows no gift, and `null` for any other URL under `/_og/`, including one this
+ * function cannot read.
+ */
+export function giftIdOfOgImage(pathname: string): string | null | undefined {
+  if (!pathname.startsWith('/_og/')) {
+    return undefined
+  }
+  const match = OG_IMAGE_PATH.exec(pathname)
+  if (!match) {
+    return null
+  }
+  const params = new Map<string, string>()
+  for (const part of match[1]!.replace(ENCODED_COMMA, ',').split(PARAM_SEPARATOR)) {
+    const separator = KEY_SEPARATOR.exec(part)
+    if (!separator) {
+      continue
+    }
+    const index = separator.index + separator[1]!.length
+    const key = part.slice(0, index)
+    const name = KEY_ALIASES[key] ?? key
+    if (params.has(name)) {
+      return null
+    }
+    try {
+      params.set(name, decodeURIComponent(part.slice(index + 1)))
+    }
+    catch {
+      return null
+    }
+  }
+  if (params.has('props')) {
+    return null
+  }
+  const component = params.get('component')
+  if (component !== undefined && UNGATED_COMPONENTS.has(component)) {
+    return undefined
+  }
+  if (component !== 'Gift') {
+    return null
+  }
+  const id = params.get('id')
+  return id !== undefined && GIFT_ID_PATTERN.test(id) ? id : null
+}
+
+/**
+ * Share images for gifts are checked against the gift's current state on every request, so a
+ * shared cache must revalidate before reusing one.
+ */
+export const GIFT_IMAGE_CACHE_CONTROL = 'public, no-cache'
