@@ -367,23 +367,21 @@ watch(() => route.query.gift, focusFromQuery)
   }
 }
 
-@media (width < 28rem) {
-  .home__links {
-    flex-direction: column;
-    align-items: start;
-  }
-}
-
 @media (width < 40rem) {
   .home__intro {
     --intro-pad-top: 0.5rem;
     --intro-pad-inline: 0.75rem;
 
-    gap: 0.25rem;
+    gap: 0.625rem;
     padding-bottom: 0.75rem;
   }
 
+  .home__for {
+    margin-top: 0.25rem;
+  }
+
   .home__links {
+    gap: 0.5rem 0.75rem;
     margin-top: 0;
   }
 
@@ -391,7 +389,10 @@ watch(() => route.query.gift, focusFromQuery)
     right: 1rem;
     bottom: 4.5rem;
   }
+}
 
+@media (width < 22.5rem) {
+  /* The controls take a second row here, so the stats sit above two. */
   .home--mine .home__stats {
     bottom: 7.75rem;
   }

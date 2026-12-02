@@ -37,7 +37,10 @@ defineExpose({ note })
           <span class="visually-hidden">{{ copy.statTerms[row.icon] }}</span>
         </dt>
         <dd>
-          <span class="tree-stats__value">{{ row.value }}</span>{{ ' ' }}<span class="tree-stats__label">{{ row.label }}</span>
+          <span class="tree-stats__value">{{ row.value }}</span>{{ ' ' }}<span class="tree-stats__label">{{ row.shortLabel }}<span
+            v-if="row.qualifier"
+            class="tree-stats__qualifier"
+          >{{ ' ' }}{{ row.qualifier }}</span></span>
         </dd>
       </div>
     </dl>
@@ -150,6 +153,10 @@ defineExpose({ note })
     display: block;
     font-size: 0.8125rem;
     line-height: 1.2;
+  }
+
+  .tree-stats__qualifier {
+    display: none;
   }
 
   .tree-stats__more {

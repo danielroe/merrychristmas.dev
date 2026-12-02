@@ -7,8 +7,12 @@ export interface StatRow {
   icon: StatIcon
   /** The number, formatted, or an ellipsis while the stats are loading. */
   value: string
-  /** What the number counts, in the singular or plural to match it. */
+  /** What the number counts, in the singular or plural to match it, and its qualifier. */
   label: string
+  /** `label` without `qualifier`, for the stats panel on a narrow screen. */
+  shortLabel: string
+  /** The end of `label` that goes after `shortLabel`, or an empty string. */
+  qualifier: string
 }
 
 /**
@@ -19,16 +23,21 @@ export interface StatRow {
 export function statRows(stats: TreeStats | null | undefined, heightLocale: string | undefined, numberLocale = heightLocale ?? DEFAULT_LOCALE): StatRow[] {
   const format = new Intl.NumberFormat(numberLocale)
   const plural = new Intl.PluralRules(numberLocale)
-  const count = (icon: StatIcon, n: number | undefined, one: string, other: string): StatRow => ({
-    icon,
-    value: n === undefined ? '…' : format.format(n),
-    label: n !== undefined && plural.select(n) === 'one' ? one : other,
-  })
+  const count = (icon: StatIcon, n: number | undefined, one: string, other: string, qualifier = ''): StatRow => {
+    const form = n !== undefined && plural.select(n) === 'one' ? one : other
+    return {
+      icon,
+      value: n === undefined ? '…' : format.format(n),
+      label: qualifier ? `${form} ${qualifier}` : form,
+      shortLabel: form,
+      qualifier,
+    }
+  }
   const height = stats ? formatTreeHeight(treeHeightMetres(treeLayout(stats.presents, stats.ornaments)), heightLocale) : '…'
   return [
-    count('light', stats?.newThisChristmas, 'new sponsorship this Christmas', 'new sponsorships this Christmas'),
-    count('present', stats?.presents, 'sponsorship in all', 'sponsorships in all'),
+    count('light', stats?.newThisChristmas, 'new sponsorship', 'new sponsorships', 'this Christmas'),
+    count('present', stats?.presents, 'sponsorship', 'sponsorships', 'in all'),
     count('ornament', stats?.ornaments, 'thank-you', 'thank-yous'),
-    { icon: 'tree', value: height, label: 'tall' },
+    { icon: 'tree', value: height, label: 'tall', shortLabel: 'tall', qualifier: '' },
   ]
 }

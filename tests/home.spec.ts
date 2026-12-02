@@ -64,10 +64,15 @@ async function setSession(page: Page, session: unknown) {
 
 let present = ''
 
+/** Places the first of the user's sponsorships under the tree as a public present, so Find mine has something to find. */
+async function placePresents(page: Page, count = 6) {
+  const sponsorships = (await api(page, 'GET', '/api/account/sponsorships')).json as { id: string }[]
+  expect((await api(page, 'POST', '/api/account/presents', { presents: sponsorships.slice(0, count).map(s => ({ id: s.id, anonymous: false })) })).status).toBe(200)
+}
+
 test('places public presents to look at', async ({ page }) => {
   await signIn(page, 'erin')
-  const sponsorships = (await api(page, 'GET', '/api/account/sponsorships')).json as { id: string }[]
-  expect((await api(page, 'POST', '/api/account/presents', { presents: sponsorships.slice(0, 6).map(s => ({ id: s.id, anonymous: false })) })).status).toBe(200)
+  await placePresents(page)
   const gifts = (await api(page, 'GET', '/api/account/gifts')).json as { id: string, kind: string, pending: boolean }[]
   present = gifts.find(g => g.kind === 'present' && !g.pending)!.id
   expect(gifts.filter(g => !g.pending).length).toBeGreaterThan(1)
@@ -374,6 +379,59 @@ test('drops the account controls and Find mine from the tree when the session en
   await setSession(page, {})
   await expect(account(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Find mine' })).toHaveCount(0)
+})
+
+test('puts Make a gift and See all gifts on one row inside the panel on a phone', async ({ page }) => {
+  for (const width of [390, 430]) {
+    const label = `at ${width} pixels wide`
+    await page.setViewportSize({ width, height: 844 })
+    await openTree(page)
+    const read = await page.evaluate(() => {
+      const rect = (el: Element) => {
+        const r = el.getBoundingClientRect()
+        return { x: r.x, y: r.y, width: r.width, height: r.height }
+      }
+      const [gift, all] = [...document.querySelectorAll('.home__links > *')].map(rect)
+      return {
+        gift: gift!,
+        all: all!,
+        greeting: rect(document.querySelector('.home__greeting')!),
+        forWhom: rect(document.querySelector('.home__for')!),
+        links: rect(document.querySelector('.home__links')!),
+        panel: rect(document.querySelector('.home__intro')!),
+      }
+    })
+    expect(read.all.x, `${label}: beside Make a gift`).toBeGreaterThanOrEqual(read.gift.x + read.gift.width)
+    expect(read.all.y, `${label}: on the same row`).toBeLessThan(read.gift.y + read.gift.height)
+    expect(read.all.x + read.all.width, `${label}: inside the panel`).toBeLessThanOrEqual(read.panel.x + read.panel.width)
+    expect(read.forWhom.y - (read.greeting.y + read.greeting.height), `${label}: room under Merry Christmas`).toBeGreaterThanOrEqual(3)
+    expect(read.links.y - (read.forWhom.y + read.forWhom.height), `${label}: room above the links`).toBeGreaterThanOrEqual(9)
+  }
+})
+
+test('keeps the tree controls and the stats clear of each other on a phone, with Find mine and the snow button', async ({ page }) => {
+  await signIn(page, 'erin')
+  await placePresents(page, 1)
+  for (const { width, oneRow } of [{ width: 320, oneRow: false }, { width: 360, oneRow: true }, { width: 375, oneRow: true }, { width: 390, oneRow: true }, { width: 430, oneRow: true }]) {
+    const label = `at ${width} pixels wide`
+    await page.setViewportSize({ width, height: 844 })
+    await openTree(page)
+    await expect(page.getByRole('button', { name: 'Find mine' }), label).toBeVisible()
+    await expect(page.getByRole('button', { name: /^(Pause|Play) snow$/ }), label).toBeVisible()
+    expect((await page.locator('.tree-view__wide').boundingBox())!.width, `${label}: the snow label is clipped`).toBeLessThan(2)
+    const plate = (await page.locator('.tree-stats-plate').boundingBox())!
+    for (const [i, control] of (await page.locator('.tree-view__controls > *').all()).entries()) {
+      expect(overlaps(plate, (await control.boundingBox())!), `${label}: the stats over control ${i}`).toBe(false)
+    }
+    const middles = await page.evaluate(() => [...document.querySelectorAll('.tree-view__controls > *')].map((control) => {
+      const box = control.getBoundingClientRect()
+      return Math.round(box.y + box.height / 2)
+    }))
+    if (oneRow) expect(new Set(middles).size, `${label}: all the controls on one row`).toBe(1)
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openTree(page)
+  expect((await page.locator('.tree-view__wide').boundingBox())!.width, 'the snow button is named in full on a wide screen').toBeGreaterThan(20)
 })
 
 for (const width of [320, 340, 352, 360, 375, 390, 400, 414, 430, 450, 479, 480, 500, 540, 600, 640, 700, 767]) {
