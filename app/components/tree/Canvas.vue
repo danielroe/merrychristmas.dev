@@ -578,11 +578,12 @@ const label = computed(() => {
       </button>
       <button
         type="button"
-        class="button"
+        class="button tree-view__snow"
+        :aria-label="`${motion.playing.value ? 'Pause' : 'Play'} snow`"
         @click="motion.toggle()"
       >
         <TreeIcon :name="motion.playing.value ? 'pause' : 'play'" />
-        <span>{{ motion.playing.value ? 'Pause' : 'Play' }}<span class="tree-view__wide"> snow</span></span>
+        <span class="tree-view__wide">{{ motion.playing.value ? 'Pause' : 'Play' }} snow</span>
       </button>
     </div>
   </div>
@@ -715,6 +716,10 @@ const label = computed(() => {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  .tree-view__snow {
+    padding: 0.25rem;
   }
 }
 

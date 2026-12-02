@@ -60,6 +60,18 @@ test.describe('tree', () => {
     await expect(tree(page)).toHaveAccessibleDescription(/ Scroll or pinch to zoom, drag to pan, and double-click or double-tap to zoom in\. /)
   })
 
+  test('drops each stat\'s qualifier on a narrow screen, keeping the count', async ({ page, goto, request }) => {
+    const { stats } = await fixtureTree(request)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await goto('/', { waitUntil: 'hydration' })
+    await expect(stat(page, 'Lights')).toHaveText(`${stats.newThisChristmas} new sponsorships`, { useInnerText: true })
+    await expect(stat(page, 'Presents')).toHaveText(`${stats.presents} sponsorships`, { useInnerText: true })
+    await expect(stat(page, 'Ornaments')).toHaveText(`${stats.ornaments} thank-yous`, { useInnerText: true })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(stat(page, 'Lights')).toHaveText(`${stats.newThisChristmas} new sponsorships this Christmas`, { useInnerText: true })
+    await expect(stat(page, 'Presents')).toHaveText(`${stats.presents} sponsorships in all`, { useInnerText: true })
+  })
+
   test('reads naturally with one of each and with none', async ({ page, goto }) => {
     await useFixture(page, '1x1x1')
     await goto('/', { waitUntil: 'hydration' })

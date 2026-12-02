@@ -19,4 +19,11 @@ describe('stat rows', () => {
     expect(text(statRows({ newThisChristmas: 1, presents: 1, ornaments: 1 }, 'en-GB')).slice(0, 3)).toEqual(['1 new sponsorship this Christmas', '1 sponsorship in all', '1 thank-you'])
     expect(text(statRows({ newThisChristmas: 0, presents: 0, ornaments: 0 }, 'en-GB')).slice(0, 3)).toEqual(['0 new sponsorships this Christmas', '0 sponsorships in all', '0 thank-yous'])
   })
+
+  it('splits the qualifier off the short labels, keeping the singular and plural', () => {
+    const rows = statRows({ newThisChristmas: 3, presents: 9, ornaments: 4 }, 'en-GB')
+    expect(rows.map(row => row.shortLabel)).toEqual(['new sponsorships', 'sponsorships', 'thank-yous', 'tall'])
+    expect(rows.map(row => row.qualifier)).toEqual(['this Christmas', 'in all', '', ''])
+    expect(statRows({ newThisChristmas: 1, presents: 1, ornaments: 1 }, 'en-GB').map(row => row.shortLabel)).toEqual(['new sponsorship', 'sponsorship', 'thank-you', 'tall'])
+  })
 })
