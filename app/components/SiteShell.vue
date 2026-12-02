@@ -4,6 +4,14 @@ import { siteTheme } from '#shared/utils/art/style'
 import { WORDMARK } from '#shared/utils/wordmark'
 
 const route = useRoute()
+const { loggedIn } = useUserSession()
+const onTree = computed(() => route.path === '/')
+
+// The tree draws the account's own gifts in its panels and tags, so only that page reads them before rendering.
+const { publicIds, ready } = useAccountGifts({ eager: onTree.value })
+if (import.meta.server && onTree.value) await ready
+const sequence = useTreeSequence()
+watch(publicIds, ids => ids.length > 0 ? sequence.set(ids) : sequence.clear(), { immediate: true })
 
 useHead({
   style: [{ key: 'theme', innerHTML: themeCss(siteTheme) }],
@@ -11,10 +19,9 @@ useHead({
   titleTemplate: title => title && title !== 'merrychristmas.dev' ? `${title} · merrychristmas.dev` : 'merrychristmas.dev',
 })
 
-const onTree = computed(() => route.path === '/')
-
 const links = [
   { to: '/gifts', label: 'All gifts' },
+  { to: '/discover', label: 'Discover' },
 ]
 </script>
 
@@ -27,12 +34,26 @@ const links = [
       class="site__skip button button--primary"
       href="#main"
     >Skip to content</a>
-    <header class="site__header">
+    <template v-if="onTree">
+      <nav
+        v-if="loggedIn"
+        id="account-controls"
+        class="site__corner"
+        aria-label="Account"
+      >
+        <div class="site__account site__account--surface frame">
+          <AccountControls />
+        </div>
+      </nav>
+    </template>
+    <header
+      v-else
+      class="site__header"
+    >
       <NuxtLink
         to="/"
         class="site__wordmark"
         aria-label="merrychristmas.dev, home"
-        :aria-current="onTree ? 'page' : undefined"
       >
         {{ WORDMARK.name }}<span>{{ WORDMARK.domain }}</span>
       </NuxtLink>
@@ -79,11 +100,36 @@ const links = [
   min-height: 100dvh;
 }
 
+.site--tree {
+  --panel-top: 1rem;
+  --intro-inline: min(24rem, calc(100% - 2rem));
+  --account-block: calc(2.75rem + var(--unit) * 8);
+
+  position: relative;
+  grid-template-rows: 1fr auto;
+  min-height: 100svh;
+}
+
 @media (width >= 80rem) and (height >= 40rem) {
   .site--tree {
-    position: relative;
-    grid-template-rows: var(--header-height) minmax(0, 1fr);
-    height: 100dvh;
+    grid-template-rows: minmax(0, 1fr);
+    height: 100svh;
+  }
+}
+
+@media (width < 48rem) {
+  .site--tree {
+    --intro-inline: min(36rem, calc(100% - 2rem));
+    --account-pad: calc(var(--unit) + 2px);
+    --account-block: calc(2.75rem + var(--account-pad) * 2);
+    /* The account menu's toggle on its surface, which the home panel's heading leaves room for. */
+    --account-inline: calc(2.25rem + var(--unit) * 4 + var(--account-pad) * 2);
+  }
+}
+
+@media (width < 40rem) {
+  .site--tree {
+    --panel-top: 0.5rem;
   }
 }
 
@@ -165,11 +211,37 @@ const links = [
   gap: 0.5rem;
 }
 
+.site__corner {
+  position: absolute;
+  z-index: 4;
+  top: var(--panel-top);
+  right: 1rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.site__account--surface {
+  height: var(--account-block);
+  padding: calc(var(--unit) * 2);
+}
+
+@media (width < 48rem) {
+  .site__corner {
+    top: calc(var(--panel-top) + var(--unit) * 2);
+    right: calc(100% - 1rem - var(--intro-inline) + var(--unit) * 2);
+  }
+
+  .site__account--surface {
+    border: 0;
+    padding: var(--account-pad);
+  }
+}
+
 .site__main {
   min-width: 0;
 }
 
-@media (width < 38rem) {
+@media (width < 46rem) {
   .site__header {
     gap: 0.5rem;
     padding-inline: 0.5rem;
@@ -184,13 +256,24 @@ const links = [
   }
 }
 
-@media (width < 24rem) {
-  .site__header {
-    gap: 0.25rem;
+@media (width < 26rem) {
+  .site {
+    --header-height: 6rem;
   }
 
-  .site__nav a {
-    padding-inline: 0.375rem;
+  .site__header {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 0;
+  }
+
+  .site__nav {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .site__nav ul {
+    margin-inline-start: -0.5rem;
   }
 }
 </style>

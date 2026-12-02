@@ -38,25 +38,32 @@ async function identifiedSponsorships(github: GitHubClient, secret: string, acco
   }
 }
 
-/** The signed-in user's active sponsorships, each with the current ID of its present if it is placed. */
-export async function listAccountSponsorships(db: Database, github: GitHubClient, secret: string, account: SessionAccount): Promise<AccountSponsorship[]> {
+/** The signed-in user's active sponsorships, each with the current ID of its present once it is placed and public. */
+export async function listAccountSponsorships(db: Database, github: GitHubClient, secret: string, account: SessionAccount, now = new Date()): Promise<AccountSponsorship[]> {
   const { sponsorships } = await identifiedSponsorships(github, secret, account)
   const hashes = sponsorships.map(s => s.sourceHash)
   const placed = new Map(hashes.length > 0
-    ? (await db.select({ id: gifts.id, sourceHash: gifts.sourceHash }).from(gifts).where(inArray(gifts.sourceHash, hashes))).map(row => [row.sourceHash, row.id])
+    ? (await db.select({ id: gifts.id, sourceHash: gifts.sourceHash, anonymous: gifts.anonymous, publishAt: gifts.publishAt }).from(gifts).where(inArray(gifts.sourceHash, hashes))).map(row => [row.sourceHash, row])
     : [])
   const declined = await declinedAmong(db, secret, hashes)
-  return sponsorships.map(s => ({
-    id: s.ref,
-    to: { login: s.to.login, type: s.to.type, avatarUrl: s.to.avatarUrl },
-    since: s.createdAt.getUTCFullYear(),
-    isNew: s.createdAt >= NEW_THIS_CHRISTMAS,
-    isOneTimePayment: s.isOneTimePayment,
-    isPrivate: s.isPrivate,
-    placed: placed.has(s.sourceHash),
-    giftId: placed.get(s.sourceHash) ?? null,
-    declined: declined.has(s.sourceHash) && !placed.has(s.sourceHash),
-  }))
+  return sponsorships.map((s) => {
+    const gift = placed.get(s.sourceHash)
+    const pending = !!gift && gift.publishAt > now
+    return {
+      id: s.ref,
+      to: { login: s.to.login, type: s.to.type, avatarUrl: s.to.avatarUrl },
+      recipientId: s.to.id,
+      since: s.createdAt.getUTCFullYear(),
+      isNew: s.createdAt >= NEW_THIS_CHRISTMAS,
+      isOneTimePayment: s.isOneTimePayment,
+      isPrivate: s.isPrivate,
+      placed: !!gift,
+      giftId: pending ? null : gift?.id ?? null,
+      anonymous: gift?.anonymous ?? false,
+      pending,
+      declined: declined.has(s.sourceHash) && !gift,
+    }
+  })
 }
 
 export interface PlacePresentRequest {

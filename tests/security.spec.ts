@@ -1,7 +1,7 @@
 import { connect } from 'node:net'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { api, fakeGitHubServer, signIn } from './support/fake-github'
+import { api, authorizeUrl, callbackUrl, fakeGitHubServer, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('security')
 test.use({ nuxt: server.nuxt })
@@ -53,6 +53,45 @@ test('every mutating route rejects cross-origin requests, even with a session', 
     }
   }
   expect((await api(page, 'GET', '/api/account/gifts')).status).toBe(200)
+})
+
+test('a sign-in returns only to the site\'s own pages, whatever it is asked to return to', async ({ page, context }) => {
+  const starts = [
+    '/auth/github',
+    '/auth/github?return=',
+    '/auth/github?return=https%3A%2F%2Fevil.example%2F',
+    '/auth/github?return=%2F%2Fevil.example',
+    '/auth/github?return=%2F%2Fevil.example%2Fdiscover',
+    '/auth/github?return=%2F%5Cevil.example',
+    '/auth/github?return=%5C%5Cevil.example',
+    '/auth/github?return=%2F%252Fevil.example',
+    '/auth/github?return=%252Fdiscover',
+    '/auth/github?return=%2Fdiscover%2F',
+    '/auth/github?return=%2FDiscover',
+    '/auth/github?return=%2Fdiscover%3Fgive%3Dalice',
+    '/auth/github?return=%2Fdiscover%23x',
+    '/auth/github?return=%2Fsettings',
+    '/auth/github?return=%2Fgift%2F..%2Fme',
+    '/auth/github?return=%2Fgift%2F0123456789abcdef012',
+    '/auth/github?return=%2Fgift%2F0123456789abcdef0123%2F',
+    '/auth/github?return=%2Fgift%2F0123456789ABCDEF0123',
+    '/auth/github?return=%2Fgift%2F0123456789abcdef0123%0A',
+    '/auth/github?return=%2Fdiscover&return=%2F%2Fevil.example',
+  ]
+  for (const start of starts) {
+    const authorize = await authorizeUrl(page, start)
+    const response = await page.request.get(callbackUrl(authorize, 'alice'), { maxRedirects: 0 })
+    expect(response.status(), start).toBe(302)
+    expect(response.headers().location, start).toBe('/me')
+  }
+
+  for (const forged of ['//evil.example', 'https://evil.example/', '/\\evil.example', '%2F%2Fevil.example', '/settings']) {
+    const authorize = await authorizeUrl(page, '/auth/github?return=%2Fdiscover')
+    const cookie = (await context.cookies()).find(cookie => cookie.name === 'merrychristmas-sign-in-return')!
+    await context.addCookies([{ ...cookie, value: encodeURIComponent(forged) }])
+    const response = await page.request.get(callbackUrl(authorize, 'alice'), { maxRedirects: 0 })
+    expect(response.headers().location, forged).toBe('/me')
+  }
 })
 
 test('validates request bodies without echoing them', async ({ page }) => {
@@ -137,6 +176,29 @@ test('rate limits mutations per user', async ({ page }) => {
 
   await signIn(page, 'alice')
   expect((await api(page, 'PATCH', `/api/account/gifts/${SOME_ID}`, { anonymous: true })).status).toBe(404)
+})
+
+test('rate limits listing your gifts in the read bucket', async ({ page }) => {
+  await signIn(page, 'erin')
+  const statuses: number[] = []
+  let limited: { headers: Record<string, string> } | undefined
+  for (let i = 0; i < 70; i++) {
+    const response = await api(page, 'GET', '/api/account/gifts')
+    statuses.push(response.status)
+    if (response.status === 429) {
+      limited = response
+      break
+    }
+  }
+  const listed = statuses.length - 1
+  expect(statuses.slice(0, -1).every(status => status === 200)).toBe(true)
+  expect(listed).toBeGreaterThan(50)
+  expect(listed).toBeLessThanOrEqual(60)
+  expect(Number(limited!.headers['retry-after'])).toBeGreaterThan(0)
+
+  expect((await api(page, 'GET', '/api/account/received')).status).toBe(429)
+  expect((await api(page, 'GET', '/api/account/declined')).status).toBe(429)
+  expect((await api(page, 'GET', '/api/account/repos')).status).toBe(200)
 })
 
 test('server logs name no token, node ID or anonymous party', async ({ page, _nuxtHooks }) => {

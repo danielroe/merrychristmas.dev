@@ -1,0 +1,266 @@
+import type { InjectionKey } from 'vue'
+import type { PlaceRequest } from '~/composables/usePresentPlacement'
+import type { Gift, GiftParty } from '#shared/types/gift'
+import type { AccountSponsorship } from '#shared/utils/account/types'
+import { retryAfterMs, trackSponsorshipsRead } from '~/utils/sponsorships-read'
+import { useSponsorshipsRead } from '~/composables/useSponsorshipsRead'
+import { createSponsorshipWatch } from '~/composables/useDiscoverWatch'
+import type { SponsorshipWatch, WatchOutcome, WatchState } from '~/composables/useDiscoverWatch'
+
+/**
+ * - `explain`: what happens, and the link to GitHub Sponsors.
+ * - `waiting`: the link was followed; checking for the new sponsorship.
+ * - `found`: the sponsorship is there, ready to place.
+ * - `placed`: its present is under the tree, or on its way there.
+ */
+export type GivePhase = 'explain' | 'waiting' | 'found' | 'placed'
+
+export interface GiveRecipient {
+  id: number
+  login: string
+  type: GiftParty['type']
+  avatarUrl: string
+}
+
+export interface GiveFlow {
+  recipient: GiveRecipient
+  phase: GivePhase
+  /** How the checking is going, while waiting. */
+  watch: WatchState
+  sponsorship: AccountSponsorship | null
+  anonymous: boolean
+  /** Whether its present is anonymous and not yet on the tree. */
+  pending: boolean
+  /** The present's ID, once placed, while it is public. */
+  giftId: string | null
+  /** Why the last placement was refused. */
+  error: string
+  /** The present as its tag shows it: for real once placed, or as it would be before. */
+  preview: Gift | null
+  /** The tag in each mode, so the dialog can switch between them without changing size. Public is null for a private sponsorship. */
+  previews: { public: Gift | null, anonymous: Gift | null }
+}
+
+interface FlowRecord {
+  recipient: GiveRecipient
+  followed: boolean
+  watchState: WatchState
+  anonymous: boolean
+  watch: SponsorshipWatch
+}
+
+const SPONSORSHIPS_KEY = 'account-sponsorships'
+
+/** What a discovered person's row needs to offer a present. */
+export interface DiscoverGiveContext {
+  phaseOf: (id: number | null) => GivePhase | null
+  open: (recipient: GiveRecipient, invoker: HTMLElement) => void
+}
+
+export const DISCOVER_GIVE: InjectionKey<DiscoverGiveContext> = Symbol('discover-give')
+
+/**
+ * Giving a present to someone found on `/discover`, one recipient at a time: explaining, then
+ * watching for the new sponsorship while the dialog is open and the tab visible, then placing it
+ * through the same queue as `/me` once the visitor asks. Each recipient's progress is kept, so
+ * closing and reopening the dialog carries on where it was. New sponsorships are matched by the
+ * recipient's account ID. Call it in a page's setup.
+ */
+export function useDiscoverGive() {
+  const { user } = useUserSession()
+  const { refresh: refreshGifts } = useAccountGifts({ eager: false })
+  const cached = useNuxtData<AccountSponsorship[]>(SPONSORSHIPS_KEY)
+  const lastRead = useSponsorshipsRead()
+  const sponsorships = shallowRef<AccountSponsorship[]>(cached.data.value ?? [])
+  const records = shallowReactive(new Map<number, FlowRecord>())
+  const openId = ref<number | null>(null)
+  const visible = ref(true)
+  /** Placements the server accepted from here, by sponsorship, each with how many reads of the sponsorships had started by then. */
+  const accepted = shallowRef(new Map<string, { request: PlaceRequest, reads: number }>())
+  let readsStarted = 0
+  let readShown = 0
+
+  async function readSponsorships() {
+    const read = ++readsStarted
+    const list = await $fetch<AccountSponsorship[]>('/api/account/sponsorships', {
+      retry: 0,
+      ...trackSponsorshipsRead(lastRead),
+    })
+    if (read < readShown) return
+    readShown = read
+    sponsorships.value = list
+    cached.data.value = list
+    if ([...accepted.value.values()].some(entry => entry.reads < read)) {
+      accepted.value = new Map([...accepted.value].filter(([, entry]) => entry.reads >= read))
+    }
+  }
+
+  const placement = usePresentPlacement({
+    sponsorships,
+    reconcile: () => Promise.all([refreshGifts(), readSponsorships().catch(() => {})]),
+    onBatch: ({ requests, result }) => {
+      const placed = requests.filter(request => result?.placed.includes(request.id))
+      if (placed.length > 0) accepted.value = new Map([...accepted.value, ...placed.map(request => [request.id, { request, reads: readsStarted }] as const)])
+    },
+  })
+
+  function sponsorshipOf(id: number) {
+    return sponsorships.value.find(s => s.recipientId === id) ?? null
+  }
+
+  async function check(id: number): Promise<WatchOutcome> {
+    try {
+      await readSponsorships()
+    }
+    catch (error) {
+      const status = (error as { statusCode?: number, status?: number }).statusCode ?? (error as { status?: number }).status
+      if (status === 401) return { type: 'failed' }
+      return { type: 'slow', retryAfterMs: status === 429 ? retryAfterMs(error) : undefined }
+    }
+    return sponsorshipOf(id) ? { type: 'found' } : { type: 'none' }
+  }
+
+  function record(recipient: GiveRecipient): FlowRecord {
+    const existing = records.get(recipient.id)
+    if (existing) return existing
+    const created: FlowRecord = {
+      recipient,
+      followed: false,
+      watchState: 'idle',
+      anonymous: false,
+      watch: createSponsorshipWatch({
+        check: () => check(recipient.id),
+        active: () => openId.value === recipient.id && visible.value,
+        onState: (state) => {
+          const current = records.get(recipient.id)
+          if (current) records.set(recipient.id, { ...current, watchState: state })
+        },
+      }),
+    }
+    records.set(recipient.id, created)
+    return created
+  }
+
+  function update(id: number, change: Partial<Pick<FlowRecord, 'followed' | 'anonymous'>>) {
+    const current = records.get(id)
+    if (current) records.set(id, { ...current, ...change })
+  }
+
+  function preview(record: FlowRecord, sponsorship: AccountSponsorship, anonymous: boolean, giftId: string | null): Gift {
+    const base = { id: giftId ?? sponsorship.id, kind: 'present' as const, to: sponsorship.to, placedAt: new Date().toISOString() }
+    if (anonymous) return { ...base, anonymous: true }
+    const from: GiftParty = { login: user.value?.login ?? '', type: 'User', avatarUrl: user.value?.avatarUrl ?? '' }
+    return { ...base, anonymous: false, from, since: sponsorship.since, isNew: sponsorship.isNew }
+  }
+
+  function flowOf(record: FlowRecord): GiveFlow {
+    const sponsorship = sponsorshipOf(record.recipient.id)
+    const request = sponsorship ? placement.optimistic.value.get(sponsorship.id) ?? accepted.value.get(sponsorship.id)?.request : undefined
+    const confirmed = !!sponsorship?.placed
+    const placed = confirmed || !!request
+    const anonymous = !!sponsorship && (sponsorship.isPrivate || (confirmed ? sponsorship.anonymous : request?.anonymous ?? record.anonymous))
+    const pending = anonymous && (confirmed ? sponsorship!.pending : placed)
+    const giftId = placed && !anonymous ? sponsorship!.giftId ?? sponsorship!.id : null
+    const phase: GivePhase = placed ? 'placed' : sponsorship ? 'found' : record.followed ? 'waiting' : 'explain'
+    return {
+      recipient: record.recipient,
+      phase,
+      watch: record.watchState,
+      sponsorship,
+      anonymous,
+      pending,
+      giftId,
+      error: sponsorship ? placement.errors.value.get(sponsorship.id) ?? '' : '',
+      preview: sponsorship ? preview(record, sponsorship, anonymous, giftId) : null,
+      previews: {
+        public: sponsorship && !sponsorship.isPrivate ? preview(record, sponsorship, false, giftId) : null,
+        anonymous: sponsorship ? preview(record, sponsorship, true, null) : null,
+      },
+    }
+  }
+
+  const current = computed(() => {
+    const found = openId.value === null ? undefined : records.get(openId.value)
+    return found ? flowOf(found) : null
+  })
+
+  /** The phase of the flow for each recipient started so far. */
+  function phaseOf(id: number | null): GivePhase | null {
+    const found = id === null ? undefined : records.get(id)
+    return found ? flowOf(found).phase : null
+  }
+
+  function show(recipient: GiveRecipient) {
+    const found = record(recipient)
+    openId.value = recipient.id
+    found.watch.resume()
+    if (sponsorshipOf(recipient.id)) void readSponsorships().catch(() => {})
+  }
+
+  function hide() {
+    const id = openId.value
+    openId.value = null
+    if (id !== null) records.get(id)?.watch.suspend()
+  }
+
+  /** The link to GitHub Sponsors was followed. */
+  function followed() {
+    const id = openId.value
+    if (id === null) return
+    update(id, { followed: true })
+    const found = records.get(id)!
+    if (found.watchState === 'idle') found.watch.start()
+    else found.watch.resume()
+  }
+
+  function checkAgain() {
+    const id = openId.value
+    if (id !== null) records.get(id)?.watch.checkAgain()
+  }
+
+  function setAnonymous(anonymous: boolean) {
+    if (openId.value !== null) update(openId.value, { anonymous })
+  }
+
+  function place() {
+    const flow = current.value
+    if (!flow?.sponsorship || flow.phase !== 'found' || flow.sponsorship.declined) return
+    void placement.place([{ id: flow.sponsorship.id, anonymous: flow.anonymous }])
+  }
+
+  function onVisibility() {
+    visible.value = document.visibilityState === 'visible'
+    const id = openId.value
+    if (id === null) return
+    const found = records.get(id)
+    if (visible.value) found?.watch.resume()
+    else found?.watch.suspend()
+  }
+
+  let listening = false
+
+  function listen() {
+    if (listening) return
+    listening = true
+    visible.value = document.visibilityState === 'visible'
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('focus', onVisibility)
+  }
+
+  function leave() {
+    if (listening) {
+      listening = false
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('focus', onVisibility)
+    }
+    hide()
+    for (const found of records.values()) found.watch.suspend()
+  }
+
+  onMounted(listen)
+  onActivated(listen)
+  onDeactivated(leave)
+  onBeforeUnmount(leave)
+
+  return { current, phaseOf, show, hide, followed, checkAgain, setAnonymous, place }
+}

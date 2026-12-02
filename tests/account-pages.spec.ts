@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Locator, Page } from '@playwright/test'
-import { api, fakeGitHubServer, signIn } from './support/fake-github'
+import { api, fakeGitHubServer, holdScans, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('pages')
 test.use({ nuxt: server.nuxt })
@@ -194,14 +194,15 @@ test('scans a pasted lockfile and hangs an ornament from the results', async ({ 
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   const lockfile = world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'] as string
   await page.getByLabel('Paste the file').fill(lockfile)
-  await page.getByRole('button', { name: 'Read the packages' }).click()
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('Found 3 packages in The pasted text.')
-  await expect(page.getByRole('heading', { name: 'Packages to scan' })).toBeFocused()
+  const scanFile = page.getByRole('button', { name: 'Scan the file' })
+  const release = await holdScans(page)
+  await scanFile.click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Scanning 3 packages from the pasted text. This can take a minute or two.')
+  await expect(scanFile).toBeFocused()
   await expect(page.getByText('3 packages, 2 of them direct dependencies.')).toBeVisible()
-  await expectNoAxeViolations(page)
-
-  await page.getByRole('button', { name: 'Scan 3 packages' }).click()
+  release()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 3 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
+  await expectNoAxeViolations(page)
   const people = page.getByRole('list', { name: 'People and organisations' })
   const person = people.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'maintainer-two', exact: true }) }).first()
   await person.getByRole('button', { name: 'Hang an ornament for maintainer-two' }).click()
@@ -219,7 +220,7 @@ test('scans a pasted lockfile and hangs an ornament from the results', async ({ 
   await expect(quiet.getByText('Your anonymous ornament for patchy-dev will appear on the tree within a few hours.')).toBeFocused()
   await expect(quiet.getByRole('link', { name: /View your ornament/ })).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Scan 3 packages' }).click()
+  await scanFile.click()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 3 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
   await expect(people.locator(':scope > li p:first-child > a')).toContainText(['maintainer-two'])
 })
@@ -228,8 +229,7 @@ test('leaves the accounts the visitor sponsors out of their scan, without saying
   await signIn(page, 'alice')
   await page.goto('/discover')
   await page.getByLabel('Repository').selectOption('alice/app')
-  await page.getByRole('button', { name: 'Read its lockfile' }).click()
-  await page.getByRole('button', { name: 'Scan 3 packages' }).click()
+  await page.getByRole('button', { name: 'Scan this repository' }).click()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 2 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
   const people = page.getByRole('list', { name: 'People and organisations' })
   await expect(people.locator(':scope > li p:first-child > a')).toHaveText(['helper', 'patchy-dev'])
@@ -242,16 +242,17 @@ test('scans a repository and ranks the people behind it', async ({ page }) => {
   await signIn(page, 'dave')
   await page.goto('/discover')
   await page.getByLabel('Repository').selectOption('dave/app')
-  await page.getByRole('button', { name: 'Read its lockfile' }).click()
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('Found 3 packages in dave/app.')
-  await page.getByRole('button', { name: 'Scan 3 packages' }).click()
+  const release = await holdScans(page)
+  await page.getByRole('button', { name: 'Scan this repository' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Scanning 3 packages from dave/app. This can take a minute or two.')
+  release()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 5 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
 
   const people = page.getByRole('list', { name: 'People and organisations' })
   await expect(people.locator(':scope > li p:first-child > a')).toHaveText(['maintainer-one', 'maintainer-two', 'tiny-org', 'helper', 'patchy-dev'])
-  const sponsor = people.getByRole('link', { name: 'Sponsor on GitHub to put a present under the tree: maintainer-one', exact: true })
-  await expect(sponsor).toHaveAttribute('href', 'https://github.com/sponsors/maintainer-one')
-  await expect(sponsor).toHaveText('Sponsor on GitHub to put a present under the tree')
+  const give = people.getByRole('button', { name: 'Give a present to maintainer-one', exact: true })
+  await expect(give).toHaveAttribute('aria-haspopup', 'dialog')
+  await expect(give).toHaveText('Give a present to maintainer-one')
   await expect(people.getByRole('listitem').filter({ hasText: 'tiny-org' })).toContainText('Named by the project')
   await expect(people.getByText('busy-script')).toHaveCount(0)
 
@@ -289,14 +290,13 @@ test('reflows at 320 CSS pixels without horizontal scrolling', async ({ page }) 
   await signIn(page, 'dave')
   await page.goto('/discover')
   await page.getByLabel('Repository').selectOption('dave/app')
-  await page.getByRole('button', { name: 'Read its lockfile' }).click()
-  await page.getByRole('button', { name: 'Scan 3 packages' }).click()
+  await page.getByRole('button', { name: 'Scan this repository' }).click()
   await expect(page.getByRole('main').getByRole('status')).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
-  const links = await page.getByRole('list', { name: 'People and organisations' }).getByRole('link', { name: /^Sponsor on GitHub to put a present under the tree: / }).all()
+  const links = await page.getByRole('list', { name: 'People and organisations' }).getByRole('button', { name: /^Give a present to / }).all()
   expect(links.length).toBeGreaterThan(0)
   for (const link of links) {
-    await expect(link).toHaveText('Sponsor on GitHub to put a present under the tree')
+    await expect(link).toHaveText(/^Give a present to /)
     expect(await link.evaluate(element => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= 320)).toBe(true)
   }
 })
@@ -311,7 +311,6 @@ test('offers no ornament for someone who has turned gifts off, at any point of a
   })
   await page.goto('/discover')
   await page.getByLabel('Paste the file').fill(JSON.stringify({ name: 'streamed', dependencies: { 'one-core': '1.0.0', 'opt-out-slow': '1.0.0' } }))
-  await page.getByRole('button', { name: 'Read the packages' }).click()
   const watched = page.evaluate(() => new Promise<{ checks: number, streaming: number, shown: number, offeredToOthers: boolean }>((resolve) => {
     const seen = { checks: 0, streaming: 0, shown: 0, offeredToOthers: false }
     const offers = (row: Element) => [...row.querySelectorAll('button')].some(button => /Hang an ornament/.test(button.textContent ?? '') && button.checkVisibility({ visibilityProperty: true }))
@@ -333,7 +332,7 @@ test('offers no ornament for someone who has turned gifts off, at any point of a
     const observer = new MutationObserver(check)
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
   }))
-  await page.getByRole('button', { name: 'Scan 2 packages' }).click()
+  await page.getByRole('button', { name: 'Scan the file' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   const seen = await watched
   expect(seen.streaming).toBeGreaterThan(0)
@@ -341,7 +340,8 @@ test('offers no ornament for someone who has turned gifts off, at any point of a
   expect(seen.offeredToOthers).toBe(true)
   const people = page.getByRole('list', { name: 'People and organisations' })
   const one = people.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'maintainer-one', exact: true }) }).first()
-  await expect(one.getByRole('link', { name: 'Sponsor on GitHub to put a present under the tree: maintainer-one' })).toBeVisible()
+  await expect(one.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' })).toBeVisible()
+  await expect(one.getByRole('button', { name: /Give a present/ })).toHaveCount(0)
   await expect(one.getByRole('button', { name: /Hang an ornament/ })).toHaveCount(0)
   await expect(people.getByRole('button', { name: 'Hang an ornament for helper' })).toBeVisible()
   await signIn(page, 'maintainer-one')

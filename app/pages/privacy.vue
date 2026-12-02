@@ -4,7 +4,7 @@ useSeoMeta({
   description: 'What merrychristmas.dev stores, what an anonymous gift hides, and how to remove a gift for you.',
 })
 
-const contact = useRuntimeConfig().public.removalContact as string
+const contact = useRuntimeConfig().public.removalContact
 </script>
 
 <template>
@@ -31,6 +31,17 @@ const contact = useRuntimeConfig().public.removalContact as string
       <p>
         A lockfile you paste is read in your browser. Only package names are sent, and scans are not stored against you.
         Public details about repositories and their contributors are kept for up to 14 days and shared between scans.
+      </p>
+    </section>
+
+    <section aria-labelledby="visits-heading">
+      <h2 id="visits-heading">
+        Counting visits
+      </h2>
+      <p>
+        Visits are counted with Vercel Web Analytics, which sets no cookies.
+        Each page view records the page, the site you came from, and your country, browser, operating system and device type.
+        Every gift page counts as the same page, and nothing about your account is sent.
       </p>
     </section>
 

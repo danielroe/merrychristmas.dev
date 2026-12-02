@@ -12,6 +12,9 @@ export default defineConfig({
           include: ['test/unit/*.{test,spec}.ts'],
           environment: 'node',
         },
+        resolve: {
+          alias: { '#shared': fileURLToPath(new URL('./shared', import.meta.url)) },
+        },
       },
       await defineVitestProject({
         test: {

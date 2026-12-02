@@ -37,6 +37,8 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
   const arrivals = shallowRef('')
   let lastText = ''
   let validator = ''
+  let disposed = false
+  const requests = new Set<AbortController>()
 
   /**
    * The tree's text and validator when it differs from the last response, or null when it has
@@ -44,16 +46,24 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
    * apply is fetched again on the next check.
    */
   async function fetchText(): Promise<{ text: string, etag: string } | null> {
-    const response = await fetch(url, { headers: validator ? { 'if-none-match': validator } : {} })
-    if (response.status === 304) return null
-    if (!response.ok) throw new Error(`The tree responded with ${response.status}`)
-    const etag = response.headers.get('etag') ?? ''
-    const text = await response.text()
-    if (text === lastText) {
-      validator = etag
-      return null
+    const controller = new AbortController()
+    requests.add(controller)
+    try {
+      const response = await fetch(url, { headers: validator ? { 'if-none-match': validator } : {}, signal: controller.signal })
+      if (response.status === 304) return null
+      if (!response.ok) throw new Error(`The tree responded with ${response.status}`)
+      const etag = response.headers.get('etag') ?? ''
+      const text = await response.text()
+      if (disposed) throw new DOMException('The tree is no longer shown', 'AbortError')
+      if (text === lastText) {
+        validator = etag
+        return null
+      }
+      return { text, etag }
     }
-    return { text, etag }
+    finally {
+      requests.delete(controller)
+    }
   }
 
   function remember(fetched: { text: string, etag: string }) {
@@ -61,10 +71,12 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
     validator = fetched.etag
   }
 
+  /** The first snapshot. Rejects once the tree is unmounted. */
   async function load(): Promise<TreeSnapshot> {
     lastText = ''
     validator = ''
     const fetched = (await fetchText())!
+    if (disposed) throw new DOMException('The tree is no longer shown', 'AbortError')
     const parsed = JSON.parse(fetched.text) as TreeSnapshot
     remember(fetched)
     return parsed
@@ -79,7 +91,7 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
 
   function schedule() {
     clearTimeout(timer)
-    if (document.hidden) return
+    if (disposed || document.hidden) return
     timer = setTimeout(check, Math.max(0, interval() - (Date.now() - lastCheck)))
   }
 
@@ -89,8 +101,10 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
     if (previous && !document.hidden) {
       try {
         const fetched = await fetchText()
+        if (disposed) return
         if (fetched !== null) {
           const parsed = await options.parse?.(fetched.text) ?? parseHere(previous, fetched.text)
+          if (disposed) return
           remember(fetched)
           const next = parsed.snapshot
           const statsChanged = JSON.stringify(previous.stats) !== JSON.stringify(next.stats)
@@ -105,10 +119,11 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
         // The next check tries again.
       }
     }
-    schedule()
+    if (!disposed) schedule()
   }
 
   function note(count: number) {
+    if (disposed) return
     unspoken += count
     const wait = lastSpoken + SPEAK_EVERY_MS - Date.now()
     if (wait <= 0) speak()
@@ -137,6 +152,8 @@ export function useTreeRefresh(url: string, snapshot: ShallowRef<TreeSnapshot | 
   })
 
   onBeforeUnmount(() => {
+    disposed = true
+    for (const controller of requests) controller.abort()
     clearTimeout(timer)
     clearTimeout(speakTimer)
     document.removeEventListener('visibilitychange', onVisibility)

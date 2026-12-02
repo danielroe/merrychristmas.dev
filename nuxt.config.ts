@@ -1,4 +1,8 @@
+import { z } from 'zod'
 import { WORDMARK_GLYPHS } from './shared/utils/wordmark.ts'
+
+// Deployments on Vercel, production and preview, refuse to start without the secrets declared as required.
+const onVercel = Boolean(process.env.VERCEL)
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -24,6 +28,8 @@ export default defineNuxtConfig({
       ],
       meta: [
         { name: 'color-scheme', content: 'dark' },
+        // Page URLs can carry gift IDs, so a referrer carries the origin alone, even within the site.
+        { name: 'referrer', content: 'strict-origin' },
       ],
     },
   },
@@ -36,14 +42,17 @@ export default defineNuxtConfig({
   runtimeConfig: {
     /** The signed-in session lasts 30 days from sign-in, in its cookie and in its sealed value. */
     session: { maxAge: 30 * 24 * 60 * 60 },
-    giftIdSecret: '',
+    /** The key of every gift ID, at least 32 characters. Never change it once gifts exist. */
+    giftIdSecret: onVercel ? z.string() : z.string().default(''),
     /** GitHub account IDs, separated by commas, that may read the sponsorship totals. */
-    totalsAccountIds: '',
+    totalsAccountIds: z.string().default(''),
     public: {
       /** Base URL of the gift API that the tree, list and gift pages read. */
-      giftsApiBase: '/api',
+      giftsApiBase: z.string().default('/api'),
       /** Where removal requests go, shown on the privacy page. */
-      removalContact: 'daniel@roe.dev',
+      removalContact: z.string().default('daniel@roe.dev'),
+      /** Whether pages load Vercel Web Analytics: on Vercel production deployments only. */
+      vercelAnalytics: z.boolean().default(process.env.VERCEL_ENV === 'production'),
     },
   },
   routeRules: {
@@ -59,6 +68,10 @@ export default defineNuxtConfig({
     staticRoutes: true,
     early404: true,
     prerenderErrorPages: true,
+    // A link fetches its page's code on hover, focus or touch. Links that should feel instant opt back into `prefetch-on="visibility"`.
+    defaults: {
+      nuxtLink: { prefetchOn: { visibility: false, interaction: true } },
+    },
   },
   compatibilityDate: '2025-09-03',
   nitro: {
@@ -70,14 +83,14 @@ export default defineNuxtConfig({
   },
   vite: {
     optimizeDeps: {
-      include: ['yaml'],
+      include: ['tinyaml'],
     },
   },
   hooks: {
-    // The lockfile parsers load when a file or repository is read, so pages give the browser no hint to fetch them sooner.
+    // The lockfile parsers load when a file or repository is read, and analytics only on Vercel production deployments, so pages give the browser no hint to fetch them sooner.
     'build:manifest'(manifest) {
       for (const chunk of Object.values(manifest)) {
-        if (/useDiscoverParser\.worker|discovery\/lockfile\/index\.ts$/.test(chunk.src ?? chunk.file)) {
+        if (/useDiscoverParser\.worker|discovery\/lockfile\/index\.ts$|utils\/vercel-analytics\.ts$/.test(chunk.src ?? chunk.file)) {
           chunk.preload = false
           chunk.prefetch = false
         }
@@ -103,7 +116,7 @@ export default defineNuxtConfig({
       // Jacquard 24 sets the wordmark and nothing else.
       { name: 'Jacquard 24', global: true, weights: [400], subsets: ['latin'], glyphs: WORDMARK_GLYPHS },
       { name: 'Jersey 10', global: true, weights: [400] },
-      { name: 'Atkinson Hyperlegible Next', global: true, weights: [400, 700] },
+      { name: 'Atkinson Hyperlegible Next', global: true, weights: [400, 700], preload: { subsets: ['latin'], weights: [400, 700] } },
     ],
   },
   // Ensure that any HTML validation errors are treated as build errors

@@ -1,6 +1,6 @@
 import { expect, test } from '@nuxt/test-utils/playwright'
-import type { Page } from '@playwright/test'
-import { api, fakeGitHubServer, signIn } from './support/fake-github'
+import type { Page, Request } from '@playwright/test'
+import { api, fakeGitHubServer, returnFromGitHub, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('site')
 test.use({ nuxt: server.nuxt })
@@ -13,47 +13,72 @@ test.beforeEach(async ({ page }) => {
   await page.route(/^https:\/\/(avatars\.githubusercontent\.com|github\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }))
 })
 
+function account(page: Page) {
+  return page.locator('#account-controls')
+}
+
 function accountToggle(page: Page) {
-  return page.getByRole('banner').locator('summary')
+  return account(page).locator('summary')
 }
 
 test('a signed-out visitor can start from the header', async ({ page }) => {
   await page.goto('/gifts')
   const signIn = page.getByRole('banner').getByRole('link', { name: 'Sign in with GitHub' })
-  await expect(signIn).toHaveAttribute('href', '/auth/github')
-  await page.setViewportSize({ width: 320, height: 640 })
-  await expect(signIn).toHaveAccessibleName('Sign in with GitHub')
-  await expect(signIn).toBeVisible()
+  await expect(signIn).toHaveAttribute('href', '/auth/github?return=%2Fgifts')
+  await expect(signIn).toHaveText('Sign in with GitHub')
+  for (const [width, whole] of [[320, false], [360, true], [390, true], [430, false], [540, true], [600, true], [700, true], [768, true], [1280, true]] as const) {
+    await page.setViewportSize({ width, height: 640 })
+    await expect(signIn).toHaveAccessibleName('Sign in with GitHub')
+    await expect(signIn).toBeVisible()
+    const shown = await signIn.evaluate(link => [...link.querySelectorAll('span')].every(span => span.getBoundingClientRect().width > 1))
+    expect(shown, `the whole label at ${width}`).toBe(whole)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `no overflow at ${width}`).toBeLessThanOrEqual(width)
+  }
 })
 
-test('the wordmark is the way to the tree, marked as the current page there', async ({ page }) => {
+test('the wordmark is the way to the tree from every other page', async ({ page }) => {
   await page.goto('/gifts')
   const banner = page.getByRole('banner')
   const wordmark = banner.getByRole('link', { name: 'merrychristmas.dev, home', exact: true })
   await expect(wordmark).toHaveAttribute('href', '/')
   await expect(wordmark).not.toHaveAttribute('aria-current', /./)
-  await expect(banner.getByRole('link')).toHaveText(['merrychristmas.dev', 'All gifts', 'Sign in with GitHub'])
+  await expect(banner.getByRole('link')).toHaveText(['merrychristmas.dev', 'All gifts', 'Discover', 'Sign in with GitHub'])
+  await expect(banner.getByRole('link', { name: 'Discover', exact: true })).toHaveAttribute('href', '/discover')
   await expect(banner.getByRole('link', { name: 'All gifts', exact: true })).toHaveAttribute('aria-current', 'page')
   await page.goto('/')
-  await expect(wordmark).toHaveAttribute('aria-current', 'page')
-  await expect(banner.getByRole('link', { name: 'All gifts', exact: true })).not.toHaveAttribute('aria-current', /./)
+  await expect(banner).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'merrychristmas.dev, home', exact: true })).toHaveCount(0)
 })
 
 for (const signedIn of [false, true]) {
-  test(`lines up the header at 320 pixels wide ${signedIn ? 'signed in' : 'signed out'}`, async ({ page }) => {
+  test(`fits the header, with Discover, from 320 pixels wide ${signedIn ? 'signed in' : 'signed out'}`, async ({ page }) => {
     if (signedIn) await signIn(page, 'alice')
-    await page.setViewportSize({ width: 320, height: 640 })
-    await page.goto('/gifts')
     const banner = page.getByRole('banner')
-    const parts = [banner.locator('.site__wordmark'), banner.getByRole('link', { name: 'All gifts', exact: true }), signedIn ? banner.locator('summary') : banner.getByRole('link', { name: 'Sign in with GitHub' })]
-    const boxes = await Promise.all(parts.map(async part => (await part.boundingBox())!))
-    const header = (await banner.boundingBox())!
-    for (const [i, box] of boxes.entries()) {
-      expect(Math.abs(box.y + box.height / 2 - (header.y + header.height / 2)), `part ${i} centred`).toBeLessThanOrEqual(2)
-      expect(box.x + box.width).toBeLessThanOrEqual(320)
-      if (i > 0) expect(box.x).toBeGreaterThanOrEqual(boxes[i - 1]!.x + boxes[i - 1]!.width)
+    const account = signedIn ? banner.locator('summary') : banner.getByRole('link', { name: 'Sign in with GitHub' })
+    await page.goto('/gifts')
+    for (const width of [320, 360, 390, 430, 600, 768, 1280]) {
+      await page.setViewportSize({ width, height: 640 })
+      const parts = [banner.locator('.site__wordmark'), banner.getByRole('link', { name: 'All gifts', exact: true }), banner.getByRole('link', { name: 'Discover', exact: true }), account]
+      const header = (await banner.boundingBox())!
+      const boxes = []
+      await expect(parts[0]!).toBeVisible()
+      for (const part of parts) {
+        if (await part.isVisible()) boxes.push((await part.boundingBox())!)
+      }
+      const label = `at ${width}`
+      expect(boxes.length, `${label}: the parts shown`).toBe(4)
+      for (const [i, box] of boxes.entries()) {
+        expect(box.x, `${label}: part ${i} on screen`).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width, `${label}: part ${i} on screen`).toBeLessThanOrEqual(width)
+        expect(box.y, `${label}: part ${i} in the header`).toBeGreaterThanOrEqual(header.y)
+        expect(box.y + box.height, `${label}: part ${i} in the header`).toBeLessThanOrEqual(header.y + header.height)
+        for (const other of boxes.slice(0, i)) expect(overlaps(box, other), `${label}: part ${i} clear of the others`).toBe(false)
+        if (width < 416) continue
+        expect(Math.abs(box.y + box.height / 2 - (header.y + header.height / 2)), `${label}: part ${i} centred`).toBeLessThanOrEqual(2)
+        if (i > 0) expect(box.x, `${label}: part ${i} after the one before`).toBeGreaterThanOrEqual(boxes[i - 1]!.x + boxes[i - 1]!.width)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), label).toBeLessThanOrEqual(width)
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   })
 }
 
@@ -64,33 +89,38 @@ test('the header shows the signed-in account, its pages and sign-out', async ({ 
   await toggle.click()
   const banner = page.getByRole('banner')
   await expect(banner.getByText('Signed in as alice')).toBeVisible()
-  await expect(banner.getByRole('link', { name: 'Your gifts' })).toHaveAttribute('href', '/me')
-  await expect(banner.getByRole('link', { name: 'Discover' })).toHaveAttribute('href', '/discover')
+  const menu = banner.locator('.account-menu__panel')
+  await expect(menu.getByRole('link')).toHaveText(['Your gifts'])
+  await expect(menu.getByRole('link', { name: 'Your gifts' })).toHaveAttribute('href', '/me')
   await expect(banner.getByRole('button', { name: 'Find mine' })).toHaveCount(0)
 
   await page.keyboard.press('Escape')
   await expect(banner.getByRole('link', { name: 'Your gifts' })).toBeHidden()
   await expect(toggle).toBeFocused()
 
+  await page.goto('/gifts')
   await toggle.click()
-  await banner.getByRole('link', { name: 'Discover' }).click()
-  await expect(page).toHaveURL(/\/discover$/)
+  await menu.getByRole('link', { name: 'Your gifts' }).click()
+  await expect(page).toHaveURL(/\/me$/)
   await expect(banner.getByRole('link', { name: 'Your gifts' })).toBeHidden()
 
   await toggle.click()
   await banner.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(banner.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(account(page)).toHaveCount(0)
   expect((await api(page, 'GET', '/api/account/gifts')).status).toBe(401)
 })
 
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 
-  test('signs in and out from the header', async ({ page }) => {
-    await page.goto('/')
-    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute('href', '/auth/github')
-    await signIn(page, 'alice')
+  test('signs in from /discover and out from the tree', async ({ page }) => {
+    await page.goto('/discover')
+    const start = page.getByRole('main').getByRole('link', { name: 'Sign in with GitHub' })
+    await expect(start).toHaveAttribute('href', '/auth/github?return=%2Fdiscover')
+    await returnFromGitHub(page, 'alice', (await start.getAttribute('href'))!)
+    await page.waitForURL(/\/discover$/)
     await accountToggle(page).click()
     await expect(page.getByRole('banner').getByRole('link', { name: 'Your gifts' })).toBeVisible()
     // Playwright disables scripts without telling the HTML parser, so `noscript` styles stay unparsed here and are read from the markup.
@@ -104,9 +134,11 @@ test.describe('without JavaScript', () => {
     }
     await page.goto('/')
     await accountToggle(page).click()
-    await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click()
+    await account(page).getByRole('button', { name: 'Sign out' }).click()
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(account(page)).toHaveCount(0)
+    expect((await api(page, 'GET', '/api/account/gifts')).status).toBe(401)
   })
 })
 
@@ -205,10 +237,11 @@ test('steps through the user\'s gifts on the tree, keeps the list in the browser
   const mine = ((await api(page, 'GET', '/api/account/gifts')).json as { id: string, pending: boolean }[]).filter(g => !g.pending).map(g => g.id).sort()
   expect(mine).toHaveLength(3)
 
-  const requests: { url: string, cookie: boolean, body: string | null }[] = []
-  page.on('request', async (request) => {
-    requests.push({ url: request.url(), cookie: 'cookie' in await request.allHeaders(), body: request.postData() })
-  })
+  const requests: Request[] = []
+  const remember = (request: Request) => {
+    requests.push(request)
+  }
+  page.on('request', remember)
   await page.goto('/')
   const tree = page.getByRole('application', { name: /^Christmas tree with/ })
   await expect(tree).toHaveAccessibleName(/presents and/)
@@ -228,16 +261,19 @@ test('steps through the user\'s gifts on the tree, keeps the list in the browser
   await stepper.getByRole('button', { name: 'Previous of your gifts' }).click()
   await expect(stepper).toContainText('2 of 3')
 
-  const carrying = requests.filter(r => mine.some(id => r.url.includes(id) || r.body?.includes(id)))
+  // Read each request's headers only once the page has stopped asking, so no read outlives the page.
+  page.off('request', remember)
+  const seen = await Promise.all(requests.map(async request => ({ url: request.url(), cookie: 'cookie' in await request.allHeaders(), body: request.postData() })))
+  const carrying = seen.filter(r => mine.some(id => r.url.includes(id) || r.body?.includes(id)))
   for (const request of carrying) {
     expect(new URL(request.url).pathname).toMatch(/^\/api\/gifts\/[0-9a-f]{20}$/)
     expect(request.cookie).toBe(false)
   }
-  expect(requests.some(r => mine.filter(id => r.url.includes(id) || r.body?.includes(id)).length > 1)).toBe(false)
+  expect(seen.some(r => mine.filter(id => r.url.includes(id) || r.body?.includes(id)).length > 1)).toBe(false)
 
   await accountToggle(page).click()
-  await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible()
+  await account(page).getByRole('button', { name: 'Sign out' }).click()
+  await expect(account(page)).toHaveCount(0)
   await page.goto('/')
   await expect(tree).toHaveAccessibleName(/presents and/)
   await expect(page.getByRole('button', { name: 'Find mine' })).toHaveCount(0)
@@ -321,7 +357,9 @@ test('puts the footer below the tree where the panels need the bottom of the vie
 test('moves focus to the new page and announces it on client-side navigation', async ({ page }) => {
   await page.goto('/gifts')
   await page.getByRole('banner').getByRole('link', { name: 'merrychristmas.dev, home', exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Merry Christmas' })).toBeFocused()
+  const home = page.getByRole('heading', { level: 1, name: 'Merry Christmas to everyone who makes open source' })
+  await expect(home).toBeFocused()
+  expect((await home.boundingBox())!.height).toBeGreaterThan(20)
   await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
   await expect(page).toHaveURL(/\/privacy$/)
   const heading = page.getByRole('heading', { level: 1, name: 'Privacy and removal' })

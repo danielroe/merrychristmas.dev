@@ -55,9 +55,8 @@ async function startScan(page: Page, login: string, { avatarDelay = 0 } = {}) {
   })
   await page.goto('/discover')
   await page.getByLabel('Paste the file').fill(streamingPackages())
-  await page.getByRole('button', { name: 'Read the packages' }).click()
   const response = page.waitForResponse('**/api/discover')
-  await page.getByRole('button', { name: `Scan ${REPOS} packages` }).click()
+  await page.getByRole('button', { name: 'Scan the file' }).click()
   streamEnded = response.then(r => r.finished()).then(() => {}, () => {})
   const first = people(page).first()
   await expect(first).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
@@ -109,7 +108,7 @@ async function recordUntilSettled(page: Page, login: string) {
 test('keeps every person in place while the scan streams, then settles into the ranking once', async ({ page }) => {
   const first = await startScan(page, 'dave', { avatarDelay: 1500 })
   const login = (await first.locator('p a').first().textContent())!
-  const focused = page.getByRole('heading', { name: 'Packages to scan' })
+  const focused = page.getByRole('button', { name: 'Scan the file' })
   await focused.focus()
   const heading = page.getByRole('heading', { name: 'People and organisations' })
   await heading.evaluate(element => window.scrollTo({ top: element.getBoundingClientRect().top + window.scrollY - 10, behavior: 'instant' }))
@@ -130,14 +129,14 @@ test('keeps every person in place while the scan streams, then settles into the 
     }
   }
   const returning = [...seen.keys()].find(person => /r01-p1$/.test(person))!
-  expect(seen.get(returning)).toEqual(new Set([expect.stringContaining('Works on stream/')]))
+  expect(seen.get(returning)).toEqual(new Set([expect.stringContaining('Contributed to stream/')]))
   expect([...seen.values()].filter(texts => texts.size > 1)).toEqual([])
 
   await expect(projectsHeading(page)).toBeVisible()
   await expect(focused).toBeFocused()
   expect(await heading.evaluate(element => element.getBoundingClientRect().top)).toBeCloseTo(headingTop, 0)
   await expect(people(page).first().locator('p a').first()).not.toHaveText(login)
-  await expect(people(page).filter({ has: page.getByRole('link', { name: returning, exact: true }) })).toContainText(/Works on stream\/s\d+r01, stream\/s\d+r03/)
+  await expect(people(page).filter({ has: page.getByRole('link', { name: returning, exact: true }) })).toContainText(/Contributed to stream\/s\d+r01, stream\/s\d+r03/)
   await expect(page.getByRole('main').getByRole('status')).toHaveText(/^Scan finished: \d+ people and 12 projects\.$/)
 })
 
@@ -152,10 +151,10 @@ test('says how far the scan has got, and that the order is not the ranking yet',
   await expect(page.getByRole('progressbar', { name: 'Scanned 12 of 12 repositories' })).toBeVisible()
 })
 
-test('a sponsor link that appears mid-scan fills space the row already kept, beside the ornament action', async ({ page }) => {
+test('a present action that appears mid-scan fills space the row already kept, beside the ornament action', async ({ page }) => {
   const first = await startScan(page, 'dave')
   const before = await pageBox(first)
-  const link = first.getByRole('link', { name: /^Sponsor/ })
+  const link = first.getByRole('button', { name: /^Give a present to / })
   if (!await link.isVisible()) {
     await expect(first.locator('.sponsor--pending')).toHaveCount(1)
   }
@@ -167,7 +166,7 @@ test('a sponsor link that appears mid-scan fills space the row already kept, bes
   const sponsor = (await link.boundingBox())!
   expect(Math.abs((hang.y + hang.height / 2) - (sponsor.y + sponsor.height / 2))).toBeLessThanOrEqual(1)
   await link.hover()
-  await expect(link).toHaveAttribute('href', /^https:\/\/github\.com\/sponsors\//)
+  await expect(link).toHaveAttribute('aria-haspopup', 'dialog')
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .options({ rules: { 'label-content-name-mismatch': { enabled: true } } })
@@ -189,7 +188,7 @@ test('a person with no Sponsors listing has the ornament action first, with the 
   await page.mouse.move(5, 5)
   await expect(projectsHeading(page)).toBeVisible({ timeout: SCAN_TIMEOUT })
   await expect(page.locator('.sponsor--reserved')).toHaveCount(0)
-  const sponsored = people(page).filter({ has: page.getByRole('link', { name: /^Sponsor/ }) })
+  const sponsored = people(page).filter({ has: page.getByRole('button', { name: /^Give a present to / }) })
   expect(await sponsored.count()).toBeGreaterThan(0)
   for (const row of await sponsored.all()) await expect(row.locator('.actions > *').first()).toHaveClass(/sponsor/)
 })
@@ -232,7 +231,7 @@ test('confirms an ornament hung mid-scan in its row without changing the row\'s 
   await expect(first.getByText(`Anonymous ornament hung for ${login}.`)).toBeFocused()
   await expect(projectsHeading(page)).toHaveCount(0)
   expect(await pageBox(first)).toEqual(before)
-  await expect(page.getByRole('main').locator('[aria-live="polite"]')).toHaveText(`Your anonymous ornament for ${login} will appear on the tree within a few hours.`)
+  await expect(page.getByRole('main').locator('p.visually-hidden[aria-live="polite"]')).toHaveText(`Your anonymous ornament for ${login} will appear on the tree within a few hours.`)
 })
 
 test('waits to settle while the pointer is over the list or the page was scrolled in the last second', async ({ page }) => {
@@ -302,7 +301,7 @@ async function rowsMovingAtSettle(page: Page) {
 
 test('animates a short list into the ranking when it settles', async ({ page }) => {
   await startScan(page, 'bob')
-  await page.getByRole('heading', { name: 'Packages to scan' }).focus()
+  await page.getByRole('button', { name: 'Scan the file' }).focus()
   await page.mouse.move(1270, 5)
   expect(await rowsMovingAtSettle(page)).toBeGreaterThan(0)
 })
@@ -318,11 +317,11 @@ test('moves a long list into the ranking at once when it settles', async ({ page
     await expect.poll(() => people(page).count(), { timeout: SCAN_TIMEOUT }).toBeGreaterThan(before)
   }
   await expect(projectsHeading(page)).toHaveCount(0)
-  await page.getByRole('heading', { name: 'Packages to scan' }).focus()
+  await page.getByRole('button', { name: 'Scan the file' }).focus()
   await page.mouse.move(1270, 5)
   expect(await rowsMovingAtSettle(page)).toBe(0)
   await expect(projectsHeading(page)).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Packages to scan' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Scan the file' })).toBeFocused()
 })
 
 test('moves nothing with animation under reduced motion when it settles', async ({ page }) => {

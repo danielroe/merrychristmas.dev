@@ -2,6 +2,7 @@
 import { avatarSources } from '#shared/utils/avatar'
 import { sponsorsUrl } from '#shared/utils/discovery/rank'
 import type { RankedPerson } from '#shared/utils/discovery/types'
+import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
 
 const props = defineProps<{
   person: RankedPerson
@@ -17,6 +18,7 @@ const emit = defineEmits<{
 }>()
 
 const id = useId()
+const give = inject(DISCOVER_GIVE, null)
 const open = ref(false)
 const hung = ref<{ id: string, anonymous: boolean } | null>(null)
 const actions = useTemplateRef('actions')
@@ -24,6 +26,15 @@ const actionsHeight = ref<number | null>(null)
 /** Space is kept for a sponsor link that may still appear. */
 const reserved = props.steady && props.listingPending
 const showSponsor = computed(() => props.person.hasSponsorsListing || (props.steady && reserved))
+/** A present needs a known account that takes gifts and a way to open the giving dialog. */
+const canGive = computed(() => !!give && props.signedIn && props.person.acceptsGifts !== false)
+const given = computed(() => give?.phaseOf(props.person.id) === 'placed')
+
+function openGive(event: MouseEvent) {
+  const { id, login, type, avatarUrl } = props.person
+  if (id === null || !props.person.hasSponsorsListing) return
+  give?.open({ id, login, type, avatarUrl }, event.currentTarget as HTMLElement)
+}
 /** An ornament is offered only to a known account that takes gifts. */
 const canHang = computed(() => props.person.id !== null && props.person.acceptsGifts !== false)
 /** Space is kept for the ornament action of an account still being looked up when the row appeared. */
@@ -43,9 +54,46 @@ watch(() => props.steady, (steady) => {
   }
 })
 
-const MAX_REPOS_SHOWN = 5
+const MAX_REPOS_SHOWN = 3
 const shownRepos = computed(() => props.person.repos.slice(0, MAX_REPOS_SHOWN))
 const moreRepos = computed(() => props.person.repos.length - shownRepos.value.length)
+
+/**
+ * How far the action labels are shortened to fit on one line, the login then left to the accessible
+ * name: 0 keeps both whole, 1 shortens the ornament action, 2 shortens both.
+ */
+const shortened = ref(0)
+const giveLabel = computed(() => given.value ? `Your present for ${props.person.login}` : `Give a present to ${props.person.login}`)
+
+function fits(element: HTMLElement, level: number) {
+  for (const rest of element.querySelectorAll<HTMLElement>('.label-rest')) {
+    const hidden = level === 2 || (level === 1 && !!rest.closest('.hang'))
+    rest.style.display = hidden ? 'none' : 'inline'
+  }
+  const wraps = [...element.querySelectorAll<HTMLElement>('.label')].some(label => label.offsetHeight > Number.parseFloat(getComputedStyle(label).lineHeight) * 1.5)
+  const style = getComputedStyle(element)
+  if (wraps || style.flexWrap !== 'nowrap') return !wraps
+  const items = [...element.children] as HTMLElement[]
+  const needed = items.reduce((sum, item) => sum + item.offsetWidth, 0) + Math.max(0, items.length - 1) * (Number.parseFloat(style.columnGap) || 0)
+  return needed <= element.clientWidth + 1
+}
+
+function measure() {
+  const element = actions.value
+  if (!element) return
+  let level = 0
+  while (level < 2 && !fits(element, level)) level++
+  for (const rest of element.querySelectorAll<HTMLElement>('.label-rest')) rest.style.display = ''
+  shortened.value = level
+}
+
+let observer: ResizeObserver | undefined
+onMounted(() => {
+  measure()
+  observer = new ResizeObserver(() => measure())
+  if (actions.value) observer.observe(actions.value)
+})
+onBeforeUnmount(() => observer?.disconnect())
 
 async function onHung(giftId: string, anonymous: boolean) {
   hung.value = { id: giftId, anonymous }
@@ -58,38 +106,47 @@ async function onHung(giftId: string, anonymous: boolean) {
 
 <template>
   <li class="person frame">
-    <img
-      v-bind="avatarSources(person.avatarUrl, 48)"
-      alt=""
-      width="48"
-      height="48"
-      loading="lazy"
-    >
-    <div class="details">
-      <p class="name">
-        <a
-          :id="`${id}-name`"
-          :href="`https://github.com/${person.login}`"
-        >{{ person.login }}</a>
-      </p>
-      <p
-        v-if="person.namedBy.length > 0"
-        class="named"
+    <div class="person__body">
+      <img
+        v-bind="avatarSources(person.avatarUrl, 64)"
+        class="avatar"
+        alt=""
+        width="64"
+        height="64"
+        loading="lazy"
       >
-        Named by the project in its funding settings: {{ person.namedBy.join(', ') }}.
-      </p>
-      <p
-        v-if="person.repos.length > 0"
-        class="muted"
-      >
-        Works on {{ shownRepos.join(', ') }}<template v-if="moreRepos > 0">
-          and {{ moreRepos }} more
-        </template>.
-        {{ person.commits === 1 ? '1 commit' : `${person.commits} commits` }} in the last year.
-      </p>
+      <div class="who">
+        <p class="name">
+          <a
+            :id="`${id}-name`"
+            :href="`https://github.com/${person.login}`"
+          >{{ person.login }}</a>
+        </p>
+        <p
+          v-if="person.commits > 0"
+          class="commits"
+        >
+          <span class="commits__count">{{ person.commits }}</span> {{ person.commits === 1 ? 'commit' : 'commits' }} in the last year
+        </p>
+      </div>
+      <div class="details">
+        <p
+          v-if="person.namedBy.length > 0"
+          class="named"
+        >
+          Named by the project in its funding settings: {{ person.namedBy.join(', ') }}.
+        </p>
+        <p
+          v-if="person.repos.length > 0"
+          class="muted"
+        >
+          Contributed to <span class="repos">{{ shownRepos.join(', ') }}</span>{{ moreRepos > 0 ? ` and ${moreRepos} more` : '' }}.
+        </p>
+      </div>
       <p
         ref="actions"
         class="actions"
+        :class="{ 'actions--short-ornament': shortened >= 1, 'actions--short-all': shortened === 2 }"
         :style="actionsHeight ? { minHeight: `${actionsHeight}px` } : undefined"
       >
         <template
@@ -100,16 +157,25 @@ async function onHung(giftId: string, anonymous: boolean) {
             v-if="action === 'sponsor' && showSponsor"
             class="sponsor"
             :class="{ 'sponsor--pending': !person.hasSponsorsListing && listingPending }"
-          ><a
-            class="button button--primary"
+          ><button
+            v-if="canGive"
+            type="button"
+            class="button"
+            :class="{ 'sponsor--reserved': !person.hasSponsorsListing, 'button--primary': !given, 'sponsor--given': given }"
+            aria-haspopup="dialog"
+            :aria-label="shortened === 2 ? giveLabel : undefined"
+            @click="openGive"
+          ><TreeStatIcon icon="present" /><span class="label">{{ given ? 'Your present' : 'Give a present' }}<span class="label-rest">{{ given ? ' for ' : ' to ' }}{{ person.login }}</span></span></button><a
+            v-else
+            class="button"
             :class="{ 'sponsor--reserved': !person.hasSponsorsListing }"
             :href="sponsorsUrl(person.login)"
-            :aria-label="`Sponsor on GitHub to put a present under the tree: ${person.login}`"
-          >Sponsor on GitHub to put a present under the tree</a></span>
+          >Sponsor {{ person.login }} on GitHub</a></span>
           <template v-else-if="action === 'ornament' && signedIn && (canHang || reserveHang)">
             <span
               v-if="hung?.anonymous"
               :id="`${id}-hung`"
+              class="hung"
               tabindex="-1"
             >
               <template v-if="steady">Anonymous ornament hung for {{ person.login }}.</template>
@@ -128,13 +194,15 @@ async function onHung(giftId: string, anonymous: boolean) {
             <button
               v-else
               type="button"
-              class="button"
+              class="button hang"
               :class="{ 'hang--reserved': !canHang }"
               :aria-expanded="open"
               :aria-controls="`${id}-form`"
+              :aria-label="shortened >= 1 ? `Hang an ornament for ${person.login}` : undefined"
               @click="open = !open"
             >
-              Hang an ornament for {{ person.login }}
+              <TreeStatIcon icon="ornament" />
+              <span class="label">Hang an ornament<span class="label-rest"> for {{ person.login }}</span></span>
             </button>
           </template>
         </template>
@@ -142,6 +210,7 @@ async function onHung(giftId: string, anonymous: boolean) {
       <div
         v-if="open"
         :id="`${id}-form`"
+        class="form"
       >
         <AccountOrnamentForm
           :to="person.login"
@@ -154,38 +223,83 @@ async function onHung(giftId: string, anonymous: boolean) {
 
 <style scoped>
 .person {
-  display: flex;
-  gap: 1rem;
-  align-items: flex-start;
-  padding: 1rem;
+  container-type: inline-size;
+  padding: 0.75rem 1rem;
 }
 
-.person img {
-  flex: none;
-  width: 3rem;
-  height: 3rem;
-  background: var(--color-text-muted);
-  outline: var(--unit) solid var(--color-ink);
+.person__body {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  align-items: center;
 }
 
 .details {
+  grid-column: 1 / -1;
+}
+
+.avatar {
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: calc(var(--unit) * 2);
+  background: var(--color-text-muted);
+  outline: var(--unit) solid var(--color-ink);
+  box-shadow: 0 0 0 calc(var(--unit) * 2) var(--color-line);
+}
+
+.who,
+.details {
   display: grid;
-  gap: 0.5rem;
-  flex: 1;
+  gap: 0.125rem;
   min-width: 0;
 }
 
 .name {
+  font-size: 1.1875rem;
   font-weight: 700;
+  line-height: 1.3;
   overflow-wrap: anywhere;
+}
+
+.name a {
+  color: var(--color-text);
+  text-decoration-color: var(--color-line);
+}
+
+.name a:hover {
+  color: var(--color-accent-strong);
+  text-decoration-color: currentcolor;
+}
+
+.commits {
+  color: var(--color-text-soft);
+  font-size: 0.9375rem;
+}
+
+.commits__count {
+  color: var(--color-accent-strong);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .named {
   color: var(--color-accent-strong);
+  font-size: 0.9375rem;
 }
 
 .muted {
   color: var(--color-text-soft);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.repos {
+  color: var(--color-text);
+}
+
+.actions,
+.form {
+  grid-column: 1 / -1;
 }
 
 .sponsor--reserved,
@@ -197,12 +311,60 @@ async function onHung(giftId: string, anonymous: boolean) {
   text-align: center;
 }
 
+.actions .button :deep(.tree-stat-icon) {
+  width: auto;
+  height: auto;
+}
+
+.actions--short-ornament .hang .label-rest,
+.actions--short-all .label-rest {
+  display: none;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1rem;
+  gap: 0.5rem 0.75rem;
   align-items: center;
   max-width: none;
+}
+
+.hung {
+  min-width: 0;
+}
+
+@container (width >= 44rem) {
+  .person__body {
+    grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .avatar {
+    grid-row: span 2;
+    width: 3.5rem;
+    height: 3.5rem;
+  }
+
+  .details {
+    grid-column: 2;
+  }
+
+  .actions {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    flex-wrap: nowrap;
+    align-self: center;
+    justify-content: flex-end;
+    max-width: min(40rem, 55cqi);
+  }
+
+  .actions > :deep(*) {
+    flex: none;
+  }
+
+  .actions > .hung {
+    flex: 0 1 auto;
+  }
 }
 
 .sponsor {

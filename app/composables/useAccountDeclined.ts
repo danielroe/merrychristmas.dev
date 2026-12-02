@@ -9,5 +9,5 @@ export function useAccountDeclined() {
     watch: [loggedIn],
     default: () => [],
   })
-  return { declined: request.data, refresh: request.refresh, ready: request.then(() => undefined) }
+  return { declined: request.data, status: request.status, error: request.error, refresh: request.refresh, ready: request.then(() => undefined) }
 }

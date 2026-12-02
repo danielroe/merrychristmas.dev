@@ -1,4 +1,4 @@
-import { parse } from 'yaml'
+import { parse } from 'tinyaml'
 import { isLocalSpec, isRecord, PackageCollector, resolveAlias, splitDescriptor } from './collect'
 import type { ParsedManifest } from './types'
 
@@ -28,7 +28,7 @@ const REGISTRY_PROTOCOLS = ['npm:', 'patch:']
 /** Parses a Yarn 2+ `yarn.lock`, whose workspace entries list their direct dependencies. */
 export function parseYarnBerryLock(text: string): ParsedManifest {
   const collector = new PackageCollector()
-  const lockfile: unknown = parse(text, { maxAliasCount: -1 })
+  const lockfile: unknown = parse(text, { merge: false })
   if (!isRecord(lockfile)) {
     return collector.result('yarn-berry', false)
   }

@@ -4,7 +4,7 @@ const RECHECK_MS = 250
 
 /**
  * Calls `settle` once `ready` is true and nobody is using the list: no focus or open ornament
- * form inside it, no pointer over it, no touch in progress and no scroll in the last second.
+ * form inside it, no dialog open, no pointer over it, no touch in progress and no scroll in the last second.
  */
 export function useDiscoverSettle(list: Readonly<Ref<HTMLElement | null | undefined>>, ready: Readonly<Ref<boolean>>, settle: () => void) {
   let pointerInside = false
@@ -22,6 +22,7 @@ export function useDiscoverSettle(list: Readonly<Ref<HTMLElement | null | undefi
       || performance.now() - lastScroll < SCROLL_QUIET_MS
       || element.contains(document.activeElement)
       || element.querySelector('[aria-expanded="true"]') !== null
+      || document.querySelector('dialog[open]') !== null
   }
 
   function attempt() {

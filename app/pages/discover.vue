@@ -4,16 +4,21 @@ import { selectPackages } from '#shared/utils/discovery/lockfile/select'
 import type { ParsedPackage } from '#shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '#shared/utils/discovery/types'
 import type { DiscoverParseRequest, ManifestSummary } from '~/composables/useDiscoverParser'
+import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
+import type { GiveRecipient } from '~/composables/useDiscoverGive'
 
 definePageMeta({ keepalive: true })
 useSeoMeta({ title: 'Discover who you depend on' })
 useHead({ noscript: [{ innerHTML: '<style>.noscript-note{display:block!important}</style>' }] })
 
 const PAGE_SIZE = 50
+/** Bulbs on the string of lights that shows how far a scan has got. */
+const BULBS = 24
 /** The longest list that animates its rows into ranked order when it settles. A longer one moves them at once. */
 const ANIMATED_SETTLE_ROWS = 100
 
 const route = useRoute()
+const router = useRouter()
 const { loggedIn } = useUserSession()
 const { data: repos, error: reposError } = useFetch<AccountRepo[]>('/api/account/repos', {
   key: 'account-repos',
@@ -44,7 +49,8 @@ const reading = ref(false)
 const manifests = shallowRef<ManifestSummary[]>([])
 const packages = shallowRef<ParsedPackage[]>([])
 const shownPeople = ref(PAGE_SIZE)
-const packagesHeading = useTemplateRef('packagesHeading')
+/** What the packages being scanned were read from: a repository, a file, or the pasted text. */
+const scanSource = ref('')
 
 const scan = useDiscoverScan()
 const list = useDiscoverList(scan)
@@ -57,6 +63,58 @@ const announcement = ref('')
 let announcedAt = 0
 let announcedQuarter = 0
 
+const give = useDiscoverGive()
+const giveDialog = useTemplateRef('giveDialog')
+/** Recipients whose dialog was opened, by lowercased login, so the dialog follows the history. */
+const recipients = new Map<string, GiveRecipient>()
+let active = true
+
+provide(DISCOVER_GIVE, {
+  phaseOf: give.phaseOf,
+  open(recipient, invoker) {
+    recipients.set(recipient.login.toLowerCase(), recipient)
+    giveDialog.value?.setInvoker(invoker)
+    const current = router.currentRoute.value
+    void router.push({ path: current.path, query: { ...current.query, give: recipient.login }, hash: current.hash })
+  },
+})
+
+/** Shows the dialog the address asks for, so the back button closes it and forward opens it again. */
+function followGiveQuery() {
+  const current = router.currentRoute.value
+  if (!active || current.name !== route.name) return
+  const login = typeof current.query.give === 'string' ? current.query.give : ''
+  const recipient = login ? recipients.get(login.toLowerCase()) : undefined
+  if (recipient) {
+    give.show(recipient)
+    return
+  }
+  give.hide()
+  if (login) {
+    const { give: _, ...query } = current.query
+    void router.replace({ path: current.path, query, hash: current.hash })
+  }
+}
+
+watch(() => router.currentRoute.value.query.give, followGiveQuery, { immediate: true })
+onActivated(() => {
+  active = true
+  followGiveQuery()
+})
+onDeactivated(() => {
+  active = false
+})
+
+function closeGive() {
+  give.hide()
+  const current = router.currentRoute.value
+  if (!current.query.give) return
+  const { give: _, ...query } = current.query
+  const without = router.resolve({ path: current.path, query, hash: current.hash }).fullPath
+  if (window.history.state?.back === without) router.back()
+  else void router.replace({ path: current.path, query, hash: current.hash })
+}
+
 const selected = computed(() => selectPackages(packages.value, MAX_SCAN_PACKAGES))
 const directCount = computed(() => packages.value.filter(p => p.direct).length)
 const onlyPackageJson = computed(() => manifests.value.length > 0 && manifests.value.every(m => m.format === 'package-json'))
@@ -64,6 +122,18 @@ const missingDirect = computed(() => manifests.value.length > 0 && manifests.val
 const listedPeople = computed(() => list.people.value)
 const animatedSettle = computed(() => Math.min(listedPeople.value.length, shownPeople.value) <= ANIMATED_SETTLE_ROWS)
 const scannedCount = computed(() => scan.repos.value.length)
+const settledSummary = computed(() => {
+  const people = listedPeople.value
+  const behind = scanSource.value.includes('/') ? scanSource.value : 'these packages'
+  const who = people.length === 1 ? `1 person stands behind ${behind}` : `${people.length} people stand behind ${behind}`
+  const sponsorable = people.filter(({ person }) => person.hasSponsorsListing).length
+  if (people.length === 0) return ''
+  if (sponsorable === 0) return `${who}. None of them can be sponsored yet, but each can have an ornament.`
+  return `${who}, and ${sponsorable === people.length ? (people.length === 1 ? 'they' : 'all of them') : sponsorable} can be sponsored.`
+})
+/** Nothing was found before the scan failed, so there are no results to show. */
+const failedEmpty = computed(() => scan.state.value === 'failed' && scannedCount.value === 0)
+const litBulbs = computed(() => scan.state.value === 'done' ? BULBS : scan.repoTotal.value > 0 ? Math.floor((scannedCount.value / scan.repoTotal.value) * BULBS) : 0)
 const stopMessage = computed(() => {
   const stopped = scan.stopped.value
   if (stopped?.reason === 'rate-limit') {
@@ -95,12 +165,16 @@ function announce(text: string) {
   announcedAt = performance.now()
 }
 
+function count(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`
+}
+
 function finishedMessage() {
-  const people = scan.ranking.value.people.filter(p => p.listed).length
-  const projects = scan.ranking.value.projects.length
+  const people = count(scan.ranking.value.people.filter(p => p.listed).length, 'person', 'people')
+  const projects = count(scan.ranking.value.projects.length, 'project', 'projects')
   return scan.stopped.value || scan.state.value === 'failed'
-    ? `The scan stopped early. ${people} people and ${projects} projects found so far.`
-    : `Scan finished: ${people} people and ${projects} projects.`
+    ? `The scan stopped early. ${people} and ${projects} found so far.`
+    : `Scan finished: ${people} and ${projects}.`
 }
 
 function settleAnchor(): HTMLElement | null {
@@ -148,17 +222,21 @@ watch(scannedCount, (count) => {
   }
 })
 
-async function useParsed(sources: DiscoverParseRequest['sources'], source: string) {
+/** Reads the packages from `sources` in the browser and scans them at once. */
+async function scanParsed(sources: DiscoverParseRequest['sources'], source: string) {
   const parsed = await parseDiscoverSources({ sources })
-  manifests.value = parsed.manifests
-  packages.value = parsed.packages
-  if (packages.value.length === 0) {
+  if (parsed.packages.length === 0) {
     sourceError.value = 'No packages were found in that file.'
     return
   }
-  message.value = `Found ${packages.value.length} packages in ${source}.`
-  await nextTick()
-  packagesHeading.value?.focus()
+  manifests.value = parsed.manifests
+  packages.value = parsed.packages
+  scanSource.value = source
+  const total = packages.value.length
+  message.value = total > MAX_SCAN_PACKAGES
+    ? `Scanning ${MAX_SCAN_PACKAGES} of the ${total} packages in ${source}, direct dependencies first. This can take a minute or two.`
+    : `Scanning ${count(total, 'package', 'packages')} from ${source}. This can take a minute or two.`
+  void startScan()
 }
 
 async function readRepo() {
@@ -168,10 +246,11 @@ async function readRepo() {
     sourceError.value = 'Choose one of your repositories first.'
     return
   }
+  if (reading.value) return
   reading.value = true
   try {
     const found = await $fetch<RepoManifest[]>(`/api/account/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/manifests`)
-    await useParsed(found, `${owner}/${name}`)
+    await scanParsed(found, `${owner}/${name}`)
   }
   catch (error) {
     sourceError.value = error instanceof Error && error.name === 'ManifestParseError'
@@ -181,6 +260,12 @@ async function readRepo() {
   finally {
     reading.value = false
   }
+}
+
+/** Enter in the repository search reads the first match, except when it is finishing an IME composition. */
+function readRepoFromSearch(event: KeyboardEvent) {
+  if (event.isComposing) return
+  void readRepo()
 }
 
 async function readPasted() {
@@ -196,9 +281,10 @@ async function readPasted() {
     sourceError.value = 'Paste a lockfile or package.json, or choose a file.'
     return
   }
+  if (reading.value) return
   reading.value = true
   try {
-    await useParsed(texts, texts.length === 1 ? texts[0]!.name : `${texts.length} files`)
+    await scanParsed(texts, texts.length > 1 ? `${texts.length} files` : files.value?.files?.length ? texts[0]!.name : 'the pasted text')
   }
   catch (error) {
     sourceError.value = (error as Error).message
@@ -213,7 +299,6 @@ async function startScan() {
   announcedQuarter = 0
   announcedAt = performance.now()
   announcement.value = ''
-  message.value = `Scanning ${selected.value.length} packages. This can take a minute or two.`
   await scan.start(selected.value)
 }
 
@@ -245,14 +330,20 @@ function formatTime(iso: string | null) {
 
 <template>
   <div class="page discover">
-    <div class="intro">
+    <header class="hero">
+      <DiscoverLights
+        class="hero__lights"
+        :bulbs="BULBS"
+        :lit="BULBS"
+        stagger
+      />
       <h1 class="display">
         Discover who you depend on
       </h1>
-      <p>
-        Scan a project's dependencies to find the people and organisations behind them, then sponsor them on GitHub or hang a thank-you ornament.
+      <p class="hero__lead">
+        Your project stands on other people’s work. Find who wrote your dependencies this year, and thank them with a present or an ornament.
       </p>
-    </div>
+    </header>
     <p
       role="status"
       class="status frame"
@@ -260,14 +351,44 @@ function formatTime(iso: string | null) {
       {{ message }}
     </p>
 
-    <AccountSignIn
-      v-if="!loggedIn"
-      reason="Sign in to scan your dependencies. Lookups use your own GitHub account, so they count against your GitHub rate limit, not anyone else's."
-      :failed="route.query.signin === 'failed'"
-    />
+    <template v-if="!loggedIn">
+      <ol
+        class="how frame"
+        aria-label="How it works"
+      >
+        <li>
+          <TreeStatIcon
+            icon="tree"
+            :scale="3"
+          />
+          <span>Pick one of your repositories, or paste a lockfile.</span>
+        </li>
+        <li>
+          <TreeStatIcon
+            icon="light"
+            :scale="3"
+          />
+          <span>Meet the people behind its dependencies, with what each of them worked on this year.</span>
+        </li>
+        <li>
+          <TreeStatIcon
+            icon="present"
+            :scale="3"
+          />
+          <span>Sponsor one on GitHub for a present under the tree, or hang a free thank-you ornament.</span>
+        </li>
+      </ol>
+      <AccountSignIn
+        reason="Sign in to scan your dependencies. Lookups use your own GitHub account, so they count against your GitHub rate limit, not anyone else's."
+        :failed="route.query.signin === 'failed'"
+      />
+    </template>
 
     <template v-else>
-      <section aria-labelledby="source-heading">
+      <section
+        class="choose"
+        aria-labelledby="source-heading"
+      >
         <h2 id="source-heading">
           Choose what to scan
         </h2>
@@ -285,13 +406,16 @@ function formatTime(iso: string | null) {
 
         <div class="sources">
           <form
-            class="source frame"
+            class="source source--repo frame"
             aria-labelledby="repo-heading"
             @submit.prevent="readRepo"
           >
             <h3 id="repo-heading">
               One of your public repositories
             </h3>
+            <p class="hint">
+              Its lockfile is read through GitHub.
+            </p>
             <p v-if="reposError">
               {{ useAccountErrorMessage(reposError, 'Your repositories could not be listed.') }}
             </p>
@@ -308,7 +432,7 @@ function formatTime(iso: string | null) {
                 autocorrect="off"
                 autocapitalize="none"
                 spellcheck="false"
-                @keydown.enter.prevent="readRepo"
+                @keydown.enter.prevent="readRepoFromSearch"
               >
               <span
                 id="repo-search-count"
@@ -341,9 +465,9 @@ function formatTime(iso: string | null) {
               <button
                 type="submit"
                 class="button button--primary"
-                :disabled="reading"
+                :aria-disabled="reading ? 'true' : undefined"
               >
-                Read its lockfile
+                Scan this repository
               </button>
             </p>
           </form>
@@ -360,7 +484,7 @@ function formatTime(iso: string | null) {
               id="paste-hint"
               class="hint"
             >
-              Use this for private repositories. pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock and package.json all work.
+              For private repositories. pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock and package.json all work.
               The file stays in your browser. Only package names are sent.
             </p>
             <p class="field">
@@ -369,7 +493,7 @@ function formatTime(iso: string | null) {
                 id="manifest"
                 v-model="pasted"
                 name="manifest"
-                rows="8"
+                rows="4"
                 aria-describedby="paste-hint"
                 autocomplete="off"
                 autocorrect="off"
@@ -391,49 +515,14 @@ function formatTime(iso: string | null) {
             <p>
               <button
                 type="submit"
-                class="button button--primary"
-                :disabled="reading"
+                class="button"
+                :aria-disabled="reading ? 'true' : undefined"
               >
-                Read the packages
+                Scan the file
               </button>
             </p>
           </form>
         </div>
-      </section>
-
-      <section
-        v-if="packages.length > 0"
-        aria-labelledby="packages-heading"
-      >
-        <h2
-          id="packages-heading"
-          ref="packagesHeading"
-          tabindex="-1"
-        >
-          Packages to scan
-        </h2>
-        <p>
-          {{ packages.length }} packages, {{ directCount }} of them direct dependencies.
-        </p>
-        <p v-if="onlyPackageJson">
-          A package.json only lists direct dependencies. Add the lockfile to scan the whole tree.
-        </p>
-        <p v-else-if="missingDirect">
-          This lockfile does not say which packages are direct dependencies. Add the package.json to rank them first.
-        </p>
-        <p v-if="packages.length > MAX_SCAN_PACKAGES">
-          A scan covers up to {{ MAX_SCAN_PACKAGES }} packages, so only the first {{ MAX_SCAN_PACKAGES }} are scanned, direct dependencies first.
-        </p>
-        <p>
-          <button
-            type="button"
-            class="button button--primary"
-            :disabled="scan.state.value === 'scanning'"
-            @click="startScan"
-          >
-            Scan {{ selected.length }} packages
-          </button>
-        </p>
       </section>
 
       <section
@@ -443,20 +532,58 @@ function formatTime(iso: string | null) {
         aria-labelledby="results-heading"
       >
         <h2 id="results-heading">
-          Results
+          The people behind it
         </h2>
-        <div class="progress">
-          <template v-if="scan.state.value === 'scanning' || scan.repoTotal.value > 0">
-            <label for="scan-progress">
-              <template v-if="scan.repoTotal.value > 0">Scanned {{ scannedCount }} of {{ scan.repoTotal.value }} repositories</template>
-              <template v-else>Finding the repositories</template>
-            </label>
-            <progress
-              id="scan-progress"
-              :max="scan.repoTotal.value || undefined"
-              :value="scan.repoTotal.value ? scannedCount : undefined"
-            />
-          </template>
+        <div
+          class="progress frame"
+          :class="{ 'progress--done': ended }"
+        >
+          <DiscoverLights
+            class="progress__lights"
+            :bulbs="BULBS"
+            :lit="litBulbs"
+          />
+          <div class="progress__counts">
+            <template v-if="scan.state.value === 'scanning' || scan.repoTotal.value > 0">
+              <label for="scan-progress">
+                <template v-if="scan.repoTotal.value > 0">Scanned {{ scannedCount }} of {{ scan.repoTotal.value }} repositories</template>
+                <template v-else>Finding the repositories</template>
+              </label>
+              <progress
+                id="scan-progress"
+                class="visually-hidden"
+                :max="scan.repoTotal.value || undefined"
+                :value="scan.repoTotal.value ? scannedCount : undefined"
+              />
+            </template>
+            <p
+              v-if="!failedEmpty && !list.settled.value"
+              class="progress__found"
+              aria-hidden="true"
+            >
+              {{ count(listedPeople.length, 'person', 'people') }} so far
+            </p>
+          </div>
+          <p
+            v-if="list.settled.value && settledSummary"
+            class="progress__summary"
+          >
+            {{ settledSummary }}
+          </p>
+          <div class="progress__packages">
+            <p>
+              {{ count(packages.length, 'package', 'packages') }}, {{ directCount }} of them direct {{ directCount === 1 ? 'dependency' : 'dependencies' }}.
+              <template v-if="packages.length > MAX_SCAN_PACKAGES">
+                A scan covers up to {{ MAX_SCAN_PACKAGES }} packages, so only the first {{ MAX_SCAN_PACKAGES }} are scanned, direct dependencies first.
+              </template>
+            </p>
+            <p v-if="onlyPackageJson">
+              A package.json only lists direct dependencies. Add the lockfile to scan the whole tree.
+            </p>
+            <p v-else-if="missingDirect">
+              This lockfile does not say which packages are direct dependencies. Add the package.json to rank them first.
+            </p>
+          </div>
           <div class="progress__notes">
             <p
               v-if="!list.settled.value && !stopMessage"
@@ -488,16 +615,35 @@ function formatTime(iso: string | null) {
         >
           {{ announcement }}
         </p>
-        <p v-if="scan.unresolved.value.length > 0">
+        <p
+          v-if="scan.unresolved.value.length > 0"
+          class="results__aside"
+        >
           {{ scan.unresolved.value.length }} packages have no GitHub repository, so they are not included.
         </p>
 
-        <h3 id="people-heading">
+        <h3
+          v-if="!failedEmpty"
+          id="people-heading"
+        >
           People and organisations
         </h3>
-        <p v-if="listedPeople.length === 0 && list.settled.value">
-          No active contributors were found.
-        </p>
+        <template v-if="failedEmpty" />
+        <div
+          v-else-if="listedPeople.length === 0 && list.settled.value"
+          class="empty frame"
+        >
+          <TreeStatIcon
+            icon="ornament"
+            :scale="3"
+          />
+          <p>
+            Nobody has committed to these repositories in the last year.
+            <template v-if="onlyPackageJson">
+              A lockfile covers every dependency, not just the direct ones, so it may find more people.
+            </template>
+          </p>
+        </div>
         <TransitionGroup
           v-else
           ref="peopleList"
@@ -527,12 +673,12 @@ function formatTime(iso: string | null) {
           </button>
         </p>
 
-        <template v-if="list.settled.value">
+        <template v-if="list.settled.value && list.projects.value.length > 0">
           <h3 id="projects-heading">
             Projects
           </h3>
           <ul
-            class="items"
+            class="items items--projects"
             aria-labelledby="projects-heading"
           >
             <AccountProjectItem
@@ -547,6 +693,16 @@ function formatTime(iso: string | null) {
         </template>
       </section>
     </template>
+    <GiveDialog
+      v-if="loggedIn"
+      ref="giveDialog"
+      :flow="give.current.value"
+      @close="closeGive"
+      @followed="give.followed"
+      @check-again="give.checkAgain"
+      @place="give.place"
+      @update:anonymous="give.setAnonymous"
+    />
   </div>
 </template>
 
@@ -555,21 +711,27 @@ function formatTime(iso: string | null) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2.5rem;
-  max-width: 60rem;
+  max-width: 64rem;
 }
 
 section > * {
   min-width: 0;
 }
 
-.intro {
+.hero {
   display: grid;
-  gap: 0.75rem;
-  padding-top: 1rem;
+  gap: 1rem;
+  padding-top: 0.5rem;
 }
 
-.intro p {
+.hero__lights {
+  margin-bottom: 0.5rem;
+}
+
+.hero__lead {
+  max-width: 52ch;
   color: var(--color-text-soft);
+  font-size: 1.125rem;
 }
 
 .status {
@@ -581,6 +743,27 @@ section > * {
 .status:empty,
 .noscript-note {
   display: none;
+}
+
+.how {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1.25rem 2rem;
+  margin: 0;
+  padding: 1.25rem 1.5rem;
+  list-style: none;
+  counter-reset: how;
+}
+
+.how li {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.how li :deep(svg) {
+  justify-self: center;
 }
 
 section {
@@ -608,7 +791,7 @@ h3 {
 
 .sources {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
   gap: 1rem;
   align-items: start;
 }
@@ -616,7 +799,7 @@ h3 {
 .source {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: 0.875rem;
   min-width: 0;
   padding: 1rem 1.25rem 1.25rem;
 }
@@ -685,16 +868,42 @@ input[type='file']::file-selector-button {
 
 .progress {
   display: grid;
-  gap: 0.5rem;
+  gap: 0.875rem;
+  padding: 1rem 1.25rem 1.125rem;
 }
 
-.progress label {
-  font-weight: 700;
+.progress__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.progress label,
+.progress__found {
+  font-family: var(--font-label);
+  font-size: 1.5rem;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 
-.progress progress {
-  width: 100%;
+.progress__found {
+  color: var(--color-accent-strong);
+}
+
+.progress__summary {
+  font-family: var(--font-label);
+  font-size: 1.75rem;
+  line-height: 1.15;
+  color: var(--color-accent-strong);
+  text-wrap: balance;
+}
+
+.progress__packages {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--color-text-soft);
 }
 
 .progress__notes {
@@ -707,6 +916,10 @@ input[type='file']::file-selector-button {
   color: var(--color-text-soft);
 }
 
+.progress__note:empty {
+  display: none;
+}
+
 .progress__note[role='alert'] {
   color: var(--color-text);
   font-weight: 700;
@@ -716,7 +929,26 @@ input[type='file']::file-selector-button {
   visibility: hidden;
 }
 
+.results__aside {
+  color: var(--color-text-soft);
+}
+
+.empty {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem 1.25rem;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .stream-enter-active {
+    transition: opacity 240ms steps(3, jump-none);
+  }
+
+  .stream-enter-from {
+    opacity: 0;
+  }
+
   .settle-move {
     transition: transform 250ms cubic-bezier(0.2, 0, 0, 1);
   }
@@ -740,9 +972,14 @@ input[type='file']::file-selector-button {
 .items {
   position: relative;
   display: grid;
-  gap: 1rem;
+  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.items--projects {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
+  align-items: start;
 }
 </style>

@@ -47,25 +47,42 @@ export function fakeGitHubServer(name: string, env: Record<string, string> = {})
   }
 }
 
-/** The GitHub authorize URL `/auth/github` redirects to, read without following it. */
-export async function authorizeUrl(page: Page): Promise<URL> {
-  const response = await page.request.get('/auth/github', { maxRedirects: 0 })
+/** The GitHub authorize URL a sign-in link redirects to, read without following it. */
+export async function authorizeUrl(page: Page, start = '/auth/github'): Promise<URL> {
+  const response = await page.request.get(start, { maxRedirects: 0 })
   return new URL(response.headers().location!)
 }
 
-/** Returns from GitHub's authorize page to the callback, as GitHub does once the user agrees. */
-export async function returnFromGitHub(page: Page, code: string) {
-  const authorize = await authorizeUrl(page)
+/** The callback URL GitHub's authorize page sends the user back to once they agree. */
+export function callbackUrl(authorize: URL, code: string): string {
   const callback = new URL(authorize.searchParams.get('redirect_uri')!)
   callback.searchParams.set('code', code)
   callback.searchParams.set('state', authorize.searchParams.get('state')!)
-  await page.goto(callback.href)
+  return callback.href
+}
+
+/** Returns from GitHub's authorize page to the callback, as GitHub does once the user agrees. */
+export async function returnFromGitHub(page: Page, code: string, start?: string) {
+  await page.goto(callbackUrl(await authorizeUrl(page, start), code))
 }
 
 /** Signs in through `/auth/github` as the fake user with this OAuth code. */
 export async function signIn(page: Page, code: string) {
   await returnFromGitHub(page, code)
   await page.waitForURL(/\/me$/)
+}
+
+/** Holds every scan request until `release` is called, so the page can be checked while it scans. */
+export async function holdScans(page: Page) {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/discover', async (route) => {
+    await held
+    await route.fallback()
+  })
+  return release
 }
 
 /** A same-origin JSON request from the page, as the app makes them. */

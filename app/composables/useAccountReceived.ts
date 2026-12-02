@@ -1,8 +1,8 @@
-import type { ReceivedGifts } from '#shared/utils/account/types'
+import type { ReceivedGift, ReceivedGifts } from '#shared/utils/account/types'
 
 /** The public gifts addressed to the signed-in account. */
 export function useAccountReceived() {
-  const { loggedIn } = useUserSession()
+  const { loggedIn, user } = useUserSession()
   const request = useFetch<ReceivedGifts>('/api/account/received', {
     key: 'account-received',
     immediate: loggedIn.value,
@@ -11,13 +11,22 @@ export function useAccountReceived() {
   })
   const { data, status, error, refresh } = request
 
+  /** The gift as the tree leaves it out: with whether it is a present counted as new this Christmas, where it says so. */
+  function goneEntry(gift: ReceivedGift): [string, boolean] {
+    return [gift.id, gift.kind === 'present' && !gift.anonymous && gift.isNew]
+  }
+
   async function remove(id: string) {
-    await $fetch(`/api/account/received/${id}`, { method: 'DELETE' })
+    const gift = data.value.gifts.find(gift => gift.id === id)
+    await trackTreeChange($fetch(`/api/account/received/${id}`, { method: 'DELETE' }))
+    forgetOnTree(user.value?.id, [gift ? goneEntry(gift) : [id, false]])
     await refresh()
   }
 
   async function setOptedOut(optedOut: boolean) {
-    await $fetch('/api/account/opt-out', { method: 'PUT', body: { optedOut } })
+    const removed = optedOut ? data.value.gifts.map(goneEntry) : []
+    await trackTreeChange($fetch('/api/account/opt-out', { method: 'PUT', body: { optedOut } }))
+    forgetOnTree(user.value?.id, removed)
     await refresh()
   }
 

@@ -227,6 +227,9 @@ importers:
       nuxt-og-image:
         specifier: ^7.3.0
         version: 7.3.0(a3c3d315f42e5b12ef0a6a8891c46d8c)
+      tinyaml:
+        specifier: 0.1.2
+        version: 0.1.2(eslint@10.16.0(jiti@2.7.0))
       vue:
         specifier: 3.5.46
         version: 3.5.46(typescript@6.0.3)
@@ -288,6 +291,9 @@ importers:
       vue-tsc:
         specifier: 3.3.14
         version: 3.3.14(typescript@6.0.3)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
 
@@ -4286,6 +4292,22 @@ packages:
 
   tiny-inflate@1.0.3:
     resolution: {integrity: sha512-pkY1fj1cKHb2seWDy0B16HeWyczlJA9/WW3u3c4z/NiWDsO3DOU5D7nhTLE9CF0yXv/QZFY7sEJmj24dK+Rrqw==}
+
+  tinyaml@0.1.2:
+    resolution: {integrity: sha512-l+JA0Eey+lm+qMOcatBnfnUYnI6UtkiL+4HV0Ixk4jPiUu50q9I1/JAP7N6lUTCwNX9bq5bzoOQLqYHGKvtg8Q==}
+    engines: {node: '>=22.12.0'}
+    hasBin: true
+    peerDependencies:
+      eslint: '>=9.15.0'
+      vite-doctor: '>=0.1.1'
+      yaml-eslint-parser: '>=2.0.0'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
+      vite-doctor:
+        optional: true
+      yaml-eslint-parser:
+        optional: true
 
   tinybench@6.2.5:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
@@ -8871,6 +8893,10 @@ snapshots:
       convert-hrtime: 5.0.0
 
   tiny-inflate@1.0.3: {}
+
+  tinyaml@0.1.2(eslint@10.16.0(jiti@2.7.0)):
+    optionalDependencies:
+      eslint: 10.16.0(jiti@2.7.0)
 
   tinybench@6.2.5: {}
 

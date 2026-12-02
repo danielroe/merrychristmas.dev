@@ -10,6 +10,7 @@ import type { Database } from '../database'
 import { GitHubRateLimitError } from '../github'
 import { byKey } from '../order'
 import type { GitHubClient } from '../github'
+import { withoutAgents } from './agents'
 import { fetchContributors } from './contributors'
 import type { CachedContributor } from './contributors'
 import { fetchOwnerFunding, fetchRepoFunding } from './funding'
@@ -670,7 +671,9 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
     return group.confirmed && !!row?.fundingFetchedAt && row.fundingFetchedAt >= cutoff(row.funding === null ? MISSING_CACHE_TTL : REPO_CACHE_TTL)
   }
 
-  function emitRepo(group: RepoGroup, row: CacheRow | undefined, status: RepoStatus, contributors: CachedContributor[], truncated: boolean) {
+  function emitRepo(group: RepoGroup, row: CacheRow | undefined, read: RepoStatus, everyone: CachedContributor[], truncated: boolean) {
+    const contributors = withoutAgents(everyone)
+    const status = read === 'ok' && contributors.length === 0 ? 'empty' : read
     const name = row?.canonicalName ?? `${group.ref.owner}/${group.ref.name}`
     let funding: FundingLink[] = []
     if (status !== 'not-found') {

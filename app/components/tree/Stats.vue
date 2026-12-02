@@ -11,6 +11,10 @@ const { stats, thinned = false } = defineProps<{
 const copy = useTreeCopy()
 const locale = useTreeLocale()
 const rows = computed(() => statRows(stats, locale.value, 'en-GB'))
+const note = useTemplateRef<HTMLElement>('note')
+
+/** `note` is the tab on the panel's top edge that says to zoom in, laid out whether shown or not. */
+defineExpose({ note })
 </script>
 
 <template>
@@ -38,12 +42,11 @@ const rows = computed(() => statRows(stats, locale.value, 'en-GB'))
       </div>
     </dl>
     <p
+      ref="note"
       class="tree-stats__more"
-      :class="{ 'tree-stats__more--shown': thinned }"
+      :class="{ 'tree-stats__more--off': !thinned }"
     >
-      <template v-if="thinned">
-        {{ copy.thinned }}
-      </template>
+      {{ copy.thinned }}
     </p>
   </div>
 </template>
@@ -97,18 +100,23 @@ const rows = computed(() => statRows(stats, locale.value, 'en-GB'))
 }
 
 .tree-stats__more {
-  min-height: calc(1lh + 0.375rem + var(--unit));
-  box-sizing: border-box;
-  margin-top: 0.5rem;
-  padding-top: 0.375rem;
-  border-top: var(--unit) solid transparent;
+  position: absolute;
+  right: calc(var(--unit) * -2);
+  bottom: 100%;
+  padding: 0.125rem 0.75rem 0;
+  border: calc(var(--unit) * 2) solid transparent;
+  border-bottom: 0;
+  border-image: var(--border-panel);
+  image-rendering: pixelated;
+  background: var(--color-panel) padding-box;
   font-size: 0.9375rem;
   font-weight: 700;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
-.tree-stats__more--shown {
-  border-top-color: var(--color-line);
+.tree-stats__more--off {
+  visibility: hidden;
 }
 
 @media (width < 40rem) {
@@ -145,8 +153,11 @@ const rows = computed(() => statRows(stats, locale.value, 'en-GB'))
   }
 
   .tree-stats__more {
-    margin-top: 0.25rem;
-    padding-top: 0.25rem;
+    max-width: 6.5rem;
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.15;
+    white-space: normal;
   }
 }
 </style>

@@ -6,14 +6,20 @@ export interface AccountSponsorship {
   /** The sponsorship's reference for placing it. */
   id: string
   to: GiftParty
+  /** The recipient's GitHub account ID. */
+  recipientId: number
   since: number
   isNew: boolean
   isOneTimePayment: boolean
   /** Private sponsorships can only be placed anonymously. */
   isPrivate: boolean
   placed: boolean
-  /** The current ID of its present, once placed. */
+  /** The current ID of its present, once placed and public. */
   giftId: string | null
+  /** Whether its present is placed anonymously. */
+  anonymous: boolean
+  /** Whether its present is anonymous and not yet public. */
+  pending: boolean
   /** Its recipient removed its present, so it cannot be placed again. */
   declined: boolean
 }

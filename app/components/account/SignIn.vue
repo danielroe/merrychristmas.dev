@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { signInHref } from '#shared/utils/account/sign-in'
+
+const route = useRoute()
+
 defineProps<{
   /** What signing in lets the visitor do here. */
   reason: string
@@ -26,7 +30,7 @@ defineProps<{
     </p>
     <p>
       <a
-        href="/auth/github"
+        :href="signInHref(route.path)"
         class="button button--primary"
       >Sign in with GitHub</a>
     </p>

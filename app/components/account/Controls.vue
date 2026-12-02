@@ -1,14 +1,9 @@
 <script setup lang="ts">
+import { signInHref } from '#shared/utils/account/sign-in'
 import { avatarSources } from '#shared/utils/avatar'
 
 const { loggedIn, user } = useUserSession()
-const { publicIds } = useAccountGifts()
-const sequence = useTreeSequence()
 const route = useRoute()
-
-onMounted(() => {
-  watch(publicIds, ids => ids.length > 0 ? sequence.set(ids) : sequence.clear(), { immediate: true })
-})
 
 const menu = useTemplateRef('menu')
 const summary = useTemplateRef('summary')
@@ -66,14 +61,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerdown)
             Your gifts
           </NuxtLink>
         </li>
-        <li>
-          <NuxtLink
-            to="/discover"
-            class="account-menu__item"
-          >
-            Discover
-          </NuxtLink>
-        </li>
       </ul>
       <form
         method="post"
@@ -90,7 +77,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerdown)
   </details>
   <a
     v-else
-    href="/auth/github"
+    :href="signInHref(route.path)"
     class="button button--primary account-sign-in"
   ><span>Sign in<span class="account-sign-in__rest"> with GitHub</span></span></a>
 </template>
@@ -194,7 +181,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerdown)
   width: 100%;
 }
 
-@media (width < 48rem) {
+@media (width < 22rem), (26rem <= width < 33rem) {
   .account-sign-in__rest {
     position: absolute;
     width: 1px;
@@ -203,6 +190,26 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerdown)
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+@media (width < 48rem) {
+  .site--tree .account-menu__login {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .site--tree .account-menu__toggle {
+    padding-inline: 0.375rem;
+  }
+
+  .site--tree .account-menu__toggle::after {
+    display: none;
   }
 }
 

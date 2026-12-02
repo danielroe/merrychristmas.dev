@@ -4,6 +4,8 @@ import type { VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import type { RankedPerson } from '#shared/utils/discovery/types'
 import PersonItem from '~/components/account/PersonItem.vue'
+import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
+import type { DiscoverGiveContext, GivePhase, GiveRecipient } from '~/composables/useDiscoverGive'
 
 const named: RankedPerson = {
   id: null,
@@ -68,5 +70,39 @@ describe('the ornament action on a discovered person', () => {
   it('is not offered to an account that is still unknown once the list has settled', async () => {
     const wrapper = await mountSuspended(PersonItem, { props: { person: named, signedIn: true } })
     expect(hang(wrapper)).toBeUndefined()
+  })
+})
+
+describe('the present action on a discovered person', () => {
+  function mountGiving(person: RankedPerson, phase: GivePhase | null = null) {
+    const opened: GiveRecipient[] = []
+    const context: DiscoverGiveContext = { phaseOf: () => phase, open: recipient => opened.push(recipient) }
+    return mountSuspended(PersonItem, { props: { person, signedIn: true }, global: { provide: { [DISCOVER_GIVE as symbol]: context } } }).then(wrapper => ({ wrapper, opened }))
+  }
+
+  it('opens the giving dialog for someone with a Sponsors listing', async () => {
+    const { wrapper, opened } = await mountGiving({ ...named, id: 7, hasSponsorsListing: true })
+    const button = wrapper.findAll('button').find(b => b.text() === 'Give a present to frosty-org')!
+    expect(button.attributes('aria-haspopup')).toBe('dialog')
+    await button.trigger('click')
+    expect(opened).toEqual([{ id: 7, login: 'frosty-org', type: 'User', avatarUrl: '/a.png' }])
+    expect(wrapper.find('a[href^="https://github.com/sponsors/"]').exists()).toBe(false)
+  })
+
+  it('offers no present to someone without a Sponsors listing', async () => {
+    const { wrapper } = await mountGiving({ ...named, id: 7 })
+    expect(wrapper.text()).not.toContain('Give a present')
+    expect(hang(wrapper)).toBeDefined()
+  })
+
+  it('offers only a plain sponsor link to an account that takes no gifts', async () => {
+    const { wrapper } = await mountGiving({ ...named, id: 7, hasSponsorsListing: true, acceptsGifts: false })
+    expect(wrapper.text()).not.toContain('Give a present')
+    expect(wrapper.find('a[href="https://github.com/sponsors/frosty-org"]').text()).toBe('Sponsor frosty-org on GitHub')
+  })
+
+  it('says in place that the present was given', async () => {
+    const { wrapper } = await mountGiving({ ...named, id: 7, hasSponsorsListing: true }, 'placed')
+    expect(wrapper.findAll('button').map(b => b.text())).toContain('Your present for frosty-org')
   })
 })

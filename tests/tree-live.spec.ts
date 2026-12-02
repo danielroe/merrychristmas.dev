@@ -53,6 +53,63 @@ test('fetches the tree once, from the preload in the page, and refreshes with th
   await expect(tree(page)).toHaveAccessibleName(/^Christmas tree with 11 presents/)
 })
 
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`starts the snow ${reducedMotion === 'reduce' ? 'paused' : 'playing'} and toggles it when the site's storage is blocked`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion })
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        get() {
+          throw new DOMException('The operation is insecure.', 'SecurityError')
+        },
+      })
+    })
+    await page.goto('/')
+    await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
+    const toggle = page.getByRole('button', { name: /snow$/ })
+    const first = reducedMotion === 'reduce' ? 'Play snow' : 'Pause snow'
+    const second = reducedMotion === 'reduce' ? 'Pause snow' : 'Play snow'
+    await expect(toggle).toHaveText(first)
+    await toggle.click()
+    await expect(toggle).toHaveText(second)
+    await toggle.click()
+    await expect(toggle).toHaveText(first)
+    expect(errors).toEqual([])
+  })
+}
+
+test('stops checking the tree after leaving it while a check is in flight', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__TREE_REFRESH_MS__ = 300
+  })
+  await page.goto('/')
+  await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let checking!: () => void
+  const checked = new Promise<void>((resolve) => {
+    checking = resolve
+  })
+  await page.route('**/api/tree', async (route) => {
+    checking()
+    await held
+    await route.continue().catch(() => {})
+  })
+  await checked
+  const later: string[] = []
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
+  await expect(page).toHaveURL(/\/privacy$/)
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/tree') later.push(request.url())
+  })
+  release()
+  await page.waitForTimeout(1500)
+  expect(later).toEqual([])
+})
+
 test('fetches the tree once on a client-side navigation to the tree', async ({ page }) => {
   const requests: string[] = []
   page.on('request', (request) => {
@@ -89,7 +146,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 640 
     const box = (await tag.boundingBox())!
     const gift = { x: canvas.x + views.at(-1)!.x, y: canvas.y + views.at(-1)!.y }
     expect(gift.x >= box.x && gift.x <= box.x + box.width && gift.y >= box.y && gift.y <= box.y + box.height, 'tag over its gift').toBe(false)
-    await page.screenshot({ path: `.workmux/shots/step1-gift-${viewport.width}.png` })
     expect(await page.evaluate(() => scrollY)).toBe(0)
   })
 }

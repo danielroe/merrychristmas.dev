@@ -214,6 +214,17 @@ describe('the publication delay', () => {
     }
   })
 
+  it('names a sponsorship\'s anonymous present only once it is public', async () => {
+    const db = await createPgliteDatabase()
+    const { context, at } = clock([0])
+    const sponsorship = (await listAccountSponsorships(db, github(), SECRET, ALICE)).find(s => s.to.login === 'maintainer-one')!
+    await placePresents(db, github(), SECRET, ALICE, [{ id: sponsorship.id, anonymous: true }], context)
+    const [gift] = await listAccountGifts(db, ALICE.id, NOW)
+    const listed = async (now: Date) => (await listAccountSponsorships(db, github(), SECRET, ALICE, now)).find(s => s.id === sponsorship.id)!
+    expect(await listed(at(ANONYMOUS_PUBLISH_DELAY_MIN - 1))).toMatchObject({ placed: true, anonymous: true, pending: true, giftId: null })
+    expect(await listed(at(ANONYMOUS_PUBLISH_DELAY_MIN))).toMatchObject({ placed: true, anonymous: true, pending: false, giftId: gift!.id })
+  })
+
   it('gives a present placed anonymously again after a removal a fresh ID', async () => {
     const db = await createPgliteDatabase()
     const { context } = clock([])

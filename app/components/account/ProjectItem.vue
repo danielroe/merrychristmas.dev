@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { sponsorsUrl } from '#shared/utils/discovery/rank'
 import type { RankedPerson, RankedProject } from '#shared/utils/discovery/types'
+import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
 
 const props = defineProps<{
   project: RankedProject
@@ -14,6 +15,17 @@ const emit = defineEmits<{
 
 const id = useId()
 const showOthers = ref(false)
+const give = inject(DISCOVER_GIVE, null)
+
+/** The named account, when a present can be given to it through the dialog. */
+function giftable(login: string) {
+  const person = props.people.find(p => p.login.toLowerCase() === login.toLowerCase())
+  return give && props.signedIn && person && person.id !== null && person.hasSponsorsListing && person.acceptsGifts !== false ? person : null
+}
+
+function openGive(person: RankedPerson, event: MouseEvent) {
+  give?.open({ id: person.id!, login: person.login, type: person.type, avatarUrl: person.avatarUrl }, event.currentTarget as HTMLElement)
+}
 
 const PLATFORM_NAMES: Record<string, string> = {
   BUY_ME_A_COFFEE: 'Buy Me a Coffee',
@@ -69,7 +81,18 @@ function platformName(platform: string) {
         v-for="login in project.sponsorLogins"
         :key="login"
       >
-        <a :href="sponsorsUrl(login)">Sponsor {{ login }} on GitHub</a>, named by the project
+        <button
+          v-if="giftable(login)"
+          type="button"
+          class="link"
+          aria-haspopup="dialog"
+          @click="openGive(giftable(login)!, $event)"
+        >
+          Give a present to {{ login }}
+        </button><a
+          v-else
+          :href="sponsorsUrl(login)"
+        >Sponsor {{ login }} on GitHub</a>, named by the project
       </li>
       <li
         v-for="link in project.otherFunding"
@@ -144,6 +167,22 @@ function platformName(platform: string) {
 
 .button {
   justify-self: start;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent-strong);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--color-text);
 }
 
 .others {

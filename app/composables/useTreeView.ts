@@ -33,11 +33,11 @@ function stepFrom(scale: number, by: number): number {
  * The whole-tree view's scale at or just under `scale`, where it falls
  * between two whole-pixel scales. Below 1 it is one over a multiple of
  * 1/64, so the scene is drawn straight at that size in whole device pixels.
- * Above 1 it is a whole number of quarters, so a tile is a whole number of
+ * Above 1 it is a whole number of sixteenths, so a tile is a whole number of
  * device pixels wide.
  */
-function fillScale(scale: number): number {
-  return scale < 1 ? 64 / Math.ceil(64 / scale) : Math.floor(scale * 4) / 4
+export function fillScale(scale: number): number {
+  return scale < 1 ? 64 / Math.ceil(64 / scale) : Math.floor(scale * 16) / 16
 }
 
 function isWholeScale(scale: number): boolean {
@@ -101,6 +101,10 @@ const SNOW_FRAME_MS = 1000 / 30
 const SNOW_FRAME_LEAD_MS = 12
 /** How long the scene stays unchanged before the snow is drawn over a kept copy of it rather than over the scene drawn again. */
 const SCENE_STILL_MS = 250
+/** How long the canvas keeps one size before a resize counts as finished. */
+const RESIZE_SETTLE_MS = 150
+/** How long after a resize newly drawn tiles appear at once instead of settling in. */
+const RESIZE_STILL_MS = 1000
 
 const THEME = artRenderer.canvas
 
@@ -117,6 +121,8 @@ export interface TreeViewCallbacks {
   onThinned: (thinned: boolean) => void
   /** Rectangles over the canvas, in CSS pixels relative to it, that the whole-tree view keeps the star, the trunk and most of the pile out of. */
   keepClear?: () => { x: number, y: number, width: number, height: number }[]
+  /** Rectangles the whole-tree view also treats as `keepClear` when its scale is in the far view, which may leave gifts out. */
+  keepClearThinned?: () => { x: number, y: number, width: number, height: number }[]
   /** Rectangles over the canvas, in CSS pixels relative to it, that the whole-tree view keeps all of the tree out of. */
   keepOut?: () => { x: number, y: number, width: number, height: number }[]
 }
@@ -265,7 +271,7 @@ const NEAR_FLAKE_MAX = 3
 
 declare global {
   interface Window {
-    __TREE_PERF__?: { frames: number[], marks?: Record<string, number>, backdropFor?: string, fades?: number, views?: { scale: number, selected: number, x: number, y: number, origin: { x: number, y: number } }[], ready?: { buildMs: number, firstFrameMs: number }, stars?: number, backdropCovered?: boolean, settling?: number, rebuilds?: number, fit?: CssBox & { star?: CssBox, trunk?: CssBox, pile?: CssBox }, snow?: { grow: number, near: number, farX: number[], nearX: number[], drawn?: [number, number, number][], gifts?: { x: number, y: number, width: number, height: number }[] } }
+    __TREE_PERF__?: { frames: number[], marks?: Record<string, number>, backdropFor?: string, fades?: number, views?: { scale: number, selected: number, x: number, y: number, origin: { x: number, y: number } }[], ready?: { buildMs: number, firstFrameMs: number }, stars?: number, backdropCovered?: boolean, settling?: number, rebuilds?: number, settledUnderYielded?: boolean, thinned?: boolean, fit?: CssBox & { star?: CssBox, trunk?: CssBox, pile?: CssBox }, snow?: { grow: number, near: number, farX: number[], nearX: number[], drawn?: [number, number, number][], gifts?: { x: number, y: number, width: number, height: number }[] } }
   }
 }
 
@@ -351,9 +357,15 @@ class TreeEngine {
       this.dpr = box && entry.contentRect.width > 0 ? box.inlineSize / entry.contentRect.width : window.devicePixelRatio || 1
       const w = box ? box.inlineSize : Math.round(entry.contentRect.width * this.dpr)
       const h = box ? box.blockSize : Math.round(entry.contentRect.height * this.dpr)
-      const reframe = !this.sized || (this.measured && !this.moved && (Math.max(1, w) !== this.width || Math.max(1, h) !== this.height))
+      const same = Math.max(1, w) === this.width && Math.max(1, h) === this.height
+      const reframe = !this.sized || (this.measured && !this.moved && !same)
+      const drawn = this.readyReported && !reframe
       this.sized = true
       this.measured = false
+      if (drawn) {
+        if (!same) this.resizeDrawn(w, h)
+        return
+      }
       this.size(w, h)
       if (reframe && this.openedOn !== -1 && !this.moved) this.openOnGift()
       else if (reframe && this.layout) this.fit()
@@ -382,6 +394,7 @@ class TreeEngine {
 
   destroy() {
     cancelAnimationFrame(this.raf)
+    clearTimeout(this.resizeTimer)
     clearTimeout(this.snowTimer)
     clearTimeout(this.thinnedTimer)
     clearTimeout(this.deferred?.timer)
@@ -611,6 +624,43 @@ class TreeEngine {
   /** The gift the camera opened on, until the camera moves. */
   private openedOn = -1
 
+  private resizedAt = -Infinity
+  private resizeTimer: ReturnType<typeof setTimeout> | undefined
+  private resizeFrom: { width: number, height: number } | null = null
+
+  /**
+   * Resizes a tree already on screen without a blank frame: the canvas is drawn again at once
+   * from what is cached, with the top of the view where it was and the centre kept across. The
+   * snow, the backdrop and any refit wait until the resizing stops.
+   */
+  private resizeDrawn(w: number, h: number) {
+    const s = this.scale
+    this.resizeFrom ??= { width: this.width, height: this.height }
+    this.cy += (Math.max(1, h) - this.height) / (2 * s)
+    const flakes = this.flakes
+    this.size(w, h)
+    this.flakes = flakes
+    this.resizedAt = performance.now()
+    this.sceneDirty = true
+    cancelAnimationFrame(this.raf)
+    this.frame(performance.now())
+    this.callbacks.onCamera()
+    clearTimeout(this.resizeTimer)
+    this.resizeTimer = setTimeout(() => this.resizeSettled(), RESIZE_SETTLE_MS)
+  }
+
+  private resizeSettled() {
+    const from = this.resizeFrom
+    this.resizeFrom = null
+    if (!from) return
+    const cssArea = (w: number, h: number) => (w / this.dpr) * (h / this.dpr)
+    if (Math.abs(cssArea(this.width, this.height) / cssArea(from.width, from.height) - 1) > 0.25) this.seedSnow()
+    const turned = from.width !== this.width || Math.abs(this.height / from.height - 1) > 0.15
+    if (turned && !this.moved && this.layout) this.fit()
+    else this.requestBackdrop(true)
+    this.request()
+  }
+
   private size(w: number, h: number) {
     this.width = Math.max(1, w)
     this.height = Math.max(1, h)
@@ -652,7 +702,9 @@ class TreeEngine {
    * and the pile inside the view with a small margin. The rectangles
    * `callbacks.keepClear` returns may cover the tree's outer parts, but not
    * the star or the foot of the trunk, and at most a quarter of the pile.
-   * Those `callbacks.keepOut` returns cover no part of it.
+   * Those `callbacks.keepOut` returns cover no part of it. When the scale
+   * that fits is in the far view, those `callbacks.keepClearThinned` returns
+   * are kept clear too.
    */
   fit(backdrop = true) {
     const layout = this.layout
@@ -665,7 +717,9 @@ class TreeEngine {
     const trunk = { minX: -layout.trunkWidth / 2, maxX: layout.trunkWidth / 2, minY: layout.groundY - layout.trunkHeight, maxY: layout.groundY }
     const pile = { minX: -layout.pileRadius, maxX: layout.pileRadius, minY: layout.groundY - layout.pileHeight - 12, maxY: tree.maxY }
     const rects = (list?: () => { x: number, y: number, width: number, height: number }[]) => (list?.() ?? []).map(r => ({ x0: r.x * this.dpr, y0: r.y * this.dpr, x1: (r.x + r.width) * this.dpr, y1: (r.y + r.height) * this.dpr }))
-    const clear = rects(this.callbacks.keepClear)
+    const always = rects(this.callbacks.keepClear)
+    const thinned = rects(this.callbacks.keepClearThinned)
+    let clear = always
     const out = rects(this.callbacks.keepOut)
     const margin = 8 * this.dpr
     type Box = typeof tree
@@ -695,31 +749,33 @@ class TreeEngine {
         .sort((a, c) => Math.abs(a - centred) - Math.abs(c - centred))
       return tops.find(t => fits(s, t))
     }
-    let scale = MIN_SCALE
-    let top = (this.height - (tree.maxY - tree.minY) * MIN_SCALE) / 2
-    for (let k = SCALES.length - 1; k >= 0; k--) {
-      const found = placed(SCALES[k]!)
-      if (found === undefined) continue
-      scale = SCALES[k]!
-      top = found
-      const larger = SCALES[k + 1]
-      if (larger !== undefined) {
-        let lo = scale
-        let hi = larger
-        for (let i = 0; i < 24; i++) {
-          const mid = Math.sqrt(lo * hi)
-          if (placed(fillScale(mid)) === undefined) hi = mid
-          else lo = mid
+    const largest = () => {
+      for (let k = SCALES.length - 1; k >= 0; k--) {
+        const found = placed(SCALES[k]!)
+        if (found === undefined) continue
+        const larger = SCALES[k + 1]
+        if (larger !== undefined) {
+          let lo = SCALES[k]!
+          let hi = larger
+          for (let i = 0; i < 24; i++) {
+            const mid = Math.sqrt(lo * hi)
+            if (placed(fillScale(mid)) === undefined) hi = mid
+            else lo = mid
+          }
+          const filled = fillScale(lo)
+          const at = filled > SCALES[k]! ? placed(filled) : undefined
+          if (at !== undefined) return { scale: filled, top: at }
         }
-        const filled = fillScale(lo)
-        const at = filled > scale ? placed(filled) : undefined
-        if (at !== undefined) {
-          scale = filled
-          top = at
-        }
+        return { scale: SCALES[k]!, top: found }
       }
-      break
+      return { scale: MIN_SCALE, top: (this.height - (tree.maxY - tree.minY) * MIN_SCALE) / 2 }
     }
+    let fitted = largest()
+    if (thinned.length > 0 && farLevelFor(fitted.scale, this.readable) >= 1) {
+      clear = [...always, ...thinned]
+      fitted = largest()
+    }
+    const { scale, top } = fitted
     this.s = scale
     this.fitScale = scale
     this.moved = false
@@ -801,6 +857,11 @@ class TreeEngine {
     this.cy = wy - (sy - this.height / 2) / s2
     this.moved = true
     this.changed()
+  }
+
+  /** Pans by CSS pixels: a positive `dx` moves the view right, so the tree moves left. */
+  panByCss(dx: number, dy: number) {
+    this.panBy(dx * this.dpr, dy * this.dpr)
   }
 
   panBy(dx: number, dy: number) {
@@ -1187,6 +1248,8 @@ class TreeEngine {
         thinned = ax >= tl.x && ax <= br.x && ay >= tl.y && ay <= br.y
       }
     }
+    const perf = window.__TREE_PERF__
+    if (perf && scene) perf.thinned = thinned
     if (thinned === this.thinned) return
     this.thinned = thinned
     this.callbacks.onThinned(thinned)
@@ -1275,7 +1338,8 @@ class TreeEngine {
   }
 
   private store(key: string, image: HTMLCanvasElement | ImageBitmap): Tile {
-    const tile = { image, used: performance.now(), arrived: this.opening === -1 ? performance.now() : -Infinity }
+    const now = performance.now()
+    const tile = { image, used: now, arrived: this.opening === -1 && now - this.resizedAt > RESIZE_STILL_MS ? now : -Infinity }
     this.tiles.set(key, tile)
     if (this.tiles.size > MAX_TILES) {
       let oldest: string | undefined

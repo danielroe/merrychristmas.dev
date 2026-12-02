@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import type { AccountGift, AccountSponsorship } from '#shared/utils/account/types'
+import { parcelImage } from '#shared/utils/art/parcel'
 import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
+
+const PARCEL = parcelImage({ width: 16, height: 16 })
+const SCALE = 3
 
 const props = defineProps<{
   gift: AccountGift
   /** The active sponsorship behind a present, once it has loaded. */
   sponsorship?: AccountSponsorship
   busy: boolean
+  /** Set while the present is still being placed, before it has a page or a place on the tree. */
+  placing?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -57,10 +63,28 @@ watch(() => props.busy, async (busy) => {
 <template>
   <AccountRow :title-id="`${id}-name`">
     <template #art>
+      <svg
+        v-if="gift.pending"
+        class="parcel"
+        :width="PARCEL.width * SCALE"
+        :height="PARCEL.height * SCALE"
+        :viewBox="`0 0 ${PARCEL.width} ${PARCEL.height}`"
+        shape-rendering="crispEdges"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          v-for="path in PARCEL.paths"
+          :key="path.color"
+          :fill="path.color"
+          :d="path.d"
+        />
+      </svg>
       <TreeSprite
+        v-else
         :id="gift.id"
         :kind="gift.kind"
-        :scale="3"
+        :scale="SCALE"
       />
     </template>
     <template #title>
@@ -138,7 +162,27 @@ watch(() => props.busy, async (busy) => {
       v-else
       class="actions"
     >
-      <template v-if="!gift.pending">
+      <template v-if="!gift.pending && placing">
+        <button
+          :id="`${id}-view`"
+          type="button"
+          class="button button--primary"
+          :aria-labelledby="`${id}-view ${id}-name`"
+          disabled
+        >
+          View it
+        </button>
+        <button
+          :id="`${id}-tree`"
+          type="button"
+          class="button"
+          :aria-labelledby="`${id}-tree ${id}-name`"
+          disabled
+        >
+          Show it on the tree
+        </button>
+      </template>
+      <template v-else-if="!gift.pending">
         <NuxtLink
           :id="`${id}-view`"
           class="button button--primary"
@@ -184,6 +228,12 @@ watch(() => props.busy, async (busy) => {
 </template>
 
 <style scoped>
+.parcel {
+  display: block;
+  flex: none;
+  max-width: none;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -8,9 +8,10 @@ export interface OrnamentRequest {
 
 /** Hangs a thank-you ornament for a GitHub user or organisation. */
 export function useAccountOrnament() {
+  const { refresh } = useAccountGifts({ eager: false })
   return async function hang(request: OrnamentRequest): Promise<{ id: string }> {
-    const result = await $fetch<{ id: string }>('/api/account/ornaments', { method: 'POST', body: request })
-    await refreshNuxtData('account-gifts')
+    const result = await trackTreeChange($fetch<{ id: string }>('/api/account/ornaments', { method: 'POST', body: request }), ornament => [ornament.id])
+    await refresh()
     return result
   }
 }

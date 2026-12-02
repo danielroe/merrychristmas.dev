@@ -1,4 +1,4 @@
-import { parseAllDocuments } from 'yaml'
+import { parseAll, YAMLError } from 'tinyaml'
 import { isPackageName } from '../../account/validation'
 import { DEPENDENCY_FIELDS, isRecord, PackageCollector, splitDescriptor } from './collect'
 import { scanPnpmLock } from './pnpm-scan'
@@ -87,10 +87,17 @@ function collectDocument(collector: PackageCollector, document: unknown) {
 /** Parses `pnpm-lock.yaml` with a full YAML parser. */
 export function parsePnpmLockAsYaml(text: string): ParsedManifest {
   const collector = new PackageCollector()
-  for (const yamlDocument of parseAllDocuments(text)) {
-    if ('toJS' in yamlDocument && yamlDocument.errors.length === 0) {
-      collectDocument(collector, yamlDocument.toJS({ maxAliasCount: -1 }))
+  let documents: unknown[] = []
+  try {
+    documents = parseAll(text, { merge: false })
+  }
+  catch (error) {
+    if (!(error instanceof YAMLError)) {
+      throw error
     }
+  }
+  for (const document of documents) {
+    collectDocument(collector, document)
   }
   return collector.result('pnpm', true)
 }

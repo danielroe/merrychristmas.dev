@@ -8,9 +8,9 @@ const description = 'Thank the people behind your dependencies.'
 const NOT_ON_TREE = 'That gift is not on the tree. It may have been removed.'
 
 useSeoMeta({
-  title: 'A Christmas tree of thanks for open source',
+  title: 'merrychristmas.dev',
   description,
-  ogTitle: 'merrychristmas.dev',
+  ogTitle: 'Merry Christmas to everyone who makes open source',
   ogDescription: description,
 })
 defineOgImage('Home', {}, { alt: 'Merry Christmas. To everyone who makes open source. A pixel-art Christmas tree on a snowy night, with presents under it.' })
@@ -35,15 +35,35 @@ const status = shallowRef<'loading' | 'ready' | 'error'>('loading')
 const focusMessage = shallowRef('')
 const tree = useTemplateRef<{ focusGift: (id: string) => boolean, has: (id: string) => boolean, parseSnapshot: (text: string) => Promise<ParsedTree | null> }>('tree')
 const intro = useTemplateRef<HTMLElement>('intro')
-const statsPanel = useTemplateRef<{ $el: HTMLElement }>('statsPanel')
+const statsPanel = useTemplateRef<{ $el: HTMLElement, note: HTMLElement | null }>('statsPanel')
 const keepClear = computed(() => [intro.value, statsPanel.value?.$el])
+const keepClearThinned = computed(() => [statsPanel.value?.note])
+/** Panels hidden while the selected gift's tag needs their room. */
+const yielded = shallowRef<HTMLElement[]>([])
 const footer = shallowRef(import.meta.client ? document.querySelector<HTMLElement>('.site-footer') : null)
 const keepOut = computed(() => [footer.value])
+
+function overlays() {
+  const account = document.getElementById('account-controls')
+  return [account, account?.querySelector<HTMLElement>('details[open] > :not(summary)')]
+}
 const thinned = shallowRef(false)
 const sequence = useTreeSequence()
 const drawn = shallowRef(false)
-const stats = computed(() => snapshot.value?.stats ?? initialStats.value)
-const empty = computed(() => snapshot.value && snapshot.value.presents.length + snapshot.value.ornaments.length === 0)
+const mine = useTreeMine()
+const shown = computed(() => {
+  const server = snapshot.value
+  if (!server) return null
+  const merged = mine.merge(server)
+  const added = treeSnapshotAdditions.get(server)
+  if (merged !== server && added) {
+    const own = new Set(mine.ids.value)
+    treeSnapshotAdditions.set(merged, added.filter(id => !own.has(id)))
+  }
+  return merged
+})
+const stats = computed(() => shown.value?.stats ?? initialStats.value)
+const empty = computed(() => shown.value && shown.value.presents.length + shown.value.ornaments.length === 0)
 
 const refresh = useTreeRefresh(`${base}/tree`, snapshot, {
   parse: text => tree.value?.parseSnapshot(text) ?? Promise.resolve(null),
@@ -53,12 +73,13 @@ const { arrivals } = refresh
 async function load() {
   status.value = 'loading'
   try {
-    snapshot.value = await refresh.load()
+    const [loaded] = await Promise.all([refresh.load(), mine.settle()])
+    snapshot.value = loaded
     treeMark('snapshot')
     status.value = 'ready'
   }
-  catch {
-    status.value = 'error'
+  catch (error) {
+    if ((error as Error).name !== 'AbortError') status.value = 'error'
   }
 }
 
@@ -99,18 +120,23 @@ watch(() => route.query.gift, focusFromQuery)
     <section
       ref="intro"
       class="home__intro frame"
+      :class="{ 'home__panel--yielded': intro && yielded.includes(intro) }"
       aria-labelledby="home-title"
     >
       <h1
         id="home-title"
-        class="display"
+        class="home__title"
       >
-        {{ copy.greeting }}
+        <span class="home__corner" /><span class="home__greeting">{{ copy.greeting }}</span>{{ ' ' }}<span class="home__for"><span aria-hidden="true">… </span>{{ copy.forWhom }}</span>
       </h1>
-      <p>
-        {{ copy.forWhom }}
-      </p>
       <p class="home__links">
+        <NuxtLink
+          to="/discover"
+          class="button button--primary"
+          prefetch-on="visibility"
+        >
+          <TreeStatIcon icon="present" />{{ copy.makeGift }}
+        </NuxtLink>
         <NuxtLink to="/gifts">
           {{ copy.allGifts }}
         </NuxtLink>
@@ -125,19 +151,23 @@ watch(() => route.query.gift, focusFromQuery)
     <TreeStats
       ref="statsPanel"
       class="home__stats"
+      :class="{ 'home__panel--yielded': statsPanel && yielded.includes(statsPanel.$el) }"
       :stats="stats"
       :thinned="thinned"
     />
     <TreeCanvas
       ref="tree"
       class="home__tree"
-      :snapshot="snapshot"
+      :snapshot="shown"
       :expected="opening ? null : initialStats"
       :opening="opening"
       :keep-clear="keepClear"
+      :keep-clear-thinned="keepClearThinned"
       :keep-out="keepOut"
+      :overlays="overlays"
       @ready="onReady"
       @thinned="thinned = $event"
+      @yield="yielded = $event"
     />
     <div
       class="visually-hidden"
@@ -192,7 +222,7 @@ watch(() => route.query.gift, focusFromQuery)
 <style scoped>
 .home {
   position: relative;
-  height: calc(100dvh - var(--header-height));
+  height: 100svh;
   min-height: 26rem;
   overflow: hidden;
 }
@@ -203,18 +233,52 @@ watch(() => route.query.gift, focusFromQuery)
 }
 
 .home__intro {
+  --intro-pad-top: 0.75rem;
+  --intro-pad-inline: 1rem;
+
   position: absolute;
   z-index: 1;
-  top: 1rem;
+  top: var(--panel-top, 1rem);
   left: 1rem;
   display: grid;
   gap: 0.5rem;
-  width: min(24rem, calc(100% - 2rem));
-  padding: 0.75rem 1rem 1rem;
+  width: var(--intro-inline, min(24rem, calc(100% - 2rem)));
+  padding: var(--intro-pad-top) var(--intro-pad-inline) 1rem;
+}
+
+.home__corner {
+  display: none;
+}
+
+.home__title {
+  font-family: var(--font-display);
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+
+.home__greeting {
+  display: block;
+  font-size: 3.125rem;
+  white-space: nowrap;
+}
+
+.home__for {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: 1.75rem;
+  color: var(--color-text-soft);
 }
 
 .home__intro p {
   font-size: 0.9375rem;
+}
+
+.home__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.25rem;
 }
 
 .home__links a {
@@ -235,6 +299,10 @@ watch(() => route.query.gift, focusFromQuery)
   z-index: 1;
   left: 1rem;
   bottom: 1rem;
+}
+
+.home__panel--yielded {
+  visibility: hidden;
 }
 
 .home__status {
@@ -290,14 +358,33 @@ watch(() => route.query.gift, focusFromQuery)
   }
 }
 
+@media (width < 48rem) {
+  .home__corner {
+    display: block;
+    float: right;
+    width: calc(var(--account-inline) - var(--intro-pad-inline));
+    height: calc(var(--account-block) - var(--intro-pad-top) + 0.25rem);
+  }
+}
+
+@media (width < 28rem) {
+  .home__links {
+    flex-direction: column;
+    align-items: start;
+  }
+}
+
 @media (width < 40rem) {
   .home__intro {
+    --intro-pad-top: 0.5rem;
+    --intro-pad-inline: 0.75rem;
+
     gap: 0.25rem;
-    padding: 0.5rem 0.75rem 0.75rem;
+    padding-bottom: 0.75rem;
   }
 
-  .home__intro .display {
-    font-size: 2.25rem;
+  .home__links {
+    margin-top: 0;
   }
 
   .home__stats {
@@ -307,6 +394,26 @@ watch(() => route.query.gift, focusFromQuery)
 
   .home--mine .home__stats {
     bottom: 7.75rem;
+  }
+}
+
+@media (width < 40rem), (height < 40rem) {
+  .home__greeting {
+    font-size: 2.25rem;
+  }
+
+  .home__for {
+    font-size: 1.25rem;
+  }
+}
+
+@media (width < 22.5rem), (width < 40rem) and (height < 40rem) {
+  .home__greeting {
+    font-size: 1.75rem;
+  }
+
+  .home__for {
+    font-size: 1.125rem;
   }
 }
 </style>

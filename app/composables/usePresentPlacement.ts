@@ -20,7 +20,7 @@ export interface PresentPlacementOptions {
   sponsorships: Ref<AccountSponsorship[]>
   /** Fetches the user's gifts and sponsorships again, once the queue is empty. */
   reconcile: () => Promise<unknown>
-  /** Called once per request with its outcome, to announce it. */
+  /** Called once per request with its outcome. */
   onBatch: (batch: PlacementBatch) => void
 }
 
@@ -37,6 +37,21 @@ export function usePresentPlacement({ sponsorships, reconcile, onBatch }: Presen
   let queue: PlaceRequest[] = []
   let inFlight: PlaceRequest[] = []
   let running: Promise<void> | null = null
+  let queued: (() => void) | null = null
+
+  /** Tracks the queue as a change to the tree until all of it has been sent. */
+  function holdQueue() {
+    if (queued) return
+    trackTreeChange(new Promise<void>((resolve) => {
+      queued = resolve
+    }))
+  }
+
+  function releaseQueue() {
+    if (queue.length > 0) return
+    queued?.()
+    queued = null
+  }
 
   function setOptimistic(change: (map: Map<string, PlaceRequest>) => void) {
     const next = new Map(optimistic.value)
@@ -56,7 +71,7 @@ export function usePresentPlacement({ sponsorships, reconcile, onBatch }: Presen
 
   async function send(requests: PlaceRequest[], keepalive = false): Promise<PlacementBatch> {
     try {
-      const result = await $fetch<PlacePresentsResult>('/api/account/presents', { method: 'POST', body: { presents: requests }, keepalive })
+      const result = await trackTreeChange($fetch<PlacePresentsResult>('/api/account/presents', { method: 'POST', body: { presents: requests }, keepalive }), placed => placed.placed)
       return { requests, result, error: null }
     }
     catch (error) {
@@ -91,7 +106,9 @@ export function usePresentPlacement({ sponsorships, reconcile, onBatch }: Presen
       while (queue.length > 0) {
         inFlight = queue.slice(0, MAX_PRESENTS_PER_REQUEST)
         queue = queue.slice(inFlight.length)
-        settle(await send(inFlight))
+        const sent = send(inFlight)
+        releaseQueue()
+        settle(await sent)
         inFlight = []
       }
       await reconcile()
@@ -114,6 +131,7 @@ export function usePresentPlacement({ sponsorships, reconcile, onBatch }: Presen
       for (const request of fresh) map.delete(request.id)
     })
     queue.push(...fresh)
+    holdQueue()
     running ??= drain().finally(() => {
       running = null
     })
@@ -126,6 +144,7 @@ export function usePresentPlacement({ sponsorships, reconcile, onBatch }: Presen
     const left = queue
     queue = []
     void send(left, true)
+    releaseQueue()
   }
 
   onMounted(() => window.addEventListener('pagehide', flushOnLeave))

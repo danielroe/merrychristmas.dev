@@ -3,7 +3,7 @@ import type { Gift, TreeSnapshot, TreeStats } from '#shared/types/gift'
 import { snapshotChanges } from '#shared/utils/art/snapshot'
 import type { TreeSelectSource } from '~/composables/useTreeView'
 
-const { snapshot, expected, opening, keepClear = [], keepOut = [] } = defineProps<{
+const { snapshot, expected, opening, keepClear = [], keepClearThinned = [], keepOut = [], overlays } = defineProps<{
   snapshot: TreeSnapshot | null
   /** A gift the first frame shows centred, zoomed in and selected, when it is on the tree. */
   opening?: string
@@ -11,8 +11,18 @@ const { snapshot, expected, opening, keepClear = [], keepOut = [] } = defineProp
   expected?: TreeStats | null
   /** Elements over the tree that the whole-tree view keeps the star, the trunk and most of the pile out from under. */
   keepClear?: (HTMLElement | null | undefined)[]
+  /**
+   * Elements the whole-tree view also treats as `keepClear` when its scale may leave gifts out,
+   * measured whether shown or not. A tag stays clear of them while they are shown.
+   */
+  keepClearThinned?: (HTMLElement | null | undefined)[]
   /** Elements over the tree that the whole-tree view keeps all of the tree out from under. */
   keepOut?: (HTMLElement | null | undefined)[]
+  /**
+   * Elements over the tree that stay shown while a tag is open, read each time they are measured.
+   * The whole-tree view treats them as `keepClear`, and a tag stays clear of them.
+   */
+  overlays?: () => (HTMLElement | null | undefined)[]
 }>()
 
 function boxesOf(elements: (HTMLElement | null | undefined)[]) {
@@ -27,6 +37,8 @@ function boxesOf(elements: (HTMLElement | null | undefined)[]) {
 const emit = defineEmits<{
   ready: [info: { buildMs: number, firstFrameMs: number }]
   thinned: [thinned: boolean]
+  /** The `keepClear` elements to hide while the selected gift's tag needs their room. */
+  yield: [elements: HTMLElement[]]
 }>()
 
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
@@ -44,12 +56,22 @@ const keepHover = shallowRef(false)
 const tagGift = shallowRef<Gift | null | undefined>(undefined)
 const tagError = shallowRef(false)
 const tagPosition = shallowRef({ left: 0, top: 0, side: 'right' as 'left' | 'right' | 'below' | 'above' })
+const tagCovered = shallowRef(false)
 const announcement = shallowRef('')
 const keyboardHint = shallowRef(false)
 const zoomState = shallowRef({ in: true, out: true })
 let lastSource: TreeSelectSource = 'pointer'
 let cameraFrame = 0
 let thinnedTimer: ReturnType<typeof setTimeout> | undefined
+let isThinned = false
+
+/** Says to zoom in a moment after the view settles, so it follows any zoom announcement. */
+function announceThinned() {
+  clearTimeout(thinnedTimer)
+  thinnedTimer = setTimeout(() => {
+    announcement.value = copy.thinned
+  }, 600)
+}
 const copy = useTreeCopy()
 
 const activeIndex = computed(() => selected.value !== -1 ? selected.value : hovered.value)
@@ -73,6 +95,7 @@ const view = useTreeView(canvas, {
   onCamera() {
     lastCamera = performance.now()
     if (cameraFrame) return
+    if (pinned.value) settleTagSoon()
     cameraFrame = requestAnimationFrame(() => {
       cameraFrame = 0
       placeTag()
@@ -86,18 +109,16 @@ const view = useTreeView(canvas, {
       surface.value?.focus({ preventScroll: true })
     }
     emit('ready', info)
-    nextTick(placeTag)
+    nextTick(() => placeTag(true))
   },
   onThinned(thinned) {
     emit('thinned', thinned)
+    isThinned = thinned
     clearTimeout(thinnedTimer)
-    if (thinned) {
-      thinnedTimer = setTimeout(() => {
-        announcement.value = copy.thinned
-      }, 600)
-    }
+    if (thinned) announceThinned()
   },
-  keepClear: () => boxesOf([...keepClear, controls.value]),
+  keepClear: () => boxesOf([...keepClear, controls.value, ...overlays?.() ?? []]),
+  keepClearThinned: () => boxesOf(keepClearThinned),
   keepOut: () => boxesOf(keepOut),
 })
 
@@ -142,11 +163,12 @@ watch(activeIndex, async (index) => {
   const id = index === -1 ? undefined : view.engine()?.scene?.ids[index]
   if (!id) {
     tagGift.value = undefined
+    setYielded([])
     return
   }
   tagGift.value = lookup.cached(id)
   await nextTick()
-  placeTag()
+  placeTag(true)
   try {
     const gift = await lookup.load(id)
     if (activeIndex.value !== index) return
@@ -163,7 +185,13 @@ watch(activeIndex, async (index) => {
     if (activeIndex.value === index) tagError.value = true
   }
   await nextTick()
-  placeTag()
+  placeTag(true)
+})
+
+const tagSize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => placeTag(true))
+watch(tagElement, (element, previous) => {
+  if (previous) tagSize?.unobserve(previous)
+  if (element) tagSize?.observe(element)
 })
 
 const sequence = useTreeSequence()
@@ -207,33 +235,78 @@ function findMine() {
   goTo(ids, at === -1 ? 0 : (at + 1) % ids.length)
 }
 
-function placeTag() {
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+/** How long the camera rests before the selected gift's tag is given room again. */
+const SETTLE_MS = 200
+
+function settleTagSoon() {
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(function settle() {
+    if (view.engine()?.held) settleTimer = setTimeout(settle, SETTLE_MS)
+    else placeTag(true)
+  }, SETTLE_MS)
+}
+
+/** The `keepClear` elements the selected gift's tag has asked to be hidden. */
+const yielded = shallowRef<HTMLElement[]>([])
+
+function setYielded(elements: HTMLElement[]) {
+  if (elements.length === yielded.value.length && elements.every(el => yielded.value.includes(el))) return
+  yielded.value = elements
+  emit('yield', elements)
+}
+
+/**
+ * Puts the tag beside its gift, inside the view and clear of the panels, the controls, the
+ * overlays and the footer. With `settle`, for a selected gift, the camera may move a little to
+ * make room, and the panels may be hidden when no move is enough, with the gift kept out from
+ * under them where a move allows. The tag itself is hidden while no place keeps it out from
+ * under the overlays.
+ */
+function placeTag(settle = false) {
   const engine = view.engine()
   const index = activeIndex.value
+  if (index === -1) setYielded([])
   if (!engine?.scene || index === -1 || !surface.value) return
-  const r = engine.rectOf(index)
   const box = surface.value.getBoundingClientRect()
-  const tagWidth = tagElement.value?.offsetWidth ?? 288
-  const tagHeight = tagElement.value?.offsetHeight ?? 160
-  const gap = 16
-  const controlsBox = controls.value?.getBoundingClientRect()
-  const controlsTop = controlsBox ? controlsBox.top - box.top : box.height
-  if (r.x + r.width + gap + tagWidth > box.width && r.x - gap - tagWidth < 8) {
-    const left = Math.min(Math.max(8, r.x + r.width / 2 - tagWidth / 2), Math.max(8, box.width - tagWidth - 8))
-    const below = r.y + r.height + gap
-    const above = r.y - gap - tagHeight
-    const side = below + tagHeight <= controlsTop - 8 || above < 8 ? 'below' : 'above'
-    tagPosition.value = { left: Math.round(left), top: Math.round(side === 'below' ? below : above), side }
+  const size = { width: tagElement.value?.offsetWidth ?? 288, height: tagElement.value?.offsetHeight ?? 160 }
+  const bounds = { width: box.width, height: box.height }
+  const panels = keepClear.filter((el): el is HTMLElement => !!el)
+  const notes = (hidden: HTMLElement[]) => isThinned ? keepClearThinned.filter((el): el is HTMLElement => !!el && !hidden.some(panel => panel.contains(el))) : []
+  const obstacles = (hidden: HTMLElement[]) => boxesOf([controls.value, ...overlays?.() ?? [], ...panels.filter(el => !hidden.includes(el)), ...notes(hidden), ...keepOut])
+  const apply = (placement: { left: number, top: number, side: 'left' | 'right' | 'below' | 'above' }) => {
+    tagPosition.value = { left: Math.round(placement.left), top: Math.round(placement.top), side: placement.side }
+    tagCovered.value = tagUnder({ x: placement.left, y: placement.top, ...size }, boxesOf(overlays?.() ?? []))
+  }
+  const inView = engine.isVisible(index)
+  if (!settle || !pinned.value || !inView) {
+    if (!pinned.value || !inView) setYielded([])
+    apply(placeTreeTag(engine.rectOf(index), size, bounds, obstacles(yielded.value)))
     return
   }
-  const side = r.x + r.width + gap + tagWidth <= box.width ? 'right' : 'left'
-  const left = side === 'right' ? r.x + r.width + gap : Math.max(8, r.x - gap - tagWidth)
-  let top = Math.min(Math.max(8, r.y + r.height / 2 - tagHeight / 2), Math.max(8, box.height - tagHeight - 8))
-  if (controlsBox) {
-    const controlsLeft = controlsBox.left - box.left
-    if (left + tagWidth > controlsLeft && top + tagHeight > controlsTop - 8) top = Math.max(8, controlsTop - 8 - tagHeight)
+  const hiding = [...panels.toReversed().map(el => [el]), ...(panels.length > 1 ? [panels] : [])]
+  const tries = [{ hidden: [] as HTMLElement[], mayBeUnder: false }, ...[false, true].flatMap(mayBeUnder => hiding.map(hidden => ({ hidden, mayBeUnder })))]
+  for (const [i, { hidden, mayBeUnder }] of tries.entries()) {
+    const list = obstacles(hidden)
+    const under = mayBeUnder ? [] : boxesOf(hidden)
+    let placement = placeTreeTag(engine.rectOf(index), size, bounds, list)
+    let clear = placement.clear && !tagUnder(engine.rectOf(index), under)
+    if (!clear && !engine.held) {
+      const shift = treeTagShift(engine.rectOf(index), size, bounds, list, under)
+      if (shift) {
+        engine.panByCss(-shift.dx, -shift.dy)
+        placement = placeTreeTag(engine.rectOf(index), size, bounds, list)
+        clear = placement.clear
+      }
+    }
+    if (clear || i === tries.length - 1) {
+      const perf = window.__TREE_PERF__
+      if (perf) perf.settledUnderYielded = mayBeUnder
+      setYielded(hidden)
+      apply(placement)
+      return
+    }
   }
-  tagPosition.value = { left: Math.round(left), top: Math.round(top), side }
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -247,6 +320,7 @@ function announceZoom(whole = false) {
   const zoom = view.engine()?.zoomStep
   if (!zoom) return
   announcement.value = whole ? `Showing the whole tree, zoom ${zoom.step} of ${zoom.of}.` : `Zoom ${zoom.step} of ${zoom.of}.`
+  if (isThinned) announceThinned()
 }
 
 function zoomBy(steps: number) {
@@ -272,19 +346,34 @@ function onTagLeave() {
 }
 
 const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
+const DIALOG = 'dialog[open], [role="dialog"], [role="alertdialog"]'
+/** Focus targets that Escape belongs to, rather than the tree's selection. */
+const INTERACTIVE = 'a[href], button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])'
 
 function takesFirstArrow(e: KeyboardEvent): boolean {
   if (!ARROWS.includes(e.key) || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return false
   if (document.activeElement && document.activeElement !== document.body) return false
-  if (activeIndex.value !== -1 || document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return false
+  if (activeIndex.value !== -1 || document.querySelector(DIALOG)) return false
   const root = document.scrollingElement ?? document.documentElement
   return root.scrollHeight <= root.clientHeight
 }
 
+/** Whether the Escape is the page's, with the focus on the body or on anything that is not interactive. */
+function escapeIsFree(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented) return false
+  if (document.querySelector(`${DIALOG}, details[open]`)) return false
+  return !document.activeElement?.closest(INTERACTIVE)
+}
+
 function onDocumentKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && activeIndex.value !== -1 && !pinned.value) {
-    hovered.value = -1
-    keepHover.value = false
+  if (e.key === 'Escape' && activeIndex.value !== -1) {
+    if (!pinned.value) {
+      hovered.value = -1
+      keepHover.value = false
+    }
+    else if (escapeIsFree(e) && view.keydown(e)) {
+      e.preventDefault()
+    }
   }
   if (takesFirstArrow(e) && surface.value) {
     surface.value.focus({ preventScroll: true })
@@ -300,14 +389,23 @@ function onSurfaceFocus() {
   if (surface.value?.matches(':focus-visible')) keyboardHint.value = true
 }
 
+/** Gives the tag room again when a disclosure, such as a menu in the overlays, opens or closes. */
+function onToggle() {
+  placeTag(true)
+}
+
 onMounted(() => {
   document.addEventListener('keydown', onDocumentKey)
-  if (opening) lookup.load(opening).catch(() => {})
+  document.addEventListener('toggle', onToggle, true)
+  if (opening && !treeChanging()) lookup.load(opening).catch(() => {})
 })
 onBeforeUnmount(() => {
+  tagSize?.disconnect()
+  clearTimeout(settleTimer)
   clearTimeout(thinnedTimer)
   clearTimeout(stillTimer)
   document.removeEventListener('keydown', onDocumentKey)
+  document.removeEventListener('toggle', onToggle, true)
   cancelAnimationFrame(cameraFrame)
 })
 
@@ -377,6 +475,7 @@ const label = computed(() => {
       v-if="activeId && drawn"
       ref="tag"
       class="tree-view__tag"
+      :class="{ 'tree-view__tag--covered': tagCovered }"
       :style="{ left: `${tagPosition.left}px`, top: `${tagPosition.top}px` }"
       @pointerenter="keepHover = true"
       @pointerleave="onTagLeave"
@@ -539,6 +638,10 @@ const label = computed(() => {
   position: absolute;
   z-index: 2;
   width: min(18rem, calc(100% - 1rem));
+}
+
+.tree-view__tag--covered {
+  visibility: hidden;
 }
 
 .tree-view__tag-actions {

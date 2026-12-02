@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { fakeGitHubServer, signIn } from './support/fake-github'
+import { fakeGitHubServer, holdScans, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('discover-parse')
 test.use({ nuxt: server.nuxt })
@@ -63,9 +63,10 @@ async function readLargeLockfile(page: Page) {
   await page.waitForTimeout(500)
   await recordLongTasks(page)
   const started = Date.now()
-  await page.getByRole('button', { name: 'Read the packages' }).click()
-  await expect(page.getByRole('main').getByRole('status')).toHaveText(`Found ${lockfile.packages} packages in pnpm-lock.yaml.`, { timeout: PARSE_TIMEOUT })
-  return Date.now() - started
+  const scan = page.waitForRequest('**/api/discover', { timeout: PARSE_TIMEOUT })
+  await page.getByRole('button', { name: 'Scan the file' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText(`Scanning 500 of the ${lockfile.packages} packages in pnpm-lock.yaml, direct dependencies first. This can take a minute or two.`, { timeout: PARSE_TIMEOUT })
+  return { elapsed: Date.now() - started, scan }
 }
 
 test('parses a 5 MB pnpm-lock.yaml without a long task on the main thread, and sends none of it', async ({ page }) => {
@@ -75,14 +76,13 @@ test('parses a 5 MB pnpm-lock.yaml without a long task on the main thread, and s
     bodies.push(request.postData() ?? '')
   })
   await signIn(page, 'dave')
-  const elapsed = await readLargeLockfile(page)
+  const { elapsed, scan } = await readLargeLockfile(page)
   await page.waitForTimeout(200)
   const tasks = await longTasks(page)
   test.info().annotations.push({ type: 'parse', description: JSON.stringify({ bytes: lockfile.bytes, packages: lockfile.packages, elapsed, longTasks: tasks }) })
   expect(tasks).toEqual([])
 
-  const scan = page.waitForRequest('**/api/discover')
-  await page.getByRole('button', { name: 'Scan 500 packages' }).click()
+  await expect(page.getByText('A scan covers up to 500 packages, so only the first 500 are scanned, direct dependencies first.')).toBeVisible()
   const body = (await scan).postDataJSON() as { packages: { name: string, direct: boolean }[] }
   expect(body.packages).toHaveLength(500)
   expect(body.packages.every(p => Object.keys(p).sort().join() === 'direct,name')).toBe(true)
@@ -99,14 +99,17 @@ test('parses on the main thread when a worker cannot start', async ({ page }) =>
   await page.goto('/discover')
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
-  await page.getByRole('button', { name: 'Read the packages' }).click()
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('Found 3 packages in The pasted text.', { timeout: FIRST_LOAD_TIMEOUT })
+  const release = await holdScans(page)
+  await page.getByRole('button', { name: 'Scan the file' }).click()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Scanning 3 packages from the pasted text. This can take a minute or two.', { timeout: FIRST_LOAD_TIMEOUT })
+  release()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 5 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
 })
 
 test('names the file that is not a lockfile', async ({ page }) => {
   await signIn(page, 'dave')
   await page.goto('/discover')
   await page.getByLabel('Or choose files').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
-  await page.getByRole('button', { name: 'Read the packages' }).click()
+  await page.getByRole('button', { name: 'Scan the file' }).click()
   await expect(page.getByRole('alert')).toHaveText('notes.txt: This is not a pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock or package.json.')
 })

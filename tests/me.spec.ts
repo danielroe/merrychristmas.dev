@@ -1,9 +1,23 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@nuxt/test-utils/playwright'
-import type { Page } from '@playwright/test'
+import type { Page, Response } from '@playwright/test'
 import { api, fakeGitHubServer, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('me')
+server.updateWorld((world) => {
+  world.accounts.push({ id: 9600, login: 'me-refused', type: 'User' })
+  world.codes['me-refused'] = 'me-refused'
+  world.sponsorships['me-refused'] = [{ id: 'S_kwDOMeRefused01', createdAt: '2025-01-01T00:00:00Z', to: 'maintainer-one' }]
+  world.accounts.push({ id: 9601, login: 'me-polled', type: 'User' })
+  world.codes['me-polled'] = 'me-polled'
+  world.sponsorships['me-polled'] = [
+    { id: 'S_kwDOMePolled001', createdAt: '2025-01-01T00:00:00Z', to: 'maintainer-one' },
+    { id: 'S_kwDOMePolled002', createdAt: '2025-02-01T00:00:00Z', to: 'old-timer' },
+  ]
+  world.accounts.push({ id: 9602, login: 'me-loaded', type: 'User' })
+  world.codes['me-loaded'] = 'me-loaded'
+  world.sponsorships['me-loaded'] = [{ id: 'S_kwDOMeLoaded001', createdAt: '2025-03-01T00:00:00Z', to: 'maintainer-one' }]
+})
 test.use({ nuxt: server.nuxt })
 test.describe.configure({ mode: 'serial' })
 
@@ -20,6 +34,8 @@ test.beforeEach(async ({ page }) => {
   const errors: string[] = []
   consoleErrors.set(page, errors)
   page.on('console', (message) => {
+    if (message.type() === 'error' && /status of 429/.test(message.text()) && /\/api\/account\/(received|declined)$/.test(message.location().url)) return
+    if (message.type() === 'error' && /status of 401/.test(message.text()) && /\/api\/account\/sponsorships$/.test(message.location().url)) return
     if (message.type() === 'error' || /hydration/i.test(message.text())) errors.push(message.text())
   })
   await page.route(/^https:\/\/(avatars\.githubusercontent\.com|github\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }))
@@ -78,6 +94,112 @@ test('renders gifts from the database on the server and keeps the layout still w
   expect(await layoutShift(page)).toBeLessThan(0.01)
 })
 
+test('puts Place all above the first row, in room the skeleton keeps for it', async ({ page }) => {
+  await signIn(page, 'alice')
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/account/sponsorships', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/me')
+  const presents = page.getByRole('region', { name: 'Your presents' })
+  const slot = presents.locator('.account__place-all')
+  await expect(presents.locator('.row-skeleton')).toHaveCount(2)
+  const kept = (await slot.boundingBox())!
+  const firstRow = (await presents.locator('.items > li').first().boundingBox())!
+  release()
+  const placeAll = presents.getByRole('button', { name: 'Place all 2 under the tree' })
+  await expect(placeAll).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
+  const button = (await placeAll.boundingBox())!
+  expect(button.y).toBe(kept.y)
+  expect(button.height).toBeLessThanOrEqual(kept.height)
+  expect(button.y + button.height).toBeLessThanOrEqual(firstRow.y)
+  expect((await presents.locator('.items > li').first().boundingBox())!.y).toBe(firstRow.y)
+  expect(await layoutShift(page)).toBeLessThan(0.01)
+})
+
+test('shows the way to discover, drawn on a bare patch of snow, when there is nothing to place', async ({ page }) => {
+  await signIn(page, 'carol')
+  const presents = page.getByRole('region', { name: 'Your presents' })
+  const empty = presents.locator('.account-empty')
+  await expect(empty).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
+  await expect(empty).toContainText('Nothing to place yet')
+  await expect(empty.getByRole('link', { name: 'Find a dev to sponsor' })).toHaveAttribute('href', '/discover')
+  await expect(empty.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+  await expect(presents.locator('.items')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Your ornaments' })).toContainText('You have not hung any ornaments yet.')
+  await expect(page.getByRole('region', { name: 'Gifts for you' })).toContainText('Nothing has been placed for you yet.')
+  expect(await layoutShift(page)).toBeLessThan(0.01)
+})
+
+test('says the gifts placed for you could not be read, instead of that none were', async ({ page }) => {
+  await signIn(page, 'dave')
+  await page.goto('/me')
+  const received = page.getByRole('region', { name: 'Gifts for you' })
+  const empty = received.getByText('Nothing has been placed for you yet.')
+  await expect(empty).toBeVisible()
+
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/account/received', async (route) => {
+    await held
+    await route.fulfill({ status: 429, contentType: 'application/json', headers: { 'retry-after': '40' }, body: JSON.stringify({ statusCode: 429, message: 'Too many requests. Wait a moment and try again.' }) })
+  })
+  await received.getByRole('switch', { name: 'No gifts for me' }).click()
+  await received.getByRole('button', { name: 'Yes, remove them' }).click()
+  await expect(received).toContainText('Reading the gifts placed for you.')
+  await expect(empty).toHaveCount(0)
+
+  await page.evaluate(() => (window as unknown as { __shifts__: number[] }).__shifts__.splice(0))
+  release()
+  await expect(received.getByRole('alert')).toHaveText('Too many requests. Wait a moment and try again.')
+  await expect(empty).toHaveCount(0)
+  expect(await layoutShift(page)).toBeLessThan(0.01)
+})
+
+test('says the ornaments your recipients removed could not be read, instead of that you hung none', async ({ page }) => {
+  await signIn(page, 'carol')
+  await page.goto('/me')
+  const ornaments = page.getByRole('region', { name: 'Your ornaments' })
+  await expect(ornaments).toContainText('You have not hung any ornaments yet.')
+
+  await page.route('**/api/account/declined', route => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'retry-after': '40' }, body: JSON.stringify({ statusCode: 429, message: 'Too many requests. Wait a moment and try again.' }) }))
+  await page.getByRole('link', { name: 'Discover' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeVisible()
+  await expect(ornaments.getByRole('alert')).toHaveText('Too many requests. Wait a moment and try again.')
+  await expect(ornaments).not.toContainText('You have not hung any ornaments yet.')
+})
+
+test('keeps room for the status line within the header\'s own spacing', async ({ page }) => {
+  await signIn(page, 'carol')
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/me')
+    await expect(page.locator('.account-empty')).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
+    const layout = await page.evaluate(() => {
+      const header = document.querySelector('.account__header')!
+      const lead = [...header.querySelectorAll('.account__lead')].at(-1)!.getBoundingClientRect()
+      const status = document.querySelector('main [role="status"]')!
+      return {
+        inHeader: header.contains(status),
+        gap: Math.round(status.getBoundingClientRect().top - lead.bottom),
+        headerGap: Math.round(Number.parseFloat(getComputedStyle(header).rowGap)),
+        lines: status.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(status).lineHeight),
+      }
+    })
+    expect(layout.inHeader, `at ${width}`).toBe(true)
+    expect(layout.gap, `at ${width}`).toBe(layout.headerGap)
+    expect(layout.lines, `at ${width}`).toBeGreaterThanOrEqual(2)
+  }
+})
+
 test('does not animate the skeleton under reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await signIn(page, 'alice')
@@ -125,8 +247,7 @@ test('keeps the scan and restores the scroll position on /discover after going b
   await page.goto('/discover')
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
-  await page.getByRole('button', { name: 'Read the packages' }).click()
-  await page.getByRole('button', { name: 'Scan 3 packages' }).click()
+  await page.getByRole('button', { name: 'Scan the file' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   const person = page.getByRole('list', { name: 'People and organisations' }).getByRole('listitem')
     .filter({ has: page.getByRole('link', { name: 'maintainer-two', exact: true }) }).first()
@@ -190,4 +311,243 @@ test('keeps every present row in its place while placing, switching and removing
   await expect(one.getByRole('button', { name: /^Place under the tree/ })).toBeVisible()
   expect(await titles()).toEqual(order)
   expect(await layoutShift(page) - shiftBefore).toBeLessThan(0.01)
+})
+
+function sponsorshipReads(page: Page) {
+  const seen: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/account/sponsorships') seen.push(request.url())
+  })
+  return seen
+}
+
+function answeredSponsorships(response: Response) {
+  return new URL(response.url()).pathname === '/api/account/sponsorships'
+}
+
+async function setVisibility(page: Page, state: 'visible' | 'hidden') {
+  await page.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, state)
+}
+
+async function leaveAndReturn(page: Page) {
+  await setVisibility(page, 'hidden')
+  await setVisibility(page, 'visible')
+}
+
+function presentRows(page: Page) {
+  const rows = page.getByRole('region', { name: 'Your presents' }).locator('.items > li')
+  return {
+    rows,
+    titles: async () => (await rows.locator('.account-row__title').allTextContents()).map(t => t.trim().replace(/^Present for /, '')),
+    boxes: async () => {
+      const scrollY = await page.evaluate(() => window.scrollY)
+      return await Promise.all((await rows.all()).map(async (row) => {
+        const box = (await row.boundingBox())!
+        return { y: Math.round(box.y + scrollY), height: Math.round(box.height) }
+      }))
+    },
+  }
+}
+
+test('shows a sponsorship that reaches GitHub\'s list after /me loaded, on the next read after a return, without moving a row', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1280, height: 1400 })
+  await signIn(page, 'alice')
+  const { rows, titles, boxes } = presentRows(page)
+  await expect(rows).toHaveCount(3, { timeout: FIRST_LOAD_TIMEOUT })
+  await expect(page.locator('.row-skeleton')).toHaveCount(0)
+  const reads = sponsorshipReads(page)
+  const order = await titles()
+  const before = await boxes()
+  const shiftBefore = await layoutShift(page)
+
+  await page.clock.fastForward('00:20')
+  const firstRead = page.waitForResponse(answeredSponsorships)
+  await leaveAndReturn(page)
+  await firstRead
+  await expect(rows).toHaveCount(3)
+
+  server.updateWorld((world) => {
+    world.sponsorships.alice!.push({ id: 'S_kwDOAliceOld01', createdAt: '2026-12-02T18:00:22Z', to: 'old-timer' })
+  })
+  await page.clock.fastForward('01:00')
+  await expect(rows).toHaveCount(4)
+  expect(reads).toHaveLength(2)
+  expect(await titles()).toEqual([...order, 'old-timer'])
+  expect((await boxes()).slice(0, 3)).toEqual(before)
+  expect(await layoutShift(page) - shiftBefore).toBeLessThan(0.01)
+})
+
+test('reads the sponsorships again on a client navigation to /me once the last read is more than 30 seconds old, without moving a row', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1280, height: 1400 })
+  await signIn(page, 'bob')
+  const { rows, titles, boxes } = presentRows(page)
+  await expect(rows).toHaveCount(1, { timeout: FIRST_LOAD_TIMEOUT })
+  await expect(page.locator('.row-skeleton')).toHaveCount(0)
+  const reads = sponsorshipReads(page)
+  const yourGifts = async () => {
+    await page.locator('.account-menu__toggle').click()
+    await page.getByRole('link', { name: 'Your gifts' }).click()
+    await expect(page).toHaveURL(/\/me$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeVisible()
+  }
+  const discover = async () => {
+    await page.getByRole('link', { name: 'Discover' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
+  }
+
+  await discover()
+  await yourGifts()
+  await expect(rows).toHaveCount(1)
+  await page.waitForTimeout(500)
+  expect(reads).toEqual([])
+
+  await discover()
+  server.updateWorld((world) => {
+    world.sponsorships.bob!.push({ id: 'S_kwDOBobOrg0001', createdAt: '2026-12-02T18:00:22Z', to: 'tiny-org' })
+  })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/account/sponsorships', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await page.clock.fastForward('00:31')
+  await yourGifts()
+  await expect(rows).toHaveCount(1)
+  await expect.poll(() => reads.length).toBe(1)
+  const before = await boxes()
+  const shiftBefore = await layoutShift(page)
+  release()
+  await expect(rows).toHaveCount(2)
+  expect(await titles()).toEqual(['maintainer-one', 'tiny-org'])
+  expect((await boxes()).slice(0, 1)).toEqual(before)
+  expect(await layoutShift(page) - shiftBefore).toBeLessThan(0.01)
+})
+
+test('reads the sponsorships every minute after a return to /me, and stops when hidden and 15 minutes after the return', async ({ page }) => {
+  await page.clock.install()
+  await signIn(page, 'carol')
+  await expect(page.locator('.account-empty')).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
+  const reads = sponsorshipReads(page)
+  const readIn = async (ticks: string) => {
+    const count = reads.length
+    await page.clock.fastForward(ticks)
+    await page.waitForTimeout(500)
+    return reads.length - count
+  }
+
+  await page.clock.fastForward('00:20')
+  const firstRead = page.waitForResponse(answeredSponsorships)
+  await leaveAndReturn(page)
+  await firstRead
+  expect(await readIn('00:59')).toBe(0)
+  expect(await readIn('00:01')).toBe(1)
+
+  await setVisibility(page, 'hidden')
+  expect(await readIn('03:00')).toBe(0)
+
+  await setVisibility(page, 'visible')
+  await expect.poll(() => reads.length).toBe(3)
+  for (let minute = 1; minute < 15; minute++) {
+    expect(await readIn('01:00'), `a minute ${minute} after the return`).toBe(1)
+  }
+  expect(await readIn('01:00')).toBe(0)
+  expect(await readIn('05:00')).toBe(0)
+
+  const resumed = page.waitForResponse(answeredSponsorships)
+  await leaveAndReturn(page)
+  await resumed
+  await page.getByRole('link', { name: 'Discover' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
+  expect(await readIn('03:00')).toBe(0)
+})
+
+test('reads the sponsorships every minute after a full load of /me, without moving a row', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1280, height: 1400 })
+  const reads = sponsorshipReads(page)
+  await signIn(page, 'me-loaded')
+  const { rows, titles, boxes } = presentRows(page)
+  await expect(rows).toHaveCount(1, { timeout: FIRST_LOAD_TIMEOUT })
+  await expect(page.locator('.row-skeleton')).toHaveCount(0)
+  expect(reads).toHaveLength(1)
+  const order = await titles()
+  const before = await boxes()
+  const shiftBefore = await layoutShift(page)
+
+  server.updateWorld((world) => {
+    world.sponsorships['me-loaded']!.push({ id: 'S_kwDOMeLoaded002', createdAt: '2026-12-02T18:00:22Z', to: 'tiny-org' })
+  })
+  await page.clock.fastForward('01:05')
+  await expect(rows).toHaveCount(2)
+  expect(reads).toHaveLength(2)
+  expect(await titles()).toEqual([...order, 'tiny-org'])
+  expect((await boxes()).slice(0, 1)).toEqual(before)
+  expect(await layoutShift(page) - shiftBefore).toBeLessThan(0.01)
+})
+
+test('reads the sponsorships every minute after a client visit to /me, without moving a row', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1280, height: 1400 })
+  await signIn(page, 'me-polled')
+  const { rows, titles, boxes } = presentRows(page)
+  await expect(rows).toHaveCount(2, { timeout: FIRST_LOAD_TIMEOUT })
+  await page.getByRole('link', { name: 'Discover' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
+  await page.locator('.account-menu__toggle').click()
+  await page.getByRole('link', { name: 'Your gifts' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeVisible()
+  await expect(rows).toHaveCount(2)
+  await expect(page.locator('.row-skeleton')).toHaveCount(0)
+  const reads = sponsorshipReads(page)
+  const order = await titles()
+  const before = await boxes()
+  const shiftBefore = await layoutShift(page)
+
+  server.updateWorld((world) => {
+    world.sponsorships['me-polled']!.push({ id: 'S_kwDOMePolled003', createdAt: '2026-12-02T18:00:22Z', to: 'tiny-org' })
+  })
+  await page.clock.fastForward('01:00')
+  await expect(rows).toHaveCount(3)
+  expect(reads).toHaveLength(1)
+  expect(await titles()).toEqual([...order, 'tiny-org'])
+  expect((await boxes()).slice(0, 2)).toEqual(before)
+  expect(await layoutShift(page) - shiftBefore).toBeLessThan(0.01)
+})
+
+test('reads the sponsorships no more on /me once a read is answered with a 401, until a new sign-in', async ({ page }) => {
+  await page.clock.install()
+  await page.route('**/api/account/sponsorships', route => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ statusCode: 401, message: 'Sign in again.' }) }))
+  const reads = sponsorshipReads(page)
+  const refused = page.waitForResponse(answeredSponsorships)
+  await signIn(page, 'me-refused')
+  expect((await refused).status()).toBe(401)
+  await expect.poll(() => reads.length).toBe(1)
+
+  await page.clock.fastForward('00:31')
+  await leaveAndReturn(page)
+  await page.getByRole('link', { name: 'Discover' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
+  await page.locator('.account-menu__toggle').click()
+  await page.getByRole('link', { name: 'Your gifts' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeVisible()
+  await page.clock.fastForward('01:00')
+  await expect(page.getByRole('region', { name: 'Your presents' }).getByRole('alert')).toHaveText('Sign in again.')
+  await expect(page.locator('.row-skeleton')).toHaveCount(0)
+  expect(reads).toHaveLength(1)
+
+  await page.unroute('**/api/account/sponsorships')
+  await page.clock.fastForward('00:31')
+  const again = page.waitForResponse(answeredSponsorships)
+  await signIn(page, 'me-refused')
+  expect((await again).status()).toBe(200)
+  await expect(presentRows(page).rows).toHaveCount(1, { timeout: FIRST_LOAD_TIMEOUT })
+  expect(reads).toHaveLength(2)
 })

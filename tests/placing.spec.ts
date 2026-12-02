@@ -42,6 +42,76 @@ test('places rows one after another without waiting, in one or two requests, eac
   expect(gifts.map(g => g.to.login).sort()).toEqual(['maint-001', 'maint-002', 'maint-003', 'maint-004', 'maint-005', 'maint-006', 'maint-007', 'maint-008'])
 })
 
+test('offers a present\'s page and its place on the tree only once it has been placed', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/account/presents', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await signIn(page, 'erin')
+  const presents = page.getByRole('region', { name: 'Your presents' })
+  await expect(presents.locator('.items > li')).toHaveCount(12, { timeout: FIRST_LOAD_TIMEOUT })
+  const placing = row(presents, 'maint-011')
+  await placing.getByRole('button', { name: /^Place under the tree/ }).click()
+
+  const view = placing.getByRole('button', { name: 'View it Present for maint-011' })
+  const tree = placing.getByRole('button', { name: 'Show it on the tree Present for maint-011' })
+  await expect(view).toBeDisabled()
+  await expect(tree).toBeDisabled()
+  await page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/account/presents')
+  await expect(placing.getByRole('link')).toHaveCount(0)
+  const boxes = [await view.boundingBox(), await tree.boundingBox()]
+
+  release()
+  const viewLink = placing.getByRole('link', { name: 'View it Present for maint-011' })
+  const treeLink = placing.getByRole('link', { name: 'Show it on the tree Present for maint-011' })
+  await expect(viewLink).toHaveAttribute('href', /^\/gift\/[0-9a-f]{20}$/)
+  const href = (await viewLink.getAttribute('href'))!
+  await expect(treeLink).toHaveAttribute('href', `/?gift=${href.split('/').pop()}`)
+  expect([await viewLink.boundingBox(), await treeLink.boundingBox()]).toEqual(boxes)
+  expect((await page.request.get(href)).status()).toBe(200)
+})
+
+test('draws an anonymous present as the same plain parcel while it is placed and once the server confirms it', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/account/presents', async (route) => {
+    await held
+    await route.fallback()
+  })
+  await signIn(page, 'bob')
+  const presents = page.getByRole('region', { name: 'Your presents' })
+  await expect(presents.locator('.items > li')).toHaveCount(1, { timeout: FIRST_LOAD_TIMEOUT })
+  const placing = row(presents, 'maintainer-one')
+  await placing.getByRole('checkbox', { name: 'Place anonymously' }).check()
+  await placing.getByRole('button', { name: /^Place under the tree/ }).click()
+  await page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/account/presents')
+
+  const art = placing.locator('.account-row__art')
+  await expect(art.locator('svg.parcel')).toBeVisible()
+  await expect(art.locator('.tree-sprite')).toHaveCount(0)
+  const before = { html: await art.innerHTML(), box: await art.locator('svg').boundingBox(), row: await placing.boundingBox() }
+
+  release()
+  await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Placed 1 present under the tree. It will appear there within a few hours.')
+  const gift = ((await api(page, 'GET', '/api/account/gifts')).json as { id: string, to: { login: string }, pending: boolean }[]).find(g => g.to.login === 'maintainer-one')!
+  expect(gift.pending).toBe(true)
+  await expect(placing.getByRole('button', { name: /^Make public/ })).toBeEnabled()
+  await expect(art.locator('.tree-sprite')).toHaveCount(0)
+  expect({ html: await art.innerHTML(), box: await art.locator('svg').boundingBox(), row: await placing.boundingBox() }).toEqual(before)
+  expect(await placing.innerHTML()).not.toContain(gift.id)
+
+  await page.reload()
+  await expect(art.locator('svg.parcel')).toBeVisible()
+  await expect(art.locator('.tree-sprite')).toHaveCount(0)
+  expect(await placing.innerHTML()).not.toContain(gift.id)
+})
+
 test('rolls back only a row the server refuses, and ends a private sponsorship locked anonymous', async ({ page }) => {
   await signIn(page, 'erin')
   const presents = page.getByRole('region', { name: 'Your presents' })

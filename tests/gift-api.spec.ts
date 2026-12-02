@@ -42,9 +42,9 @@ test('lists active sponsorships by reference, without node IDs, tiers or amounts
   expect(text).not.toMatch(NODE_ID)
   expect(text).not.toMatch(/tier|amount|cents/i)
   expect(json).toEqual([
-    { id: ALICE_TO_ONE, to: { login: 'maintainer-one', type: 'User', avatarUrl: expect.any(String) }, since: 2022, isNew: false, isOneTimePayment: false, isPrivate: false, placed: false, giftId: null, declined: false },
-    { id: ALICE_TO_ORG, to: { login: 'tiny-org', type: 'Organization', avatarUrl: expect.any(String) }, since: 2026, isNew: true, isOneTimePayment: false, isPrivate: false, placed: false, giftId: null, declined: false },
-    { id: ALICE_SECRET, to: { login: 'maintainer-two', type: 'User', avatarUrl: expect.any(String) }, since: 2026, isNew: false, isOneTimePayment: false, isPrivate: true, placed: false, giftId: null, declined: false },
+    { id: ALICE_TO_ONE, to: { login: 'maintainer-one', type: 'User', avatarUrl: expect.any(String) }, recipientId: 2001, since: 2022, isNew: false, isOneTimePayment: false, isPrivate: false, placed: false, giftId: null, anonymous: false, pending: false, declined: false },
+    { id: ALICE_TO_ORG, to: { login: 'tiny-org', type: 'Organization', avatarUrl: expect.any(String) }, recipientId: 3001, since: 2026, isNew: true, isOneTimePayment: false, isPrivate: false, placed: false, giftId: null, anonymous: false, pending: false, declined: false },
+    { id: ALICE_SECRET, to: { login: 'maintainer-two', type: 'User', avatarUrl: expect.any(String) }, recipientId: 2002, since: 2026, isNew: false, isOneTimePayment: false, isPrivate: true, placed: false, giftId: null, anonymous: false, pending: false, declined: false },
   ])
 })
 
@@ -103,7 +103,9 @@ test('places only the signed-in user\'s own sponsorships, and private ones anony
     expect(delay).toBeLessThanOrEqual(6 * 60 * 60 * 1000)
   }
   const sponsorships = await api(page, 'GET', '/api/account/sponsorships')
-  expect(sponsorships.json.map((s: { giftId: string }) => s.giftId)).toEqual([ALICE_TO_ONE, aliceToOrgAnonymous, aliceSecretAnonymous])
+  expect(sponsorships.json.map((s: { giftId: string | null, pending: boolean }) => [s.giftId, s.pending])).toEqual([[ALICE_TO_ONE, false], [null, true], [null, true]])
+  expect(sponsorships.text).not.toContain(aliceToOrgAnonymous)
+  expect(sponsorships.text).not.toContain(aliceSecretAnonymous)
 })
 
 test('a mixed open and anonymous batch shows only the open gift until the others publish', async ({ page }) => {

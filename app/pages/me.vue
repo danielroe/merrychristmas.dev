@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import type { AccountGift, AccountSponsorship } from '#shared/utils/account/types'
 import type { PlacementBatch, PlaceRequest } from '~/composables/usePresentPlacement'
+import { createSponsorshipsPoll } from '~/composables/useAccountSponsorshipsPoll'
 
 useSeoMeta({ title: 'Your presents and ornaments' })
 useHead({ noscript: [{ innerHTML: '<style>.account__noscript{display:block!important}</style>' }] })
 
 const route = useRoute()
 const { loggedIn, user } = useUserSession()
-const { sponsorships, status: sponsorshipsStatus, error: sponsorshipsError, refresh: refreshSponsorships } = useAccountSponsorships()
-const { gifts, error: giftsError, refresh: refreshGifts, setAnonymous, remove, ready: giftsReady } = useAccountGifts()
-const { received, error: receivedError, remove: removeReceived, setOptedOut, ready: receivedReady } = useAccountReceived()
+const { sponsorships, status: sponsorshipsStatus, error: sponsorshipsError, refresh: refreshSponsorships, read: sponsorshipsRead } = useAccountSponsorships()
+const { gifts, status: giftsStatus, error: giftsError, refresh: refreshGifts, setAnonymous, remove, ready: giftsReady } = useAccountGifts()
+const { received, status: receivedStatus, error: receivedError, remove: removeReceived, setOptedOut, ready: receivedReady } = useAccountReceived()
 const { totals, ready: totalsReady } = useAccountTotals()
-const { declined, ready: declinedReady } = useAccountDeclined()
+const { declined, status: declinedStatus, error: declinedError, ready: declinedReady } = useAccountDeclined()
 await Promise.all([giftsReady, receivedReady, totalsReady, declinedReady])
 
 const receivedSummary = computed(() => {
@@ -32,9 +33,11 @@ const loadingMessage = ref('')
 const anonymousChoices = reactive(new Map<string, boolean>())
 
 const declinedOrnaments = computed(() => declined.value.filter(d => !gifts.value.some(g => g.kind === 'ornament' && g.to.login.toLowerCase() === d.to.login.toLowerCase())))
+const receivedLoading = computed(() => isLoading(receivedStatus.value) && received.value.gifts.length === 0)
+const ornamentsLoading = computed(() => isLoading(giftsStatus.value) || isLoading(declinedStatus.value))
 const presents = computed(() => gifts.value.filter(g => g.kind === 'present'))
 const ornaments = computed(() => gifts.value.filter(g => g.kind === 'ornament'))
-const sponsorshipsLoading = computed(() => isLoading(sponsorshipsStatus.value) && sponsorships.value.length === 0)
+const sponsorshipsLoading = computed(() => isLoading(sponsorshipsStatus.value) && sponsorships.value.length === 0 && !sponsorshipsError.value)
 const SKELETON_ROWS = 2
 const presentsList = useTemplateRef('presentsList')
 
@@ -104,20 +107,19 @@ function isLoading(status: string) {
   return status === 'idle' || status === 'pending'
 }
 
-const REFETCH_INTERVAL_MS = 15_000
-let lastRefetch = 0
+const poll = createSponsorshipsPoll({
+  read: () => refreshSponsorships({ dedupe: 'defer' }),
+  last: () => sponsorshipsRead,
+  visible: () => loggedIn.value && document.visibilityState === 'visible',
+})
 
 function refetchOnReturn() {
-  if (!loggedIn.value || document.visibilityState !== 'visible' || Date.now() - lastRefetch < REFETCH_INTERVAL_MS) {
-    return
-  }
-  lastRefetch = Date.now()
-  void refreshSponsorships()
+  void poll.returned()
 }
 
 onMounted(() => {
-  lastRefetch = Date.now()
   if (sponsorshipsLoading.value) loadingMessage.value = 'Loading your sponsorships.'
+  if (loggedIn.value) void poll.visited()
   window.addEventListener('focus', refetchOnReturn)
   document.addEventListener('visibilitychange', refetchOnReturn)
 })
@@ -125,6 +127,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('focus', refetchOnReturn)
   document.removeEventListener('visibilitychange', refetchOnReturn)
+  poll.stop()
 })
 
 async function run(task: () => Promise<string>, fallback: string) {
@@ -233,15 +236,14 @@ watch(sponsorshipsLoading, (loading) => {
         <p class="account__lead">
           Public gifts carry your name and theirs. Anonymous gifts carry only theirs and appear on the tree a few hours after you place them.
         </p>
+        <p
+          role="status"
+          class="account__status frame"
+        >
+          {{ message }}
+        </p>
       </template>
     </div>
-    <p
-      v-if="loggedIn"
-      role="status"
-      class="account__status frame"
-    >
-      {{ message }}
-    </p>
 
     <AccountSignIn
       v-if="!loggedIn"
@@ -259,7 +261,10 @@ watch(sponsorshipsLoading, (loading) => {
         :totals="totals"
       />
 
-      <section aria-labelledby="received-heading">
+      <section
+        aria-labelledby="received-heading"
+        :aria-busy="receivedLoading ? 'true' : undefined"
+      >
         <h2
           id="received-heading"
           ref="receivedHeading"
@@ -277,6 +282,12 @@ watch(sponsorshipsLoading, (loading) => {
           role="alert"
         >
           {{ useAccountErrorMessage(receivedError, 'The gifts placed for you could not be read.') }}
+        </p>
+        <p
+          v-else-if="receivedLoading"
+          class="account__note"
+        >
+          Reading the gifts placed for you.
         </p>
         <p v-else-if="received.gifts.length === 0">
           {{ received.optedOut ? 'You have turned gifts off.' : 'Nothing has been placed for you yet.' }}
@@ -298,7 +309,10 @@ watch(sponsorshipsLoading, (loading) => {
         </template>
       </section>
 
-      <section aria-labelledby="ornaments-heading">
+      <section
+        aria-labelledby="ornaments-heading"
+        :aria-busy="ornamentsLoading ? 'true' : undefined"
+      >
         <h2
           id="ornaments-heading"
           ref="ornamentsHeading"
@@ -311,6 +325,18 @@ watch(sponsorshipsLoading, (loading) => {
           role="alert"
         >
           {{ useAccountErrorMessage(giftsError, 'Your gifts could not be read.') }}
+        </p>
+        <p
+          v-else-if="declinedError"
+          role="alert"
+        >
+          {{ useAccountErrorMessage(declinedError, 'The ornaments your recipients removed could not be read.') }}
+        </p>
+        <p
+          v-else-if="ornaments.length === 0 && declinedOrnaments.length === 0 && ornamentsLoading"
+          class="account__note"
+        >
+          Reading your ornaments.
         </p>
         <p v-else-if="ornaments.length === 0 && declinedOrnaments.length === 0">
           You have not hung any ornaments yet. <NuxtLink to="/discover">Find people to thank</NuxtLink>.
@@ -353,6 +379,24 @@ watch(sponsorshipsLoading, (loading) => {
         >
           {{ loadingMessage }}
         </p>
+        <div
+          v-if="presentRows.length > 0 || sponsorshipsLoading"
+          class="account__place-all"
+        >
+          <span
+            v-if="sponsorshipsLoading"
+            class="account__place-all-skeleton"
+            aria-hidden="true"
+          />
+          <button
+            v-else-if="placeable.length > 1"
+            type="button"
+            class="button button--primary"
+            @click="placeUnplaced"
+          >
+            Place all {{ placeable.length }} under the tree
+          </button>
+        </div>
         <ul
           v-if="presentRows.length > 0 || sponsorshipsLoading"
           ref="presentsList"
@@ -368,6 +412,7 @@ watch(sponsorshipsLoading, (loading) => {
               :gift="row.gift"
               :sponsorship="row.sponsorship"
               :busy="busy || row.optimistic"
+              :placing="row.optimistic"
               @set-anonymous="toggle(row.gift.id, $event)"
               @remove="removeGift(row.gift.id, 'present')"
             />
@@ -393,18 +438,7 @@ watch(sponsorshipsLoading, (loading) => {
         >
           {{ useAccountErrorMessage(sponsorshipsError, 'Your sponsorships could not be read from GitHub.') }}
         </p>
-        <p v-else-if="!sponsorshipsLoading && sponsorships.length === 0 && presents.length === 0">
-          You have no active sponsorships yet. <NuxtLink to="/discover">Find people to sponsor</NuxtLink>.
-        </p>
-        <p v-if="placeable.length > 1">
-          <button
-            type="button"
-            class="button button--primary"
-            @click="placeUnplaced"
-          >
-            Place all {{ placeable.length }} under the tree
-          </button>
-        </p>
+        <AccountEmpty v-else-if="!sponsorshipsLoading && sponsorships.length === 0 && presents.length === 0" />
       </section>
     </template>
   </div>
@@ -425,6 +459,10 @@ watch(sponsorshipsLoading, (loading) => {
 }
 
 .account__lead {
+  color: var(--color-text-soft);
+}
+
+.account__note {
   color: var(--color-text-soft);
 }
 
@@ -475,6 +513,31 @@ h2:focus-visible {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.account__place-all {
+  min-height: 2.75rem;
+}
+
+.account__place-all-skeleton {
+  display: block;
+  width: 15rem;
+  max-width: 100%;
+  height: 2.75rem;
+  background: var(--color-panel-raised);
+  animation: place-all-blink 1.2s steps(2, jump-none) infinite alternate;
+}
+
+@keyframes place-all-blink {
+  to {
+    background: var(--color-line);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account__place-all-skeleton {
+    animation: none;
+  }
 }
 
 .items--cards {
