@@ -1,6 +1,12 @@
 import { GIFT_ID_PATTERN } from '../../shared/types/gift'
 
 const OG_IMAGE_PATH = /^\/_og\/[ds]\/([^/.]+)\.png$/
+/**
+ * A prerendered image whose options `nuxt-og-image` names by their hash instead of encoding into
+ * the path. Those options come from the prerender cache, and the module refuses hash URLs outside
+ * a prerender, so no gift image can render from one at runtime.
+ */
+const OG_IMAGE_HASH_PATH = /^\/_og\/s\/o_[a-z0-9]+\.[a-z0-9]+$/i
 /** The separators `nuxt-og-image` reads a segment with: a comma before each key, and its first single underscore. */
 const ENCODED_COMMA = /%2c/gi
 const PARAM_SEPARATOR = /,(?=\w+_)/
@@ -16,6 +22,9 @@ const UNGATED_COMPONENTS = new Set(['Home'])
  */
 export function giftIdOfOgImage(pathname: string): string | null | undefined {
   if (!pathname.startsWith('/_og/')) {
+    return undefined
+  }
+  if (OG_IMAGE_HASH_PATH.test(pathname)) {
     return undefined
   }
   const match = OG_IMAGE_PATH.exec(pathname)

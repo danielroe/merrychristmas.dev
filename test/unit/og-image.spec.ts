@@ -30,6 +30,9 @@ describe('giftIdOfOgImage', () => {
     ['the JSON render', `/_og/d/${SIGNED}.json`],
     ['a second segment', `/_og/d/x/${SIGNED}.png`],
     ['an empty segment', '/_og/d/.png'],
+    ['a hash-mode image with no extension', '/_og/s/o_9bd96bcaa7ace731'],
+    ['a hash-mode image with a trailing slash', '/_og/s/o_9bd96bcaa7ace731.png/'],
+    ['a dynamic hash-mode image', '/_og/d/o_9bd96bcaa7ace731.png'],
   ])('refuses a gift image URL with %s', (_, path) => {
     expect(giftIdOfOgImage(path)).toBeNull()
   })
@@ -38,7 +41,6 @@ describe('giftIdOfOgImage', () => {
     expect(giftIdOfOgImage(`/_og/d/c_Other,id_${ID}.png`)).toBeNull()
     expect(giftIdOfOgImage(`/_og/d/c_GiftCard,id_${ID}.png`)).toBeNull()
     expect(giftIdOfOgImage(`/_og/d/id_${ID}.png`)).toBeNull()
-    expect(giftIdOfOgImage('/_og/d/o_abc123.png')).toBeNull()
   })
 
   it('refuses a segment it could read differently from the image module', () => {
@@ -56,6 +58,7 @@ describe('giftIdOfOgImage', () => {
 
   it('leaves the home image and other paths alone', () => {
     expect(giftIdOfOgImage('/_og/s/c_Home.png')).toBeUndefined()
+    expect(giftIdOfOgImage('/_og/s/o_9bd96bcaa7ace731.png')).toBeUndefined()
     expect(giftIdOfOgImage('/_og/d/c_Home%2Cw_1200%2Ch_630%2Cs_abc.png')).toBeUndefined()
     expect(giftIdOfOgImage(`/gift/${ID}`)).toBeUndefined()
     expect(giftIdOfOgImage('/_ogx/d/c_Gift.png')).toBeUndefined()
