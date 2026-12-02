@@ -1986,10 +1986,13 @@ export function useTreeView(canvas: Readonly<Ref<HTMLCanvasElement | null>>, cal
   let engine: TreeEngine | null = null
   const ready = shallowRef(false)
   let worker = import.meta.client ? createTileWorker() : null
+  /** Whether motion plays, held outside the engine so a choice made before it exists still applies. */
+  let motion = false
 
   onMounted(() => {
     if (!canvas.value) return
     engine = new TreeEngine(canvas.value, callbacks, worker)
+    engine.setMotion(motion)
     worker = null
     ready.value = true
   })
@@ -2010,7 +2013,10 @@ export function useTreeView(canvas: Readonly<Ref<HTMLCanvasElement | null>>, cal
     focusGift: (id: string) => engine?.focusGift(id) ?? false,
     zoomBy: (steps: number) => engine?.zoomBy(steps),
     fit: () => engine?.fit(),
-    setMotion: (on: boolean) => engine?.setMotion(on),
+    setMotion: (on: boolean) => {
+      motion = on
+      engine?.setMotion(on)
+    },
     select: (index: number) => engine?.select(index, 'keyboard'),
     keydown: (e: KeyboardEvent) => engine?.keydown(e) ?? false,
   }

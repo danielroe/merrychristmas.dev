@@ -1134,6 +1134,26 @@ test.describe('tree', () => {
     expect(await page.evaluate(() => window.__TREE_PERF__!.frames.length)).toBe(frames)
   })
 
+  test('keeps the snow playing after a trip to another page and back', async ({ page, goto }) => {
+    await page.addInitScript(() => {
+      window.__TREE_PERF__ = { frames: [] }
+    })
+    await goto('/', { waitUntil: 'hydration' })
+    await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
+    await expect(page).toHaveURL(/\/privacy$/)
+    await page.evaluate(() => {
+      window.__TREE_PERF__ = { frames: [] }
+    })
+    await page.goBack()
+    await expect(page).toHaveURL(/\/$/)
+    await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
+    await expect(page.getByRole('button', { name: /snow$/ })).toHaveText('Pause snow')
+    await page.waitForTimeout(600)
+    const frames = await page.evaluate(() => window.__TREE_PERF__!.frames.length)
+    await expect.poll(() => page.evaluate(() => window.__TREE_PERF__!.frames.length)).toBeGreaterThan(frames + 20)
+  })
+
   test.describe('at a pixel ratio of 2', () => {
     test.use({ deviceScaleFactor: 2, viewport: { width: 1280, height: 800 } })
 
