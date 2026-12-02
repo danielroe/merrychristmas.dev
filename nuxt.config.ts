@@ -1,8 +1,11 @@
+import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { WORDMARK_GLYPHS } from './shared/utils/wordmark.ts'
 
 // Deployments on Vercel, production and preview, refuse to start without the secrets declared as required.
 const onVercel = Boolean(process.env.VERCEL)
+
+const pgliteStub = fileURLToPath(new URL('./server/database/pglite-stub.ts', import.meta.url))
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -75,6 +78,11 @@ export default defineNuxtConfig({
   },
   compatibilityDate: '2025-09-03',
   nitro: {
+    // A deploy requires `DATABASE_URL`, so its database is never the in-process one, and the WASM
+    // client does not need to ship in every function.
+    alias: onVercel
+      ? { '@electric-sql/pglite': pgliteStub, 'drizzle-orm/pglite': pgliteStub }
+      : {},
     vercel: {
       functionRules: {
         '/api/discover': { maxDuration: 300, supportsResponseStreaming: true },

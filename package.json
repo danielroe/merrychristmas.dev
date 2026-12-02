@@ -16,7 +16,7 @@
     "db:generate": "drizzle-kit generate --config server/database/drizzle.config.ts && node server/database/bundle-migrations.ts",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare && simple-git-hooks",
+    "postinstall": "if [ -z \"$VERCEL\" ]; then nuxt prepare && simple-git-hooks; fi",
     "test:types": "vue-tsc -b --noEmit",
     "test": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -72,11 +72,6 @@
     "pre-commit": "pnpm nano-staged"
   },
   "devEngines": {
-    "runtime": {
-      "name": "node",
-      "version": "^26.0.0",
-      "onFail": "download"
-    },
     "packageManager": {
       "name": "pnpm",
       "version": "12.23.0",
