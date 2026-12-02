@@ -25,6 +25,18 @@ const { data: repos, error: reposError } = useFetch<AccountRepo[]>('/api/account
 
 const message = ref('')
 const selectedRepo = ref('')
+const repoQuery = ref('')
+const repoNames = computed(() => repos.value.map(repo => `${repo.owner}/${repo.name}`))
+const matchingRepos = computed(() => {
+  const query = repoQuery.value.trim().toLowerCase()
+  return query ? repoNames.value.filter(name => name.toLowerCase().includes(query)) : repoNames.value
+})
+
+watch(matchingRepos, (matches) => {
+  if (repoQuery.value.trim() && !matches.includes(selectedRepo.value)) {
+    selectedRepo.value = matches[0] ?? ''
+  }
+})
 const pasted = ref('')
 const files = useTemplateRef('files')
 const sourceError = ref('')
@@ -284,6 +296,29 @@ function formatTime(iso: string | null) {
               {{ useAccountErrorMessage(reposError, 'Your repositories could not be listed.') }}
             </p>
             <p class="field">
+              <label for="repo-search">Search your repositories</label>
+              <input
+                id="repo-search"
+                v-model="repoQuery"
+                type="search"
+                name="repo-search"
+                aria-describedby="repo-search-count"
+                aria-controls="repo"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                @keydown.enter.prevent="readRepo"
+              >
+              <span
+                id="repo-search-count"
+                class="hint"
+                aria-live="polite"
+              >
+                <template v-if="repoQuery.trim()">{{ matchingRepos.length }} of {{ repoNames.length }} repositories match.</template>
+              </span>
+            </p>
+            <p class="field">
               <label for="repo">Repository</label>
               <select
                 id="repo"
@@ -291,14 +326,14 @@ function formatTime(iso: string | null) {
                 name="repo"
               >
                 <option value="">
-                  Choose a repository
+                  {{ repoQuery.trim() && matchingRepos.length === 0 ? 'No repositories match' : 'Choose a repository' }}
                 </option>
                 <option
-                  v-for="repo in repos"
-                  :key="`${repo.owner}/${repo.name}`"
-                  :value="`${repo.owner}/${repo.name}`"
+                  v-for="name in matchingRepos"
+                  :key="name"
+                  :value="name"
                 >
-                  {{ repo.owner }}/{{ repo.name }}
+                  {{ name }}
                 </option>
               </select>
             </p>
@@ -602,7 +637,8 @@ h3 {
 }
 
 textarea,
-select {
+select,
+input[type='search'] {
   width: 100%;
   min-height: 2.75rem;
   padding: 0.375rem 0.75rem;
@@ -620,7 +656,8 @@ textarea {
 }
 
 textarea:focus-visible,
-select:focus-visible {
+select:focus-visible,
+input[type='search']:focus-visible {
   outline-offset: 0;
   border-color: var(--color-accent-strong);
 }
