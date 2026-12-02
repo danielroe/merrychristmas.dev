@@ -1,3 +1,5 @@
+import { WORDMARK_GLYPHS } from './shared/utils/wordmark.ts'
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: [
@@ -8,26 +10,107 @@ export default defineNuxtConfig({
     '@nuxt/image',
     'nuxt-og-image',
     '@nuxt/test-utils',
+    'nuxt-auth-utils',
   ],
   devtools: { enabled: true },
   app: {
     head: {
       htmlAttrs: { lang: 'en' },
-      title: 'Nuxt Site Template',
+      title: 'merrychristmas.dev',
+      link: [
+        { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
+        { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+      ],
+      meta: [
+        { name: 'color-scheme', content: 'dark' },
+      ],
     },
   },
+  css: ['~/assets/css/fonts.css', '~/assets/css/main.css'],
   site: {
-    url: 'https://example.com',
-    name: 'Nuxt Site Template',
+    url: 'https://merrychristmas.dev',
+    name: 'merrychristmas.dev',
+    description: 'Thank the people behind your dependencies.',
+  },
+  runtimeConfig: {
+    /** The signed-in session lasts 30 days from sign-in, in its cookie and in its sealed value. */
+    session: { maxAge: 30 * 24 * 60 * 60 },
+    giftIdSecret: '',
+    /** GitHub account IDs, separated by commas, that may read the sponsorship totals. */
+    totalsAccountIds: '',
+    public: {
+      /** Base URL of the gift API that the tree, list and gift pages read. */
+      giftsApiBase: '/api',
+      /** Where removal requests go, shown on the privacy page. */
+      removalContact: 'daniel@roe.dev',
+    },
+  },
+  routeRules: {
+    // The session holds the signed-in account, so no cache may keep it.
+    '/api/_auth/session': { headers: { 'cache-control': 'private, no-store' } },
+    // Gift share images are checked against the gift on every request, so shared caches must revalidate.
+    '/_og/d/**': { headers: { 'cache-control': 'public, no-cache' } },
+    '/_og/s/**': { headers: { 'cache-control': 'public, no-cache' } },
+    '/_og/r/**': { headers: { 'cache-control': 'public, no-cache' } },
+    '/_og/r.png': { headers: { 'cache-control': 'public, no-cache' } },
+  },
+  experimental: {
+    staticRoutes: true,
+    early404: true,
+    prerenderErrorPages: true,
   },
   compatibilityDate: '2025-09-03',
+  nitro: {
+    vercel: {
+      functionRules: {
+        '/api/discover': { maxDuration: 300, supportsResponseStreaming: true },
+      },
+    },
+  },
+  vite: {
+    optimizeDeps: {
+      include: ['yaml'],
+    },
+  },
+  hooks: {
+    // The lockfile parsers load when a file or repository is read, so pages give the browser no hint to fetch them sooner.
+    'build:manifest'(manifest) {
+      for (const chunk of Object.values(manifest)) {
+        if (/useDiscoverParser\.worker|discovery\/lockfile\/index\.ts$/.test(chunk.src ?? chunk.file)) {
+          chunk.preload = false
+          chunk.prefetch = false
+        }
+      }
+    },
+  },
   eslint: {
     config: {
       stylistic: true,
     },
   },
+  fonts: {
+    // One provider for every family, so each build downloads the same files and serves them itself.
+    provider: 'fontsource',
+    priority: ['fontsource'],
+    defaults: {
+      subsets: ['latin', 'latin-ext'],
+      styles: ['normal'],
+      // Preloading the regular Latin face of each family keeps text from moving when the fonts arrive.
+      preload: { subsets: ['latin'], weights: [400] },
+    },
+    families: [
+      // Jacquard 24 sets the wordmark and nothing else.
+      { name: 'Jacquard 24', global: true, weights: [400], subsets: ['latin'], glyphs: WORDMARK_GLYPHS },
+      { name: 'Jersey 10', global: true, weights: [400] },
+      { name: 'Atkinson Hyperlegible Next', global: true, weights: [400, 700] },
+    ],
+  },
   // Ensure that any HTML validation errors are treated as build errors
   htmlValidator: {
     failOnError: true,
+  },
+  ogImage: {
+    defaults: { width: 1200, height: 630 },
   },
 })
