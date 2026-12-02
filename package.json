@@ -36,6 +36,7 @@
     "@nuxtjs/html-validator": "^2.1.0",
     "@takumi-rs/core": "^2.22.1",
     "@unveil/identity": "3.3.0",
+    "beasties": "^0.5.7",
     "drizzle-orm": "0.45.4",
     "lru-cache": "^11.5.4",
     "nuxt": "npm:nuxt-nightly@5x",

@@ -155,6 +155,19 @@ test('pages that can carry the signed-in account are never shared-cached', async
   }
 })
 
+test('no stylesheet holds up the first paint', async ({ request }) => {
+  // A stylesheet blocks the first paint unless Nuxt inlined it or critical-css deferred it.
+  const disabled = (tag: string) => /\sdisabled(?=[\s/>])/.test(tag)
+  const deferred = (tag: string) => /\smedia="print"/.test(tag) && /\sonload="this\.media='all'"/.test(tag)
+  for (const path of ['/', '/gifts', '/me', '/discover', '/privacy']) {
+    const html = await (await request.get(path, { headers: { accept: 'text/html' } })).text()
+    expect(html, path).not.toContain('data-beasties-skip')
+    const stylesheets = [...html.replace(/<noscript>[\s\S]*?<\/noscript>/g, '').matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*>/g)].map(([tag]) => tag)
+    expect(stylesheets.filter(tag => !disabled(tag) && !deferred(tag)), path).toEqual([])
+    expect(stylesheets.some(deferred), path).toBe(true)
+  }
+})
+
 test('an unknown path gets a 404 from the server before the app routes it', async ({ request }) => {
   // The app's router would report the query as `?probe=~`.
   const response = await request.get('/no-such-page?probe=%7E', { headers: { accept: 'text/html' } })
