@@ -4,17 +4,31 @@ const router = useRouter()
 let moveFocus = false
 let travelling = false
 let lastInputWasPointer = false
-if (import.meta.client) {
-  window.addEventListener('popstate', () => {
-    travelling = true
-  })
-  window.addEventListener('pointerdown', () => {
-    lastInputWasPointer = true
-  }, { capture: true, passive: true })
-  window.addEventListener('keydown', () => {
-    lastInputWasPointer = false
-  }, { capture: true })
+
+function onPopState() {
+  travelling = true
 }
+
+function onPointerDown() {
+  lastInputWasPointer = true
+}
+
+function onKeyDown() {
+  lastInputWasPointer = false
+}
+
+onMounted(() => {
+  window.addEventListener('popstate', onPopState)
+  window.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true })
+  window.addEventListener('keydown', onKeyDown, { capture: true })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', onPopState)
+  window.removeEventListener('pointerdown', onPointerDown, { capture: true })
+  window.removeEventListener('keydown', onKeyDown, { capture: true })
+})
+
 router.beforeEach(() => {
   moveFocus = false
 })
