@@ -367,6 +367,30 @@ test('moves focus to the new page and announces it on client-side navigation', a
   await expect(page.locator('#nuxt-route-announcer, [aria-live]').filter({ hasText: 'Privacy and removal · merrychristmas.dev' })).toHaveCount(1)
 })
 
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true })
+
+  test('draws the new heading\'s ring only when the keyboard navigated', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const discover = page.getByRole('banner').getByRole('link', { name: 'Discover', exact: true })
+    const heading = page.getByRole('heading', { level: 1 })
+    const marked = () => heading.evaluate(el => el.matches(':focus-visible'))
+
+    await page.goto('/gifts')
+    await discover.tap()
+    await expect(page).toHaveURL(/\/discover$/)
+    await expect(heading).toBeFocused()
+    expect(await marked()).toBe(false)
+
+    await page.goto('/gifts')
+    await discover.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/discover$/)
+    await expect(heading).toBeFocused()
+    expect(await marked()).toBe(true)
+  })
+})
+
 test('the footer links to the privacy page, the source, the author and the host', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/gifts')
