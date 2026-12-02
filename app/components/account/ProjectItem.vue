@@ -17,11 +17,15 @@ const id = useId()
 const showOthers = ref(false)
 const give = inject(DISCOVER_GIVE, null)
 
-/** The named account, when a present can be given to it through the dialog. */
-function giftable(login: string) {
+/**
+ * Each account the project names, with the person to give a present to through the dialog, when
+ * the row can offer one.
+ */
+const named = computed(() => props.project.sponsorLogins.map((login) => {
   const person = props.people.find(p => p.login.toLowerCase() === login.toLowerCase())
-  return give && props.signedIn && person && person.id !== null && person.hasSponsorsListing && person.acceptsGifts !== false ? person : null
-}
+  const giftable = give && props.signedIn && person && person.id !== null && person.hasSponsorsListing && person.acceptsGifts !== false ? person : null
+  return { login, giftable }
+}))
 
 function openGive(person: RankedPerson, event: MouseEvent) {
   give?.open({ id: person.id!, login: person.login, type: person.type, avatarUrl: person.avatarUrl }, event.currentTarget as HTMLElement)
@@ -78,21 +82,21 @@ function platformName(platform: string) {
       class="funding"
     >
       <li
-        v-for="login in project.sponsorLogins"
-        :key="login"
+        v-for="account in named"
+        :key="account.login"
       >
         <button
-          v-if="giftable(login)"
+          v-if="account.giftable"
           type="button"
           class="link"
           aria-haspopup="dialog"
-          @click="openGive(giftable(login)!, $event)"
+          @click="openGive(account.giftable, $event)"
         >
-          Give a present to {{ login }}
+          Give a present to {{ account.login }}
         </button><a
           v-else
-          :href="sponsorsUrl(login)"
-        >Sponsor {{ login }} on GitHub</a>, named by the project
+          :href="sponsorsUrl(account.login)"
+        >Sponsor {{ account.login }} on GitHub</a>, named by the project
       </li>
       <li
         v-for="link in project.otherFunding"

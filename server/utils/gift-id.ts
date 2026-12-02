@@ -78,15 +78,16 @@ export function resolveGiftIdSecret(configured: unknown, dev: boolean): string {
   if (typeof configured === 'string' && configured.length >= MIN_GIFT_ID_SECRET_LENGTH) {
     return configured
   }
+  const state = typeof configured === 'string' && configured.length > 0 ? `${configured.length} characters long` : 'not set'
   if (!dev) {
     throw createError({
       status: 500,
-      message: `\`NUXT_GIFT_ID_SECRET\` is not set. Set it to at least ${MIN_GIFT_ID_SECRET_LENGTH} characters, for example with \`openssl rand -base64 32\`.`,
+      message: `\`NUXT_GIFT_ID_SECRET\` is ${state}. Set it to at least ${MIN_GIFT_ID_SECRET_LENGTH} characters, for example with \`openssl rand -base64 32\`.`,
     })
   }
   if (!generatedSecret) {
     generatedSecret = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('')
-    console.warn('[gift-id] `NUXT_GIFT_ID_SECRET` is not set, so a throwaway secret is used for this process.')
+    console.warn(`[gift-id] \`NUXT_GIFT_ID_SECRET\` is ${state}, so a throwaway secret is used for this process.`)
   }
   return generatedSecret
 }

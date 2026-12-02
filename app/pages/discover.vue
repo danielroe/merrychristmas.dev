@@ -628,9 +628,8 @@ function formatTime(iso: string | null) {
         >
           People and organisations
         </h3>
-        <template v-if="failedEmpty" />
         <div
-          v-else-if="listedPeople.length === 0 && list.settled.value"
+          v-if="!failedEmpty && listedPeople.length === 0 && list.settled.value"
           class="empty frame"
         >
           <TreeStatIcon
@@ -645,7 +644,7 @@ function formatTime(iso: string | null) {
           </p>
         </div>
         <TransitionGroup
-          v-else
+          v-else-if="!failedEmpty"
           ref="peopleList"
           tag="ol"
           :name="list.settled.value ? 'settle' : 'stream'"

@@ -4,8 +4,8 @@ import type { Gift, GiftParty } from '#shared/types/gift'
 import type { AccountSponsorship } from '#shared/utils/account/types'
 import { retryAfterMs, trackSponsorshipsRead } from '~/utils/sponsorships-read'
 import { useSponsorshipsRead } from '~/composables/useSponsorshipsRead'
-import { createSponsorshipWatch } from '~/composables/useDiscoverWatch'
-import type { SponsorshipWatch, WatchOutcome, WatchState } from '~/composables/useDiscoverWatch'
+import { createSponsorshipWatch } from '~/utils/sponsorship-watch'
+import type { SponsorshipWatch, WatchOutcome, WatchState } from '~/utils/sponsorship-watch'
 
 /**
  * - `explain`: what happens, and the link to GitHub Sponsors.

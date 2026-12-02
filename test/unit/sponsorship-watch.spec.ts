@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createSponsorshipWatch, WATCH_DELAYS_MS, WATCH_LIMIT_MS, WATCH_SLOW_MAX_MS } from '../../app/composables/useDiscoverWatch'
-import type { WatchOutcome, WatchState } from '../../app/composables/useDiscoverWatch'
+import { createSponsorshipWatch, WATCH_DELAYS_MS, WATCH_LIMIT_MS, WATCH_SLOW_MAX_MS } from '../../app/utils/sponsorship-watch'
+import type { WatchOutcome, WatchState } from '../../app/utils/sponsorship-watch'
 
 function setup(outcomes: () => WatchOutcome = () => ({ type: 'none' })) {
   let active = true

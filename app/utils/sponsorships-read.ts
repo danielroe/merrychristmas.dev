@@ -1,4 +1,4 @@
-import { WATCH_DELAYS_MS, WATCH_SLOW_MAX_MS } from '../composables/useDiscoverWatch'
+import { WATCH_DELAYS_MS, WATCH_SLOW_MAX_MS } from './sponsorship-watch'
 
 /** The last read of the signed-in user's sponsorships, from any page. */
 export interface SponsorshipsRead {

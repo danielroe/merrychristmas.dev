@@ -6,6 +6,11 @@ const GONE_KEY = 'merrychristmas:gone'
 /** How long a gift this tab added is drawn while the shared tree does not have it yet. */
 const ADDED_MS = 60_000
 
+/**
+ * This tab's view of the visitor's own gifts, held at module scope because a browser has one
+ * session and one of each of these. A server has several visitors at once, so nothing here may be
+ * read or written during SSR: every exported function returns before it is.
+ */
 const changes = new Set<Promise<unknown>>()
 /** Gifts this tab placed or made public, with when the server confirmed each, until the shared tree has them. */
 const added = new Map<string, number>()
@@ -81,7 +86,7 @@ export function forgetOnTree(account: number | undefined, gifts: readonly (reado
 
 /** Whether a change to the visitor's gifts is still waiting for the server. */
 export function treeChanging(): boolean {
-  return changes.size > 0
+  return import.meta.server ? false : changes.size > 0
 }
 
 /** Waits for every tracked change. Resolves to whether there were any. */
@@ -106,6 +111,7 @@ export function useTreeMine() {
 
   /** Resolves once the visitor's last changes have been answered and their gifts read again. */
   async function settle() {
+    if (import.meta.server) return
     if (await changesSettled()) await refresh()
     else if (status.value === 'pending') {
       await new Promise<void>((resolve) => {
@@ -124,6 +130,7 @@ export function useTreeMine() {
   })
 
   function merge(snapshot: TreeSnapshot): TreeSnapshot {
+    if (import.meta.server) return snapshot
     const onTree = new Set([...snapshot.presents, ...snapshot.ornaments])
     const now = Date.now()
     for (const [id, at] of added) {

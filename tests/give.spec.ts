@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Locator, Page, Request } from '@playwright/test'
-import { WATCH_DELAYS_MS } from '../app/composables/useDiscoverWatch'
+import { WATCH_DELAYS_MS } from '../app/utils/sponsorship-watch'
 import { api, fakeGitHubServer, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('give')

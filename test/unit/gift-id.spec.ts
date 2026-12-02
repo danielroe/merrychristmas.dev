@@ -58,6 +58,11 @@ describe('resolveGiftIdSecret', () => {
     }
   })
 
+  it('accepts a 32-character secret and refuses a shorter one, saying how long it is', () => {
+    expect(resolveGiftIdSecret('a'.repeat(32), false)).toBe('a'.repeat(32))
+    expect(() => resolveGiftIdSecret('a'.repeat(31), false)).toThrow('`NUXT_GIFT_ID_SECRET` is 31 characters long. Set it to at least 32 characters')
+  })
+
   it('generates one throwaway secret per process in development', () => {
     const first = resolveGiftIdSecret(undefined, true)
     expect(first).toMatch(/^[0-9a-f]{64}$/)
