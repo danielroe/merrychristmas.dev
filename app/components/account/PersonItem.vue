@@ -58,42 +58,8 @@ const MAX_REPOS_SHOWN = 3
 const shownRepos = computed(() => props.person.repos.slice(0, MAX_REPOS_SHOWN))
 const moreRepos = computed(() => props.person.repos.length - shownRepos.value.length)
 
-/**
- * How far the action labels are shortened to fit on one line, the login then left to the accessible
- * name: 0 keeps both whole, 1 shortens the ornament action, 2 shortens both.
- */
-const shortened = ref(0)
+/** The login shows in the row, so the button label stays short and the accessible name carries it. */
 const giveLabel = computed(() => given.value ? `Your present for ${props.person.login}` : `Give a present to ${props.person.login}`)
-
-function fits(element: HTMLElement, level: number) {
-  for (const rest of element.querySelectorAll<HTMLElement>('.label-rest')) {
-    const hidden = level === 2 || (level === 1 && !!rest.closest('.hang'))
-    rest.style.display = hidden ? 'none' : 'inline'
-  }
-  const wraps = [...element.querySelectorAll<HTMLElement>('.label')].some(label => label.offsetHeight > Number.parseFloat(getComputedStyle(label).lineHeight) * 1.5)
-  const style = getComputedStyle(element)
-  if (wraps || style.flexWrap !== 'nowrap') return !wraps
-  const items = [...element.children] as HTMLElement[]
-  const needed = items.reduce((sum, item) => sum + item.offsetWidth, 0) + Math.max(0, items.length - 1) * (Number.parseFloat(style.columnGap) || 0)
-  return needed <= element.clientWidth + 1
-}
-
-function measure() {
-  const element = actions.value
-  if (!element) return
-  let level = 0
-  while (level < 2 && !fits(element, level)) level++
-  for (const rest of element.querySelectorAll<HTMLElement>('.label-rest')) rest.style.display = ''
-  shortened.value = level
-}
-
-let observer: ResizeObserver | undefined
-onMounted(() => {
-  measure()
-  observer = new ResizeObserver(() => measure())
-  if (actions.value) observer.observe(actions.value)
-})
-onBeforeUnmount(() => observer?.disconnect())
 
 async function onHung(giftId: string, anonymous: boolean) {
   hung.value = { id: giftId, anonymous }
@@ -146,7 +112,6 @@ async function onHung(giftId: string, anonymous: boolean) {
       <p
         ref="actions"
         class="actions"
-        :class="{ 'actions--short-ornament': shortened >= 1, 'actions--short-all': shortened === 2 }"
         :style="actionsHeight ? { minHeight: `${actionsHeight}px` } : undefined"
       >
         <template
@@ -163,9 +128,9 @@ async function onHung(giftId: string, anonymous: boolean) {
             class="button"
             :class="{ 'sponsor--reserved': !person.hasSponsorsListing, 'button--primary': !given, 'sponsor--given': given }"
             aria-haspopup="dialog"
-            :aria-label="shortened === 2 ? giveLabel : undefined"
+            :aria-label="giveLabel"
             @click="openGive"
-          ><TreeStatIcon icon="present" /><span class="label">{{ given ? 'Your present' : 'Give a present' }}<span class="label-rest">{{ given ? ' for ' : ' to ' }}{{ person.login }}</span></span></button><a
+          ><TreeStatIcon icon="present" />{{ given ? 'Your present' : 'Give a present' }}</button><a
             v-else
             class="button"
             :class="{ 'sponsor--reserved': !person.hasSponsorsListing }"
@@ -198,11 +163,11 @@ async function onHung(giftId: string, anonymous: boolean) {
               :class="{ 'hang--reserved': !canHang }"
               :aria-expanded="open"
               :aria-controls="`${id}-form`"
-              :aria-label="shortened >= 1 ? `Hang an ornament for ${person.login}` : undefined"
+              :aria-label="`Hang an ornament for ${person.login}`"
               @click="open = !open"
             >
               <TreeStatIcon icon="ornament" />
-              <span class="label">Hang an ornament<span class="label-rest"> for {{ person.login }}</span></span>
+              Hang an ornament
             </button>
           </template>
         </template>
@@ -314,11 +279,6 @@ async function onHung(giftId: string, anonymous: boolean) {
 .actions .button :deep(.tree-stat-icon) {
   width: auto;
   height: auto;
-}
-
-.actions--short-ornament .hang .label-rest,
-.actions--short-all .label-rest {
-  display: none;
 }
 
 .actions {

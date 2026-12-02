@@ -252,9 +252,11 @@ test('scans a repository and ranks the people behind it', async ({ page }) => {
   await expect(people.locator(':scope > li p:first-child > a')).toHaveText(['maintainer-one', 'maintainer-two', 'tiny-org', 'helper', 'patchy-dev'])
   const give = people.getByRole('button', { name: 'Give a present to maintainer-one', exact: true })
   await expect(give).toHaveAttribute('aria-haspopup', 'dialog')
-  await expect(give).toHaveText('Give a present to maintainer-one')
+  await expect(give).toHaveText('Give a present')
   await expect(people.getByRole('listitem').filter({ hasText: 'tiny-org' })).toContainText('Named by the project')
   await expect(people.getByText('busy-script')).toHaveCount(0)
+  const labels = await people.locator(':scope > li .actions button').evaluateAll(buttons => buttons.map(button => (button as HTMLElement).innerText.replace(/\s+/g, ' ').trim()))
+  expect(new Set(labels)).toEqual(new Set(['Give a present', 'Hang an ornament']))
 
   const projects = page.getByRole('list', { name: 'Projects' })
   const core = projects.getByRole('listitem').filter({ hasText: 'one/core' }).first()
@@ -296,7 +298,7 @@ test('reflows at 320 CSS pixels without horizontal scrolling', async ({ page }) 
   const links = await page.getByRole('list', { name: 'People and organisations' }).getByRole('button', { name: /^Give a present to / }).all()
   expect(links.length).toBeGreaterThan(0)
   for (const link of links) {
-    await expect(link).toHaveText(/^Give a present to /)
+    await expect(link).toHaveText('Give a present')
     expect(await link.evaluate(element => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= 320)).toBe(true)
   }
 })

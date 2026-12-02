@@ -82,7 +82,8 @@ describe('the present action on a discovered person', () => {
 
   it('opens the giving dialog for someone with a Sponsors listing', async () => {
     const { wrapper, opened } = await mountGiving({ ...named, id: 7, hasSponsorsListing: true })
-    const button = wrapper.findAll('button').find(b => b.text() === 'Give a present to frosty-org')!
+    const button = wrapper.findAll('button').find(b => b.text() === 'Give a present')!
+    expect(button.attributes('aria-label')).toBe('Give a present to frosty-org')
     expect(button.attributes('aria-haspopup')).toBe('dialog')
     await button.trigger('click')
     expect(opened).toEqual([{ id: 7, login: 'frosty-org', type: 'User', avatarUrl: '/a.png' }])
@@ -103,6 +104,7 @@ describe('the present action on a discovered person', () => {
 
   it('says in place that the present was given', async () => {
     const { wrapper } = await mountGiving({ ...named, id: 7, hasSponsorsListing: true }, 'placed')
-    expect(wrapper.findAll('button').map(b => b.text())).toContain('Your present for frosty-org')
+    const button = wrapper.findAll('button').find(b => b.text() === 'Your present')!
+    expect(button.attributes('aria-label')).toBe('Your present for frosty-org')
   })
 })
