@@ -93,3 +93,9 @@ pnpm build     # build for production
 pnpm preview   # preview the production build locally
 pnpm generate  # check that every page prerenders; the site itself needs a server
 ```
+
+## License
+
+Made with ❤️
+
+Published under [MIT License](./LICENCE).
