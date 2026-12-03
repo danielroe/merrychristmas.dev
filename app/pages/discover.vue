@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LocationQuery } from 'vue-router'
 import type { AccountRepo, RepoManifest } from '#shared/utils/account/types'
 import { selectPackages } from '#shared/utils/discovery/lockfile/select'
 import type { ParsedPackage } from '#shared/utils/discovery/lockfile/types'
@@ -20,7 +21,7 @@ const ANIMATED_SETTLE_ROWS = 100
 const route = useRoute()
 const router = useRouter()
 const { loggedIn } = useUserSession()
-const { data: repos, error: reposError } = useFetch<AccountRepo[]>('/api/account/repos', {
+const { data: repos, error: reposError, status: reposStatus } = useFetch<AccountRepo[]>('/api/account/repos', {
   key: 'account-repos',
   server: false,
   immediate: loggedIn.value,
@@ -29,19 +30,9 @@ const { data: repos, error: reposError } = useFetch<AccountRepo[]>('/api/account
 })
 
 const message = ref('')
-const selectedRepo = ref('')
-const repoQuery = ref('')
-const repoNames = computed(() => repos.value.map(repo => `${repo.owner}/${repo.name}`))
-const matchingRepos = computed(() => {
-  const query = repoQuery.value.trim().toLowerCase()
-  return query ? repoNames.value.filter(name => name.toLowerCase().includes(query)) : repoNames.value
-})
-
-watch(matchingRepos, (matches) => {
-  if (repoQuery.value.trim() && !matches.includes(selectedRepo.value)) {
-    selectedRepo.value = matches[0] ?? ''
-  }
-})
+const repoQuery = ref(typeof route.query.repo === 'string' ? route.query.repo : '')
+const repoListLoading = computed(() => reposStatus.value === 'idle' || reposStatus.value === 'pending')
+const repoListError = computed(() => reposError.value ? useAccountErrorMessage(reposError.value, 'Your repositories could not be listed.') : '')
 const pasted = ref('')
 const files = useTemplateRef('files')
 const sourceError = ref('')
@@ -54,6 +45,33 @@ const scanSource = ref('')
 
 const scan = useDiscoverScan()
 const list = useDiscoverList(scan)
+const step = computed<'choose' | 'people'>(() => route.query.step === 'people' ? 'people' : 'choose')
+const hasScan = computed(() => scan.state.value !== 'idle')
+const resumeRepo = computed(() => typeof route.query.repo === 'string' ? route.query.repo : '')
+const peopleStepNote = computed(() => scan.state.value === 'scanning'
+  ? 'Scanning…'
+  : scan.state.value === 'done' ? 'Results ready' : scan.state.value === 'failed' ? 'Stopped' : '')
+const chooseHeading = useTemplateRef<HTMLElement>('chooseHeading')
+const peopleHeading = useTemplateRef<HTMLElement>('peopleHeading')
+
+watch(step, async (next) => {
+  if (route.name !== 'discover') {
+    return
+  }
+  await nextTick()
+  const heading = next === 'people' ? peopleHeading.value : chooseHeading.value
+  heading?.focus()
+})
+
+watch(() => route.query.repo, (repo) => {
+  if (typeof repo === 'string') {
+    repoQuery.value = repo
+  }
+})
+
+watch(repoQuery, () => {
+  sourceError.value = ''
+})
 const results = useTemplateRef('results')
 const peopleList = useTemplateRef<{ $el: HTMLElement }>('peopleList')
 const peopleElement = computed(() => peopleList.value?.$el)
@@ -184,7 +202,7 @@ function settleAnchor(): HTMLElement | null {
     return null
   }
   const active = document.activeElement
-  if (active instanceof HTMLElement && section.contains(active) && !people?.contains(active)) {
+  if (active instanceof HTMLElement && active.getBoundingClientRect().bottom > 0 && section.contains(active) && !people?.contains(active)) {
     return active
   }
   for (const child of section.querySelectorAll(':scope > :not(.visually-hidden)')) {
@@ -222,8 +240,30 @@ watch(scannedCount, (count) => {
   }
 })
 
+async function openPeople(repo?: string | null) {
+  const current = router.currentRoute.value
+  const query: LocationQuery = { ...current.query, step: 'people' }
+  if (repo === null) {
+    delete query.repo
+  }
+  else if (repo) {
+    query.repo = repo
+  }
+  delete query.give
+  await router.push({ path: current.path, query, hash: current.hash })
+}
+
+async function goToChoose() {
+  const current = router.currentRoute.value
+  const query: LocationQuery = { ...current.query }
+  delete query.step
+  delete query.repo
+  delete query.give
+  await router.push({ path: current.path, query, hash: current.hash })
+}
+
 /** Reads the packages from `sources` in the browser and scans them at once. */
-async function scanParsed(sources: DiscoverParseRequest['sources'], source: string) {
+async function scanParsed(sources: DiscoverParseRequest['sources'], source: string, repo: string | null = null) {
   const parsed = await parseDiscoverSources({ sources })
   if (parsed.packages.length === 0) {
     sourceError.value = 'No packages were found in that file.'
@@ -237,20 +277,24 @@ async function scanParsed(sources: DiscoverParseRequest['sources'], source: stri
     ? `Scanning ${MAX_SCAN_PACKAGES} of the ${total} packages in ${source}, direct dependencies first. This can take a minute or two.`
     : `Scanning ${count(total, 'package', 'packages')} from ${source}. This can take a minute or two.`
   void startScan()
+  await openPeople(repo)
+  await nextTick()
+  peopleHeading.value?.focus()
 }
 
-async function readRepo() {
+async function readRepo(name: string) {
   sourceError.value = ''
-  const [owner, name] = selectedRepo.value.split('/')
-  if (!owner || !name) {
-    sourceError.value = 'Choose one of your repositories first.'
+  repoQuery.value = name
+  const [owner, repoName] = name.split('/')
+  if (!owner || !repoName) {
+    sourceError.value = 'Type a repository as owner/name.'
     return
   }
   if (reading.value) return
   reading.value = true
   try {
-    const found = await $fetch<RepoManifest[]>(`/api/account/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/manifests`)
-    await scanParsed(found, `${owner}/${name}`)
+    const found = await $fetch<RepoManifest[]>(`/api/account/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/manifests`)
+    await scanParsed(found, `${owner}/${repoName}`, `${owner}/${repoName}`)
   }
   catch (error) {
     sourceError.value = error instanceof Error && error.name === 'ManifestParseError'
@@ -260,12 +304,6 @@ async function readRepo() {
   finally {
     reading.value = false
   }
-}
-
-/** Enter in the repository search reads the first match, except when it is finishing an IME composition. */
-function readRepoFromSearch(event: KeyboardEvent) {
-  if (event.isComposing) return
-  void readRepo()
 }
 
 async function readPasted() {
@@ -305,8 +343,10 @@ async function startScan() {
 watch(() => scan.state.value, (state) => {
   if (state === 'failed' && scan.repos.value.length === 0) {
     message.value = scan.failure.value ?? 'The scan failed.'
+    if (step.value === 'choose') announce(message.value)
+    return
   }
-  else if (state === 'done' && settling.inUse()) {
+  if ((state === 'done' || state === 'failed') && (settling.inUse() || step.value === 'choose')) {
     announce(finishedMessage())
   }
 })
@@ -330,7 +370,10 @@ function formatTime(iso: string | null) {
 
 <template>
   <div class="page discover">
-    <header class="hero">
+    <header
+      class="hero"
+      :class="{ 'hero--compact': step === 'people' }"
+    >
       <DiscoverLights
         class="hero__lights"
         :bulbs="BULBS"
@@ -344,12 +387,6 @@ function formatTime(iso: string | null) {
         Find who looked after your dependencies this year, and thank them with a present or an ornament.
       </p>
     </header>
-    <p
-      role="status"
-      class="status frame"
-    >
-      {{ message }}
-    </p>
 
     <template v-if="!loggedIn">
       <ol
@@ -385,11 +422,85 @@ function formatTime(iso: string | null) {
     </template>
 
     <template v-else>
+      <nav
+        class="steps"
+        aria-label="Progress"
+      >
+        <ol>
+          <li :aria-current="step === 'choose' ? 'step' : undefined">
+            <button
+              v-if="step === 'people'"
+              type="button"
+              class="step"
+              @click="goToChoose"
+            >
+              <span
+                class="step__number"
+                aria-hidden="true"
+              >1</span>
+              <span class="step__label">Choose what to scan</span>
+            </button>
+            <span
+              v-else
+              class="step"
+            >
+              <span
+                class="step__number"
+                aria-hidden="true"
+              >1</span>
+              <span class="step__label">Choose what to scan</span>
+            </span>
+          </li>
+          <li :aria-current="step === 'people' ? 'step' : undefined">
+            <button
+              v-if="step === 'choose' && hasScan"
+              type="button"
+              class="step"
+              @click="openPeople()"
+            >
+              <span
+                class="step__number"
+                aria-hidden="true"
+              >2</span>
+              <span class="step__label">The people behind it</span>
+              <span
+                v-if="peopleStepNote"
+                class="step__note"
+              >{{ peopleStepNote }}</span>
+            </button>
+            <span
+              v-else
+              class="step"
+              :class="{ 'step--todo': !hasScan }"
+            >
+              <span
+                class="step__number"
+                aria-hidden="true"
+              >2</span>
+              <span class="step__label">The people behind it</span>
+              <span
+                v-if="!hasScan"
+                class="step__note"
+              >Not started</span>
+              <span
+                v-else-if="peopleStepNote"
+                class="step__note"
+              >{{ peopleStepNote }}</span>
+            </span>
+          </li>
+        </ol>
+      </nav>
+
       <section
-        class="choose"
+        v-if="step === 'choose'"
+        class="choose step-panel"
         aria-labelledby="source-heading"
       >
-        <h2 id="source-heading">
+        <h2
+          id="source-heading"
+          ref="chooseHeading"
+          tabindex="-1"
+        >
           Choose what to scan
         </h2>
         <p class="status frame noscript-note">
@@ -405,72 +516,25 @@ function formatTime(iso: string | null) {
         </p>
 
         <div class="sources">
-          <form
-            class="source source--repo frame"
+          <section
+            class="source frame"
             aria-labelledby="repo-heading"
-            @submit.prevent="readRepo"
           >
             <h3 id="repo-heading">
-              One of your public repositories
+              A repository
             </h3>
             <p class="hint">
-              Its lockfile is read through GitHub.
+              Read through GitHub, public repositories only.
             </p>
-            <p v-if="reposError">
-              {{ useAccountErrorMessage(reposError, 'Your repositories could not be listed.') }}
-            </p>
-            <p class="field">
-              <label for="repo-search">Search your repositories</label>
-              <input
-                id="repo-search"
-                v-model="repoQuery"
-                type="search"
-                name="repo-search"
-                aria-describedby="repo-search-count"
-                aria-controls="repo"
-                autocomplete="off"
-                autocorrect="off"
-                autocapitalize="none"
-                spellcheck="false"
-                @keydown.enter.prevent="readRepoFromSearch"
-              >
-              <span
-                id="repo-search-count"
-                class="hint"
-                aria-live="polite"
-              >
-                <template v-if="repoQuery.trim()">{{ matchingRepos.length }} of {{ repoNames.length }} repositories match.</template>
-              </span>
-            </p>
-            <p class="field">
-              <label for="repo">Repository</label>
-              <select
-                id="repo"
-                v-model="selectedRepo"
-                name="repo"
-              >
-                <option value="">
-                  {{ repoQuery.trim() && matchingRepos.length === 0 ? 'No repositories match' : 'Choose a repository' }}
-                </option>
-                <option
-                  v-for="name in matchingRepos"
-                  :key="name"
-                  :value="name"
-                >
-                  {{ name }}
-                </option>
-              </select>
-            </p>
-            <p>
-              <button
-                type="submit"
-                class="button button--primary"
-                :aria-disabled="reading ? 'true' : undefined"
-              >
-                Scan this repository
-              </button>
-            </p>
-          </form>
+            <DiscoverRepoPicker
+              v-model="repoQuery"
+              :repos="repos"
+              :loading="repoListLoading"
+              :repos-error="repoListError"
+              :busy="reading"
+              @scan="readRepo"
+            />
+          </section>
 
           <form
             class="source frame"
@@ -526,172 +590,240 @@ function formatTime(iso: string | null) {
       </section>
 
       <section
-        v-if="scan.state.value !== 'idle'"
+        v-else
         ref="results"
-        class="results"
+        class="results step-panel"
         aria-labelledby="results-heading"
       >
-        <h2 id="results-heading">
-          The people behind it
-        </h2>
-        <div
-          class="progress frame"
-          :class="{ 'progress--done': ended }"
-        >
-          <DiscoverLights
-            class="progress__lights"
-            :bulbs="BULBS"
-            :lit="litBulbs"
-          />
-          <div class="progress__counts">
-            <template v-if="scan.state.value === 'scanning' || scan.repoTotal.value > 0">
-              <label for="scan-progress">
-                <template v-if="scan.repoTotal.value > 0">Scanned {{ scannedCount }} of {{ scan.repoTotal.value }} repositories</template>
-                <template v-else>Finding the repositories</template>
-              </label>
-              <progress
-                id="scan-progress"
-                class="visually-hidden"
-                :max="scan.repoTotal.value || undefined"
-                :value="scan.repoTotal.value ? scannedCount : undefined"
-              />
-            </template>
-            <p
-              v-if="!failedEmpty && !list.settled.value"
-              class="progress__found"
-              aria-hidden="true"
-            >
-              {{ count(listedPeople.length, 'person', 'people') }} so far
-            </p>
-          </div>
-          <p
-            v-if="list.settled.value && settledSummary"
-            class="progress__summary"
+        <div class="results__head">
+          <h2
+            id="results-heading"
+            ref="peopleHeading"
+            tabindex="-1"
           >
-            {{ settledSummary }}
-          </p>
-          <div class="progress__packages">
-            <p>
-              {{ count(packages.length, 'package', 'packages') }}, {{ directCount }} of them direct {{ directCount === 1 ? 'dependency' : 'dependencies' }}.
-              <template v-if="packages.length > MAX_SCAN_PACKAGES">
-                A scan covers up to {{ MAX_SCAN_PACKAGES }} packages, so only the first {{ MAX_SCAN_PACKAGES }} are scanned, direct dependencies first.
-              </template>
-            </p>
-            <p v-if="onlyPackageJson">
-              A package.json only lists direct dependencies. Add the lockfile to scan the whole tree.
-            </p>
-            <p v-else-if="missingDirect">
-              This lockfile does not say which packages are direct dependencies. Add the package.json to rank them first.
-            </p>
-          </div>
-          <div class="progress__notes">
-            <p
-              v-if="!list.settled.value && !stopMessage"
-              class="progress__note"
-            >
-              {{ PROGRESS_NOTES[0] }}
-            </p>
-            <p
-              class="progress__note"
-              role="alert"
-            >
-              {{ stopMessage }}
-            </p>
-            <template v-if="!list.settled.value">
-              <p
-                v-for="note in PROGRESS_NOTES"
-                :key="note"
-                class="progress__note progress__sizer"
-                aria-hidden="true"
-              >
-                {{ note }}
-              </p>
-            </template>
-          </div>
-        </div>
-        <p
-          class="visually-hidden"
-          aria-live="polite"
-        >
-          {{ announcement }}
-        </p>
-        <p
-          v-if="scan.unresolved.value.length > 0"
-          class="results__aside"
-        >
-          {{ scan.unresolved.value.length }} packages have no GitHub repository, so they are not included.
-        </p>
-
-        <h3
-          v-if="!failedEmpty"
-          id="people-heading"
-        >
-          People and organisations
-        </h3>
-        <div
-          v-if="!failedEmpty && listedPeople.length === 0 && list.settled.value"
-          class="empty frame"
-        >
-          <TreeStatIcon
-            icon="ornament"
-            :scale="3"
-          />
-          <p>
-            Nobody has committed to these repositories in the last year.
-            <template v-if="onlyPackageJson">
-              A lockfile covers every dependency, not just the direct ones, so it may find more people.
-            </template>
-          </p>
-        </div>
-        <TransitionGroup
-          v-else-if="!failedEmpty"
-          ref="peopleList"
-          tag="ol"
-          :name="list.settled.value ? 'settle' : 'stream'"
-          :move-class="animatedSettle ? undefined : 'settle-at-once'"
-          class="items"
-          aria-labelledby="people-heading"
-        >
-          <AccountPersonItem
-            v-for="{ person, listingPending } in listedPeople.slice(0, shownPeople)"
-            :key="person.login"
-            :person="person"
-            :listing-pending="listingPending"
-            :steady="steady"
-            :signed-in="loggedIn"
-            @hung="onHung"
-          />
-        </TransitionGroup>
-        <p v-if="listedPeople.length > shownPeople">
+            The people behind it
+          </h2>
           <button
             type="button"
             class="button"
-            @click="shownPeople += PAGE_SIZE"
+            @click="goToChoose"
           >
-            Show {{ Math.min(PAGE_SIZE, listedPeople.length - shownPeople) }} more people
+            Scan something else
           </button>
-        </p>
-
-        <template v-if="list.settled.value && list.projects.value.length > 0">
-          <h3 id="projects-heading">
-            Projects
-          </h3>
-          <ul
-            class="items items--projects"
-            aria-labelledby="projects-heading"
+        </div>
+        <template v-if="!hasScan">
+          <div class="empty frame">
+            <TreeStatIcon
+              icon="light"
+              :scale="3"
+            />
+            <div class="empty__body">
+              <p>Nothing is being scanned right now.</p>
+              <p
+                v-if="resumeRepo"
+                class="empty__actions"
+              >
+                <button
+                  type="button"
+                  class="button button--primary"
+                  :aria-disabled="reading ? 'true' : undefined"
+                  @click="readRepo(resumeRepo)"
+                >
+                  {{ reading ? 'Reading the repository…' : `Scan ${resumeRepo}` }}
+                </button>
+                <button
+                  type="button"
+                  class="button"
+                  @click="goToChoose"
+                >
+                  Choose something else
+                </button>
+              </p>
+              <p v-else>
+                <button
+                  type="button"
+                  class="button button--primary"
+                  @click="goToChoose"
+                >
+                  Choose what to scan
+                </button>
+              </p>
+              <p
+                v-if="sourceError"
+                class="error"
+                role="alert"
+              >
+                {{ sourceError }}
+              </p>
+            </div>
+          </div>
+        </template>
+        <template v-else>
+          <p
+            role="status"
+            class="status frame"
           >
-            <AccountProjectItem
-              v-for="project in list.projects.value"
-              :key="project.repo"
-              :project="project"
-              :people="scan.ranking.value.people"
+            {{ message }}
+          </p>
+          <div
+            class="progress frame"
+            :class="{ 'progress--done': ended }"
+          >
+            <DiscoverLights
+              class="progress__lights"
+              :bulbs="BULBS"
+              :lit="litBulbs"
+            />
+            <div class="progress__counts">
+              <template v-if="scan.state.value === 'scanning' || scan.repoTotal.value > 0">
+                <label for="scan-progress">
+                  <template v-if="scan.repoTotal.value > 0">Scanned {{ scannedCount }} of {{ scan.repoTotal.value }} repositories</template>
+                  <template v-else>Finding the repositories</template>
+                </label>
+                <progress
+                  id="scan-progress"
+                  class="visually-hidden"
+                  :max="scan.repoTotal.value || undefined"
+                  :value="scan.repoTotal.value ? scannedCount : undefined"
+                />
+              </template>
+              <p
+                v-if="!failedEmpty && !list.settled.value"
+                class="progress__found"
+                aria-hidden="true"
+              >
+                {{ count(listedPeople.length, 'person', 'people') }} so far
+              </p>
+            </div>
+            <p
+              v-if="list.settled.value && settledSummary"
+              class="progress__summary"
+            >
+              {{ settledSummary }}
+            </p>
+            <div class="progress__packages">
+              <p>
+                {{ count(packages.length, 'package', 'packages') }}, {{ directCount }} of them direct {{ directCount === 1 ? 'dependency' : 'dependencies' }}.
+                <template v-if="packages.length > MAX_SCAN_PACKAGES">
+                  A scan covers up to {{ MAX_SCAN_PACKAGES }} packages, so only the first {{ MAX_SCAN_PACKAGES }} are scanned, direct dependencies first.
+                </template>
+              </p>
+              <p v-if="onlyPackageJson">
+                A package.json only lists direct dependencies. Add the lockfile to scan the whole tree.
+              </p>
+              <p v-else-if="missingDirect">
+                This lockfile does not say which packages are direct dependencies. Add the package.json to rank them first.
+              </p>
+            </div>
+            <div class="progress__notes">
+              <p
+                v-if="!list.settled.value && !stopMessage"
+                class="progress__note"
+              >
+                {{ PROGRESS_NOTES[0] }}
+              </p>
+              <p
+                class="progress__note"
+                role="alert"
+              >
+                {{ stopMessage }}
+              </p>
+              <template v-if="!list.settled.value">
+                <p
+                  v-for="note in PROGRESS_NOTES"
+                  :key="note"
+                  class="progress__note progress__sizer"
+                  aria-hidden="true"
+                >
+                  {{ note }}
+                </p>
+              </template>
+            </div>
+          </div>
+          <p
+            v-if="scan.unresolved.value.length > 0"
+            class="results__aside"
+          >
+            {{ scan.unresolved.value.length }} packages have no GitHub repository, so they are not included.
+          </p>
+
+          <h3
+            v-if="!failedEmpty"
+            id="people-heading"
+          >
+            People and organisations
+          </h3>
+          <div
+            v-if="!failedEmpty && listedPeople.length === 0 && list.settled.value"
+            class="empty frame"
+          >
+            <TreeStatIcon
+              icon="ornament"
+              :scale="3"
+            />
+            <p>
+              Nobody has committed to these repositories in the last year.
+              <template v-if="onlyPackageJson">
+                A lockfile covers every dependency, not just the direct ones, so it may find more people.
+              </template>
+            </p>
+          </div>
+          <TransitionGroup
+            v-else-if="!failedEmpty"
+            ref="peopleList"
+            tag="ol"
+            :name="list.settled.value ? 'settle' : 'stream'"
+            :move-class="animatedSettle ? undefined : 'settle-at-once'"
+            class="items"
+            aria-labelledby="people-heading"
+          >
+            <AccountPersonItem
+              v-for="{ person, listingPending } in listedPeople.slice(0, shownPeople)"
+              :key="person.login"
+              :person="person"
+              :listing-pending="listingPending"
+              :steady="steady"
               :signed-in="loggedIn"
               @hung="onHung"
             />
-          </ul>
+          </TransitionGroup>
+          <p v-if="listedPeople.length > shownPeople">
+            <button
+              type="button"
+              class="button"
+              @click="shownPeople += PAGE_SIZE"
+            >
+              Show {{ Math.min(PAGE_SIZE, listedPeople.length - shownPeople) }} more people
+            </button>
+          </p>
+
+          <template v-if="list.settled.value && list.projects.value.length > 0">
+            <h3 id="projects-heading">
+              Projects
+            </h3>
+            <ul
+              class="items items--projects"
+              aria-labelledby="projects-heading"
+            >
+              <AccountProjectItem
+                v-for="project in list.projects.value"
+                :key="project.repo"
+                :project="project"
+                :people="scan.ranking.value.people"
+                :signed-in="loggedIn"
+                @hung="onHung"
+              />
+            </ul>
+          </template>
         </template>
       </section>
     </template>
+    <p
+      class="visually-hidden"
+      aria-live="polite"
+    >
+      {{ announcement }}
+    </p>
     <GiveDialog
       v-if="loggedIn"
       ref="giveDialog"
@@ -723,8 +855,105 @@ section > * {
   padding-top: 0.5rem;
 }
 
+.hero--compact {
+  gap: 0.5rem;
+}
+
+.hero--compact .hero__lead {
+  display: none;
+}
+
+.hero--compact .hero__lights {
+  margin-bottom: 0;
+}
+
 .hero__lights {
   margin-bottom: 0.5rem;
+}
+
+.steps ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.step {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid transparent;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  text-align: start;
+}
+
+button.step {
+  cursor: pointer;
+}
+
+button.step:hover {
+  color: var(--color-accent-strong);
+}
+
+.step__number {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid currentColor;
+  font-family: var(--font-label);
+  line-height: 1;
+}
+
+.step__label {
+  font-family: var(--font-label);
+  font-size: 1.125rem;
+  line-height: 1.2;
+}
+
+.step__note {
+  color: var(--color-accent-strong);
+  font-size: 0.75rem;
+}
+
+[aria-current='step'] .step {
+  color: var(--color-text);
+}
+
+[aria-current='step'] .step__number {
+  border-image: var(--border-primary);
+  border-image-slice: 2;
+  background: var(--color-accent);
+  color: var(--color-ink);
+}
+
+.step--todo .step__number {
+  border-style: dashed;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .step-panel {
+    animation: step-in 220ms ease-out both;
+  }
+}
+
+@keyframes step-in {
+  from {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
 }
 
 .hero__lead {
@@ -818,9 +1047,7 @@ h3 {
   font-weight: 700;
 }
 
-textarea,
-select,
-input[type='search'] {
+textarea {
   width: 100%;
   min-height: 2.75rem;
   padding: 0.375rem 0.75rem;
@@ -828,18 +1055,12 @@ input[type='search'] {
   border-radius: 0;
   background: var(--color-page);
   color: var(--color-text);
-  font-size: max(1rem, 1em);
-}
-
-textarea {
   font-family: ui-monospace, monospace;
   font-size: 0.875rem;
   resize: vertical;
 }
 
-textarea:focus-visible,
-select:focus-visible,
-input[type='search']:focus-visible {
+textarea:focus-visible {
   outline-offset: 0;
   border-color: var(--color-accent-strong);
 }
@@ -863,6 +1084,25 @@ input[type='file']::file-selector-button {
 
 .results {
   overflow-anchor: none;
+}
+
+.results__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.empty__body {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
 .progress {

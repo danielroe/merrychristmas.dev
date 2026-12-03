@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Locator, Page } from '@playwright/test'
-import { api, fakeGitHubServer, holdScans, signIn } from './support/fake-github'
+import { api, fakeGitHubServer, holdScans, scanRepo, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('pages')
 test.use({ nuxt: server.nuxt })
@@ -198,7 +198,7 @@ test('scans a pasted lockfile and hangs an ornament from the results', async ({ 
   const release = await holdScans(page)
   await scanFile.click()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scanning 3 packages from the pasted text. This can take a minute or two.')
-  await expect(scanFile).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'The people behind it' })).toBeFocused()
   await expect(page.getByText('3 packages, 2 of them direct dependencies.')).toBeVisible()
   release()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 3 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
@@ -220,6 +220,7 @@ test('scans a pasted lockfile and hangs an ornament from the results', async ({ 
   await expect(quiet.getByText('Your anonymous ornament for patchy-dev will appear on the tree within a few hours.')).toBeFocused()
   await expect(quiet.getByRole('link', { name: /View your ornament/ })).toHaveCount(0)
 
+  await page.getByRole('button', { name: 'Scan something else' }).click()
   await scanFile.click()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 3 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
   await expect(people.locator(':scope > li p:first-child > a')).toContainText(['maintainer-two'])
@@ -228,8 +229,7 @@ test('scans a pasted lockfile and hangs an ornament from the results', async ({ 
 test('leaves the accounts the visitor sponsors out of their scan, without saying so', async ({ page }) => {
   await signIn(page, 'alice')
   await page.goto('/discover')
-  await page.getByLabel('Repository').selectOption('alice/app')
-  await page.getByRole('button', { name: 'Scan this repository' }).click()
+  await scanRepo(page, 'alice/app')
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 2 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
   const people = page.getByRole('list', { name: 'People and organisations' })
   await expect(people.locator(':scope > li p:first-child > a')).toHaveText(['helper', 'patchy-dev'])
@@ -254,9 +254,8 @@ test('leaves the account that runs the scan out of it', async ({ page }) => {
 test('scans a repository and ranks the people behind it', async ({ page }) => {
   await signIn(page, 'dave')
   await page.goto('/discover')
-  await page.getByLabel('Repository').selectOption('dave/app')
   const release = await holdScans(page)
-  await page.getByRole('button', { name: 'Scan this repository' }).click()
+  await scanRepo(page, 'dave/app')
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scanning 3 packages from dave/app. This can take a minute or two.')
   release()
   await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 5 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
@@ -304,8 +303,7 @@ test('reflows at 320 CSS pixels without horizontal scrolling', async ({ page }) 
   }
   await signIn(page, 'dave')
   await page.goto('/discover')
-  await page.getByLabel('Repository').selectOption('dave/app')
-  await page.getByRole('button', { name: 'Scan this repository' }).click()
+  await scanRepo(page, 'dave/app')
   await expect(page.getByRole('main').getByRole('status')).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   const links = await page.getByRole('list', { name: 'People and organisations' }).getByRole('button', { name: /^Give a present to / }).all()

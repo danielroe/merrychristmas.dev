@@ -6,7 +6,7 @@ import { activeContributors, isBot } from '../../server/utils/discovery/contribu
 import { discover } from '../../server/utils/discovery/pipeline'
 import { rankDiscovery } from '../../shared/utils/discovery/rank'
 import { parseGitHubRepository } from '../../server/utils/discovery/repository'
-import { createGitHubClient, GitHubError } from '../../server/utils/github'
+import { createGitHubClient, GitHubError, GitHubRateLimitError } from '../../server/utils/github'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -357,6 +357,34 @@ describe('createGitHubClient', () => {
       fetch: async () => new Response(null, { status: 301, headers: { location: 'https://evil.example/steal' } }),
     })
     await expect(client.rest(['repos', 'a', 'b'])).rejects.toMatchObject({ status: 502 })
+  })
+
+  it('keeps the search rate limit apart from the core limit', async () => {
+    const urls: string[] = []
+    const client = createGitHubClient('gho_alice', {
+      fetch: async (input) => {
+        const url = String(input)
+        urls.push(url)
+        const search = url.includes('/search/')
+        return new Response(JSON.stringify(search ? { items: [] } : []), {
+          status: 200,
+          headers: {
+            'x-ratelimit-remaining': search ? '2' : '500',
+            'x-ratelimit-reset': '1700000000',
+            'x-ratelimit-resource': search ? 'search' : 'core',
+          },
+        })
+      },
+    })
+    await client.rest(['user', 'repos'])
+    await client.search(['repositories'], { query: { q: 'nuxt in:name is:public' } })
+    expect(urls).toEqual([
+      'https://api.github.com/user/repos',
+      'https://api.github.com/search/repositories?q=nuxt+in%3Aname+is%3Apublic',
+    ])
+    expect(client.limits.core?.remaining).toBe(500)
+    expect(client.limits.search?.remaining).toBe(2)
+    await expect(client.search(['repositories'])).rejects.toBeInstanceOf(GitHubRateLimitError)
   })
 
   it('follows a redirect for a renamed repository on api.github.com', async () => {

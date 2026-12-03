@@ -72,6 +72,13 @@ export async function signIn(page: Page, code: string) {
   await page.waitForURL(/\/me$/)
 }
 
+/** Fills the discover repository picker and starts the scan with Enter. */
+export async function scanRepo(page: Page, repo: string) {
+  const input = page.getByRole('combobox', { name: 'Repository' })
+  await input.fill(repo)
+  await input.press('Enter')
+}
+
 /** Holds every scan request until `release` is called, so the page can be checked while it scans. */
 export async function holdScans(page: Page) {
   let release!: () => void

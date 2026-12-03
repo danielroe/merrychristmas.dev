@@ -51,6 +51,8 @@ export interface FakeRepo {
   /** Files by path, such as `package.json` or `.github/FUNDING.yml`. */
   files?: Record<string, string>
   pushedAt?: string
+  /** Logins that can see the repository through a collaboration or an organisation, beyond its owner. */
+  access?: string[]
   /** Failures GitHub gives only to these logins, as a permission problem or an outage would. */
   failFor?: Record<string, {
     /** The repository's name and privacy in GraphQL. */
@@ -344,9 +346,29 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
     }
     if (method === 'GET' && segments[0] === 'user' && segments[1] === 'repos') {
       const repos = world.repos
-        .filter(r => r.owner.toLowerCase() === login.toLowerCase() && !r.isPrivate)
+        .filter(r => !r.isPrivate && (r.owner.toLowerCase() === login.toLowerCase() || r.access?.some(access => access.toLowerCase() === login.toLowerCase())))
         .map(r => ({ name: r.name, full_name: `${r.owner}/${r.name}`, owner: { login: r.owner }, private: false, pushed_at: r.pushedAt ?? null }))
       return json(repos, { headers })
+    }
+    if (method === 'GET' && segments[0] === 'search' && segments[1] === 'repositories') {
+      const raw = url.searchParams.get('q') ?? ''
+      const repoQualifier = /(?:^|\s)repo:(\S+)/.exec(raw)?.[1]?.toLowerCase()
+      const term = raw
+        .replace(/(?:^|\s)repo:\S+/g, '')
+        .replace(/(?:^|\s)is:public\b/g, '')
+        .replace(/(?:^|\s)in:name\b/g, '')
+        .trim()
+        .toLowerCase()
+      const items = world.repos
+        .filter(r => !r.isPrivate)
+        .filter((r) => {
+          const fullName = `${r.owner}/${r.name}`.toLowerCase()
+          if (repoQualifier) return fullName === repoQualifier || r.canonical?.toLowerCase() === repoQualifier
+          return term === '' || fullName.includes(term) || r.name.toLowerCase().includes(term)
+        })
+        .slice(0, Math.min(100, Number(url.searchParams.get('per_page')) || 30))
+        .map(r => ({ name: r.name, full_name: `${r.owner}/${r.name}`, owner: { login: r.owner }, private: false, pushed_at: r.pushedAt ?? null }))
+      return json({ total_count: items.length, incomplete_results: false, items }, { headers: { ...headers, 'x-ratelimit-resource': 'search' } })
     }
     if (method === 'GET' && segments[0] === 'users' && segments.length === 2) {
       const account = byLogin(segments[1]!)

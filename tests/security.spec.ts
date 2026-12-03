@@ -132,6 +132,31 @@ test('validates repository names before calling GitHub', async ({ page }) => {
   expect(server.requests().slice(before).filter(r => r.url.includes('/repos/'))).toEqual([])
 })
 
+test('validates and rate-limits a repository search', async ({ page }) => {
+  await signIn(page, 'alice')
+  const before = server.requests().length
+  for (const q of ['a', 'one in:name', 'x'.repeat(101)]) {
+    const response = await api(page, 'GET', `/api/account/repos/search?q=${encodeURIComponent(q)}`)
+    expect(response.status, q).toBe(400)
+  }
+  expect(await api(page, 'GET', '/api/account/repos/search?q=%20')).toMatchObject({ status: 200, json: [] })
+  expect(server.requests().slice(before).filter(request => request.url.includes('/search/'))).toEqual([])
+  for (let i = 0; i < 20; i++) {
+    expect(await api(page, 'GET', '/api/account/repos/search?q=core')).toMatchObject({
+      status: 200,
+      json: [{ owner: 'one', name: 'core', pushedAt: null }],
+    })
+  }
+  const limited = await api(page, 'GET', '/api/account/repos/search?q=core')
+  expect(limited.status).toBe(429)
+  expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0)
+  expect((await api(page, 'GET', '/api/account/repos')).status).toBe(200)
+})
+
+test('requires a session to search repositories', async ({ page }) => {
+  expect((await api(page, 'GET', '/api/account/repos/search?q=core')).status).toBe(401)
+})
+
 test('reads a public repository\'s lockfile and package.json for the browser to parse', async ({ page }) => {
   await signIn(page, 'alice')
   const repos = await api(page, 'GET', '/api/account/repos')
