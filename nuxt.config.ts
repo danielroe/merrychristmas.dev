@@ -87,7 +87,7 @@ export default defineNuxtConfig({
   },
   compatibilityDate: '2025-09-03',
   nitro: {
-    // The share image route cannot be prerendered yet.
+    // Keeps the share image on the signed URL the server renders, and out of the prerendered static files.
     prerender: { ignore: ['/_og'] },
     // A deploy requires `DATABASE_URL`, so its database is never the in-process one, and the WASM
     // client does not need to ship in every function.
