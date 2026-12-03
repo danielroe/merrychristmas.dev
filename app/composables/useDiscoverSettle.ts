@@ -4,10 +4,13 @@ const RECHECK_MS = 250
 
 /**
  * Calls `settle` once `ready` is true and nobody is using the list: no focus or open ornament
- * form inside it, no dialog open, no pointer over it, no touch in progress and no scroll in the last second.
+ * form inside it, no dialog open, no pointer the visitor moved over it, no touch in progress and no scroll in the last second.
  */
 export function useDiscoverSettle(list: Readonly<Ref<HTMLElement | null | undefined>>, ready: Readonly<Ref<boolean>>, settle: () => void) {
-  let pointerInside = false
+  /** Whether the pointer was moved onto the list, rather than the list moving under a still pointer. */
+  let pointerInList = false
+  let lastPointerX = -1
+  let lastPointerY = -1
   let touches = 0
   let lastScroll = -Infinity
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -17,7 +20,7 @@ export function useDiscoverSettle(list: Readonly<Ref<HTMLElement | null | undefi
     if (!element?.isConnected) {
       return false
     }
-    return pointerInside
+    return pointerInList
       || touches > 0
       || performance.now() - lastScroll < SCROLL_QUIET_MS
       || element.contains(document.activeElement)
@@ -37,12 +40,26 @@ export function useDiscoverSettle(list: Readonly<Ref<HTMLElement | null | undefi
     settle()
   }
 
+  const onPointerMove = (event: PointerEvent) => {
+    const inside = !!list.value?.contains(event.target as Node)
+    const moved = event.clientX !== lastPointerX || event.clientY !== lastPointerY
+    lastPointerX = event.clientX
+    lastPointerY = event.clientY
+    if (!inside) {
+      pointerInList = false
+    }
+    else if (moved) {
+      pointerInList = true
+    }
+  }
   const onPointerOver = (event: PointerEvent) => {
-    pointerInside = !!list.value?.contains(event.target as Node)
+    if (!list.value?.contains(event.target as Node)) {
+      pointerInList = false
+    }
   }
   const onPointerOut = (event: PointerEvent) => {
     if (!event.relatedTarget) {
-      pointerInside = false
+      pointerInList = false
     }
   }
   const onTouchStart = (event: TouchEvent) => {
@@ -56,6 +73,7 @@ export function useDiscoverSettle(list: Readonly<Ref<HTMLElement | null | undefi
   }
 
   onMounted(() => {
+    document.addEventListener('pointermove', onPointerMove, { passive: true })
     document.addEventListener('pointerover', onPointerOver, { passive: true })
     document.addEventListener('pointerout', onPointerOut, { passive: true })
     document.addEventListener('touchstart', onTouchStart, { passive: true })
@@ -65,6 +83,7 @@ export function useDiscoverSettle(list: Readonly<Ref<HTMLElement | null | undefi
   })
   onBeforeUnmount(() => {
     clearTimeout(timer)
+    document.removeEventListener('pointermove', onPointerMove)
     document.removeEventListener('pointerover', onPointerOver)
     document.removeEventListener('pointerout', onPointerOut)
     document.removeEventListener('touchstart', onTouchStart)

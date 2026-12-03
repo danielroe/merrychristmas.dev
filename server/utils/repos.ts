@@ -7,6 +7,8 @@ import type { GitHubClient } from './github'
 export const LOCKFILE_NAMES = ['pnpm-lock.yaml', 'bun.lock', 'yarn.lock', 'package-lock.json']
 /** Larger files are not read through the API. Paste them instead. */
 export const MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+/** The most public repositories a search returns. */
+export const MAX_REPO_SEARCH_RESULTS = 20
 
 interface RestRepo {
   name: string
@@ -29,10 +31,41 @@ export async function listAccountRepos(github: GitHubClient): Promise<AccountRep
     .map(repo => ({ owner: repo.owner.login, name: repo.name, pushedAt: repo.pushed_at }))
 }
 
+interface RestSearchResults {
+  items?: RestRepo[]
+}
+
 interface RestContent {
   name: string
   type: string
   size: number
+}
+
+/** Public repositories whose name matches `query`, found across GitHub. */
+export async function searchPublicRepos(github: GitHubClient, query: string): Promise<AccountRepo[]> {
+  const q = /^[\w.-]+\/[\w.-]+$/.test(query) ? `repo:${query}` : `${query} in:name`
+  const response = await github.search(['repositories'], {
+    query: { q: `${q} is:public`, per_page: MAX_REPO_SEARCH_RESULTS },
+  })
+  if (response.status === 422) {
+    return []
+  }
+  if (!response.ok) {
+    throw createError({ status: 502, message: 'GitHub could not search its repositories.' })
+  }
+  const body = await response.json() as RestSearchResults
+  const seen = new Set<string>()
+  return (body.items ?? [])
+    .filter(repo => !repo.private && isGitHubLogin(repo.owner.login) && isGitHubRepoName(repo.name))
+    .filter((repo) => {
+      const fullName = `${repo.owner.login}/${repo.name}`.toLowerCase()
+      if (seen.has(fullName)) {
+        return false
+      }
+      seen.add(fullName)
+      return true
+    })
+    .map(repo => ({ owner: repo.owner.login, name: repo.name, pushedAt: repo.pushed_at }))
 }
 
 /** Reads the lockfile and `package.json` at the root of a public repository. */

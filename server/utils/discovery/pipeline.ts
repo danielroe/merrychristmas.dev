@@ -188,6 +188,10 @@ function createBudget(options: DiscoverOptions): Budget {
         guard()
         return github.rest(segments, { ...restOptions, signal: withBudget(restOptions.signal) })
       },
+      search: (segments, searchOptions = {}) => {
+        guard()
+        return github.search(segments, { ...searchOptions, signal: withBudget(searchOptions.signal) })
+      },
       graphql: (query, variables, graphqlOptions = {}) => {
         guard()
         return github.graphql(query, variables, { ...graphqlOptions, signal: withBudget(graphqlOptions.signal) })

@@ -108,7 +108,7 @@ async function recordUntilSettled(page: Page, login: string) {
 test('keeps every person in place while the scan streams, then settles into the ranking once', async ({ page }) => {
   const first = await startScan(page, 'dave', { avatarDelay: 1500 })
   const login = (await first.locator('p a').first().textContent())!
-  const focused = page.getByRole('button', { name: 'Scan the file' })
+  const focused = page.getByRole('button', { name: 'Scan something else' })
   await focused.focus()
   const heading = page.getByRole('heading', { name: 'People and organisations' })
   await heading.evaluate(element => window.scrollTo({ top: element.getBoundingClientRect().top + window.scrollY - 10, behavior: 'instant' }))
@@ -301,7 +301,7 @@ async function rowsMovingAtSettle(page: Page) {
 
 test('animates a short list into the ranking when it settles', async ({ page }) => {
   await startScan(page, 'bob')
-  await page.getByRole('button', { name: 'Scan the file' }).focus()
+  await page.getByRole('button', { name: 'Scan something else' }).focus()
   await page.mouse.move(1270, 5)
   expect(await rowsMovingAtSettle(page)).toBeGreaterThan(0)
 })
@@ -317,11 +317,11 @@ test('moves a long list into the ranking at once when it settles', async ({ page
     await expect.poll(() => people(page).count(), { timeout: SCAN_TIMEOUT }).toBeGreaterThan(before)
   }
   await expect(projectsHeading(page)).toHaveCount(0)
-  await page.getByRole('button', { name: 'Scan the file' }).focus()
+  await page.getByRole('button', { name: 'Scan something else' }).focus()
   await page.mouse.move(1270, 5)
   expect(await rowsMovingAtSettle(page)).toBe(0)
   await expect(projectsHeading(page)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Scan the file' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Scan something else' })).toBeFocused()
 })
 
 test('moves nothing with animation under reduced motion when it settles', async ({ page }) => {

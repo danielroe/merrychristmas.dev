@@ -28,6 +28,18 @@ function single(value: unknown): string | undefined {
   return value
 }
 
+/** Validates the query of `GET /api/account/repos/search`. */
+export function parseRepoSearchQuery(query: Record<string, unknown>): string {
+  const q = single(query.q)?.trim() ?? ''
+  if (q.length > 100 || !/^[\w./ -]*$/.test(q)) {
+    invalid('`q` must be part of a repository name.')
+  }
+  if (q.length === 1) {
+    invalid('`q` must be at least two characters.')
+  }
+  return q
+}
+
 /** Validates the query of `GET /api/gifts`. */
 export function parseGiftQuery(query: Record<string, unknown>): GiftQuery {
   const kind = single(query.kind)

@@ -7,6 +7,9 @@ const MAX_REDIRECTS = 3
 /** Calls are not started once GitHub reports fewer than this many remaining. */
 export const DEFAULT_REST_RESERVE = 100
 export const DEFAULT_GRAPHQL_RESERVE = 50
+export const DEFAULT_SEARCH_RESERVE = 5
+
+type GitHubResource = 'core' | 'graphql' | 'search'
 
 export class GitHubError extends Error {
   constructor(readonly status: number) {
@@ -52,14 +55,17 @@ export interface GraphQLOptions {
 export interface GitHubClient {
   /** Requests `https://api.github.com/{segments}`. Every segment must be a plain path segment. */
   rest: (segments: string[], options?: RestOptions) => Promise<Response>
+  /** Requests `https://api.github.com/search/{segments}`. Search has its own rate limit. */
+  search: (segments: string[], options?: RestOptions) => Promise<Response>
   graphql: <T>(query: string, variables?: Record<string, unknown>, options?: GraphQLOptions) => Promise<GraphQLResult<T>>
-  readonly limits: Readonly<Record<'core' | 'graphql', RateLimitState | null>>
+  readonly limits: Readonly<Record<GitHubResource, RateLimitState | null>>
 }
 
 export interface GitHubClientOptions {
   fetch?: typeof globalThis.fetch
   restReserve?: number
   graphqlReserve?: number
+  searchReserve?: number
 }
 
 export function isPathSegment(segment: string): boolean {
@@ -77,25 +83,26 @@ export function createGitHubClient(token: string, options: GitHubClientOptions =
   const reserve = {
     core: options.restReserve ?? DEFAULT_REST_RESERVE,
     graphql: options.graphqlReserve ?? DEFAULT_GRAPHQL_RESERVE,
+    search: options.searchReserve ?? DEFAULT_SEARCH_RESERVE,
   }
-  const limits: Record<'core' | 'graphql', RateLimitState | null> = { core: null, graphql: null }
-  const firstRequests: Partial<Record<'core' | 'graphql', Promise<unknown>>> = {}
+  const limits: Record<GitHubResource, RateLimitState | null> = { core: null, graphql: null, search: null }
+  const firstRequests: Partial<Record<GitHubResource, Promise<unknown>>> = {}
 
-  function assertBudget(resource: 'core' | 'graphql') {
+  function assertBudget(resource: GitHubResource) {
     const limit = limits[resource]
     if (limit && limit.remaining < reserve[resource]) {
       throw new GitHubRateLimitError(limit.resetAt)
     }
   }
 
-  function record(resource: 'core' | 'graphql', headers: Headers) {
+  function record(resource: GitHubResource, headers: Headers) {
     const remaining = headers.get('x-ratelimit-remaining')
     if (remaining !== null && Number.isFinite(Number(remaining))) {
       limits[resource] = { remaining: Number(remaining), resetAt: resetAt(headers) }
     }
   }
 
-  async function send(url: URL, init: RequestInit, resource: 'core' | 'graphql'): Promise<Response> {
+  async function send(url: URL, init: RequestInit, resource: GitHubResource): Promise<Response> {
     const first = firstRequests[resource]
     if (first) {
       await first.catch(() => {})
@@ -109,7 +116,7 @@ export function createGitHubClient(token: string, options: GitHubClientOptions =
   }
 
   /** The first call for each resource runs alone, so the remaining budget is known before calls run in parallel. */
-  async function sendNow(url: URL, init: RequestInit, resource: 'core' | 'graphql'): Promise<Response> {
+  async function sendNow(url: URL, init: RequestInit, resource: GitHubResource): Promise<Response> {
     assertBudget(resource)
     const headers = new Headers(init.headers)
     headers.set('authorization', `Bearer ${token}`)
@@ -142,17 +149,29 @@ export function createGitHubClient(token: string, options: GitHubClientOptions =
     return response
   }
 
+  function endpoint(segments: string[], prefix = ''): URL {
+    if (segments.length === 0 || !segments.every(isPathSegment)) {
+      throw new GitHubError(400)
+    }
+    return new URL(`/${prefix}${segments.map(encodeURIComponent).join('/')}`, GITHUB_API_ORIGIN)
+  }
+
+  function withQuery(url: URL, query: RestOptions['query']): URL {
+    for (const [key, value] of Object.entries(query ?? {})) {
+      url.searchParams.set(key, String(value))
+    }
+    return url
+  }
+
   return {
     limits,
     async rest(segments, { query, accept, signal } = {}) {
-      if (segments.length === 0 || !segments.every(isPathSegment)) {
-        throw new GitHubError(400)
-      }
-      const url = new URL(`/${segments.map(encodeURIComponent).join('/')}`, GITHUB_API_ORIGIN)
-      for (const [key, value] of Object.entries(query ?? {})) {
-        url.searchParams.set(key, String(value))
-      }
+      const url = withQuery(endpoint(segments), query)
       return await send(url, { headers: { accept: accept ?? 'application/vnd.github+json' }, signal }, 'core')
+    },
+    async search(segments, { query, accept, signal } = {}) {
+      const url = withQuery(endpoint(segments, 'search/'), query)
+      return await send(url, { headers: { accept: accept ?? 'application/vnd.github+json' }, signal }, 'search')
     },
     async graphql<T>(query: string, variables: Record<string, unknown> = {}, { signal }: GraphQLOptions = {}) {
       const response = await send(new URL('/graphql', GITHUB_API_ORIGIN), {

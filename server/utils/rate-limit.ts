@@ -10,6 +10,8 @@ export const RATE_LIMITS = {
   discover: { limit: 10, windowSeconds: 600 },
   /** Reads that call GitHub with the user's token. */
   github: { limit: 60, windowSeconds: 60 },
+  /** GitHub repository searches, which GitHub limits to 30 a minute. */
+  search: { limit: 20, windowSeconds: 60 },
   /** Reads of the signed-in user's own data. */
   read: { limit: 60, windowSeconds: 60 },
 } as const

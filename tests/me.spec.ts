@@ -262,7 +262,7 @@ test('keeps the scan and restores the scroll position on /discover after going b
   await view.click()
   await expect(page).toHaveURL(/\/gift\/[0-9a-f]{20}$/)
   await page.goBack()
-  await expect(page).toHaveURL(/\/discover$/)
+  expect(new URL(page.url()).searchParams.get('step')).toBe('people')
   await expect(page.getByRole('list', { name: 'People and organisations' })).toBeVisible()
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(y)
 })

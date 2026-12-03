@@ -46,6 +46,7 @@ export async function readSponsoredAccounts(github: GitHubClient, waitMs = SPONS
       return github.limits
     },
     rest: github.rest,
+    search: github.search,
     graphql: (query, variables, options = {}) => github.graphql(query, variables, { ...options, signal: controller.signal }),
   }
   const lookup = fetchViewerSponsorships(client)

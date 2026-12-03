@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Locator, Page, Request } from '@playwright/test'
 import { WATCH_DELAYS_MS } from '../app/utils/sponsorship-watch'
-import { api, fakeGitHubServer, signIn } from './support/fake-github'
+import { api, fakeGitHubServer, scanRepo, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('give')
 test.use({ nuxt: server.nuxt })
@@ -21,11 +21,11 @@ test.beforeEach(async ({ page, context }) => {
 async function scanned(page: Page) {
   await signIn(page, 'dave')
   await page.goto('/discover')
-  await page.getByLabel('Repository').selectOption('dave/app')
-  await page.getByRole('button', { name: 'Scan this repository' }).click()
+  await scanRepo(page, 'dave/app')
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   await page.mouse.move(5, 5)
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation instanceof CSSTransition).length)).toBe(0)
 }
 
 /** Signs in and scans the pasted lockfile of dave/app, for an account that sponsors none of its people. */
@@ -76,7 +76,8 @@ test('explains the present, opens GitHub Sponsors in a new tab and closes back t
   await opener.click()
   const dialog = page.getByRole('dialog', { name: 'Give a present to maintainer-two' })
   await expect(dialog).toBeVisible()
-  await expect(page).toHaveURL(/\/discover\?give=maintainer-two$/)
+  await expect.poll(() => new URL(page.url()).searchParams.get('give')).toBe('maintainer-two')
+  await expect.poll(() => new URL(page.url()).searchParams.get('step')).toBe('people')
   const link = dialog.getByRole('link', { name: 'Sponsor maintainer-two on GitHub' })
   await expect(link).toHaveAttribute('href', 'https://github.com/sponsors/maintainer-two')
   await expect(link).toHaveAttribute('target', '_blank')
@@ -91,7 +92,8 @@ test('explains the present, opens GitHub Sponsors in a new tab and closes back t
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(opener).toBeFocused()
-  await expect(page).toHaveURL(/\/discover$/)
+  await expect.poll(() => new URL(page.url()).searchParams.get('give')).toBeNull()
+  await expect.poll(() => new URL(page.url()).searchParams.get('step')).toBe('people')
 
   await opener.click()
   await expect(dialog).toBeVisible()
@@ -100,11 +102,12 @@ test('explains the present, opens GitHub Sponsors in a new tab and closes back t
   await expect(opener).toBeFocused()
 
   await opener.click()
-  await expect(page).toHaveURL(/\/discover\?give=maintainer-two$/)
+  await expect.poll(() => new URL(page.url()).searchParams.get('give')).toBe('maintainer-two')
   await expect(dialog).toBeVisible()
   await page.goBack()
   await expect(dialog).toBeHidden()
-  await expect(page).toHaveURL(/\/discover$/)
+  await expect.poll(() => new URL(page.url()).searchParams.get('give')).toBeNull()
+  await expect.poll(() => new URL(page.url()).searchParams.get('step')).toBe('people')
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
 })
 
@@ -186,7 +189,7 @@ test('waits for the sponsorship only while open and visible, then places it with
   expect(await page.evaluate(() => (window as unknown as { __stayed?: boolean }).__stayed)).toBe(true)
   await page.goBack()
   await page.goBack()
-  await expect(page).toHaveURL(/\/discover$/)
+  await expect.poll(() => new URL(page.url()).searchParams.get('step')).toBe('people')
   await expect(row(page, 'maintainer-two').getByRole('button', { name: 'Your present for maintainer-two' })).toBeVisible()
 })
 
@@ -346,7 +349,7 @@ test('shows a present placed from the dialog as a parcel from Santa once it is m
   expect(gift).toMatchObject({ anonymous: true, pending: true })
 
   await page.goBack()
-  await expect(page).toHaveURL(/\/discover$/)
+  await expect.poll(() => new URL(page.url()).searchParams.get('step')).toBe('people')
   await row(page, 'maintainer-two').getByRole('button', { name: 'Your present for maintainer-two' }).click()
   await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-two' })).toBeVisible()
   await expectWrappedForSanta(dialog, gift.id)
