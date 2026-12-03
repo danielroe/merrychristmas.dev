@@ -113,7 +113,10 @@ useHead({
 })
 const sample = base.startsWith('/_fixtures/')
 
-const { data: initialStats } = await useFetch<TreeStats>(`${base}/tree/stats`, { key: 'tree-stats' })
+const { data: initialStats, error: statsError } = await useFetch<TreeStats>(`${base}/tree/stats`, { key: 'tree-stats' })
+if (import.meta.server && import.meta.prerender && statsError.value) {
+  throw createError({ status: 500, message: 'The tree stats could not be read during the prerender.', fatal: true })
+}
 
 const snapshot = shallowRef<TreeSnapshot | null>(null)
 const status = shallowRef<'loading' | 'ready' | 'error'>('loading')

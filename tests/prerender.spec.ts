@@ -153,3 +153,25 @@ test('prerenders the home page only with VERCEL', async () => {
   expect((await configuredRouteRules(dir, env))?.['/']).toEqual({ prerender: false })
   expect((await configuredRouteRules(dir, { ...env, VERCEL: '1' }))?.['/']).toEqual({ prerender: true })
 })
+
+test('fails the Vercel build when the prerender cannot read the tree stats', async () => {
+  test.setTimeout(300_000)
+  const out = mkdtempSync(join(tmpdir(), 'merrychristmas-prerender-nodb-'))
+  try {
+    const failure = await buildApp(out, {
+      VERCEL: '1',
+      NITRO_PRESET: 'vercel',
+      DATABASE_URL: '',
+      NUXT_APP_SECRET: APP_SECRET,
+      NUXT_GIFT_ID_SECRET: GIFT_SECRET,
+      ...OAUTH,
+    }).then(() => null, (error: { code?: number, stderr?: string }) => error)
+    expect(failure, 'the build fails').not.toBeNull()
+    expect(failure!.code, failure!.stderr).not.toBe(0)
+    expect(failure!.stderr).toContain('NUXT_B1024')
+    expect(failure!.stderr).toContain('/tree/stats')
+  }
+  finally {
+    rmSync(out, { recursive: true, force: true })
+  }
+})
