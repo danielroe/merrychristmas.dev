@@ -43,7 +43,7 @@ describe('placing many presents at once', () => {
       counts.push(counter.statements)
     }
     expect(counts[1]! - counts[0]!).toBeLessThanOrEqual(1)
-    expect(counts[1]).toBeLessThan(12)
+    expect(counts[1]).toBeLessThan(13)
   })
 
   it('writes the gifts in the order of their source hashes, whatever order they were asked for in', async () => {

@@ -35,6 +35,8 @@ export interface AccountGift {
   id: string
   kind: GiftKind
   to: GiftParty
+  /** The sender, whose login heads the page of their public presents. */
+  from: GiftParty
   anonymous: boolean
   /** Whether the gift must stay anonymous, because its sponsorship is private. */
   lockedAnonymous: boolean

@@ -4,7 +4,7 @@ import './database-timeout'
 import { rateLimits } from '../../server/database/schema'
 import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
-import { listAccountGifts } from '../../server/utils/gifts'
+import { getSenderPresents, listAccountGifts } from '../../server/utils/gifts'
 import { createGiftId, createSourceHash, presentSourceKey } from '../../server/utils/gift-id'
 import { createGitHubClient, GitHubError } from '../../server/utils/github'
 import { findAccountSponsorship, listAccountSponsorships, placePresents } from '../../server/utils/presents'
@@ -183,6 +183,13 @@ describe('placing one sponsorship found by its recipient', () => {
     expect(queries.find(q => q.includes('sponsorshipForViewerAsSponsor'))).toMatch(/\btier\s*\{\s*monthlyPriceInCents/)
     expect((await readTotals(db)).christmas.monthly).toEqual({ count: 1, cents: 700, unpriced: 0 })
     expect((await listAccountGifts(db, ALICE.id, NOW)).map(g => g.to.login)).toEqual(['old-timer'])
+  })
+
+  it('records the sender of a public present it places, so the page of their presents resolves', async () => {
+    const { db, github } = await setup()
+    const ref = await refOf('S_kwDOAliceOne01')
+    expect((await placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, to: ONE, anonymous: false }], ctx)).placed).toEqual([ref])
+    expect((await getSenderPresents(db, 'alice', NOW))?.presents.map(p => p.to.login)).toEqual(['maintainer-one'])
   })
 
   it('reads each recipient once, and the list only for requests that name none', async () => {

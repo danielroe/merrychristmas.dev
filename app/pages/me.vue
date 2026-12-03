@@ -46,6 +46,8 @@ const declinedOrnaments = computed(() => declined.value.filter(d => !gifts.value
 const receivedLoading = computed(() => isLoading(receivedStatus.value) && received.value.gifts.length === 0)
 const ornamentsLoading = computed(() => isLoading(giftsStatus.value) || isLoading(declinedStatus.value))
 const presents = computed(() => gifts.value.filter(g => g.kind === 'present'))
+/** The login of the account's presents page: the one stored on its latest open, public present. */
+const senderPage = computed(() => presents.value.find(gift => !gift.anonymous && !gift.pending)?.from.login)
 const ornaments = computed(() => gifts.value.filter(g => g.kind === 'ornament'))
 const sponsorshipsLoading = computed(() => isLoading(sponsorshipsStatus.value) && sponsorships.value.length === 0 && !sponsorshipsError.value)
 const SKELETON_ROWS = 2
@@ -87,6 +89,7 @@ function optimisticGift(sponsorship: AccountSponsorship, request: PlaceRequest):
     id: anonymous ? '' : sponsorship.id,
     kind: 'present',
     to: sponsorship.to,
+    from: { login: user.value?.login ?? '', type: 'User', avatarUrl: user.value?.avatarUrl ?? '' },
     anonymous,
     lockedAnonymous: sponsorship.isPrivate,
     placedAt: new Date().toISOString(),
@@ -555,10 +558,10 @@ onBeforeUnmount(() => {
           {{ useAccountErrorMessage(sponsorshipsError, 'Your sponsorships could not be read from GitHub.') }}
         </p>
         <AccountEmpty v-else-if="!sponsorshipsLoading && sponsorships.length === 0 && presents.length === 0" />
-        <p v-if="user?.login && presents.some(gift => !gift.anonymous && !gift.pending)">
+        <p v-if="senderPage">
           <NuxtLink
             class="button"
-            :to="`/from/${user.login}`"
+            :to="`/from/${senderPage}`"
           >
             Share my presents
           </NuxtLink>

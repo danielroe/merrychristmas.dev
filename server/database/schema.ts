@@ -62,9 +62,10 @@ export const declinedSources = pgTable('declined_sources', {
 ])
 
 /**
- * A login a sender has signed in with, and the account that most recently confirmed it. A sender's
- * presents page resolves its login here, so a public, signed-out request needs no GitHub call, and
- * a login another account has taken since goes to the account that holds it now.
+ * The login a sender last recorded, by placing a present that is not anonymous or making one public,
+ * and the account that holds it. A sender's presents page resolves its login here, so a public,
+ * signed-out request needs no GitHub call, and a login another account has taken since goes to the
+ * account that holds it now.
  */
 export const senderLogins = pgTable('sender_logins', {
   /** Lowercased login. */

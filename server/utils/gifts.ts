@@ -77,6 +77,7 @@ export function toAccountGift(row: GiftRow, now: Date, view: GiftView = PRESETS_
     id: row.id,
     kind: row.kind,
     to: recipientOf(row),
+    from: senderOf(row),
     anonymous: row.anonymous,
     lockedAnonymous: row.lockedAnonymous,
     placedAt: row.placedAt.toISOString(),
@@ -171,7 +172,7 @@ function openPresentsOf(senderId: number, now: Date) {
 }
 
 /**
- * A page of the open, public presents of the account that confirmed `login`. Anonymous gifts are
+ * A page of the open, public presents of the account that recorded `login`. Anonymous gifts are
  * never counted, so an account with only those has no presents to show, and neither does one whose
  * presents are all still pending. Null when the account has no open presents at all.
  */
@@ -222,7 +223,7 @@ export async function listAccountGifts(db: Database, senderId: number, now = new
   return rows.map(row => toAccountGift(row, now, view))
 }
 
-export type ChangeResult = { ok: true, gift: AccountGift } | { ok: false, reason: 'not-found' | 'locked' }
+export type ChangeResult = { ok: true, gift: AccountGift, changed: boolean } | { ok: false, reason: 'not-found' | 'locked' }
 
 /**
  * Switches one of the sender's own gifts between open and anonymous. The switch gives it a new
@@ -247,7 +248,7 @@ export async function setGiftAnonymous(
     return { ok: false, reason: 'locked' }
   }
   if (row.anonymous === anonymous) {
-    return { ok: true, gift: toAccountGift(row, context.now(), view) }
+    return { ok: true, gift: toAccountGift(row, context.now(), view), changed: false }
   }
   const nonce = anonymous ? anonymousNonce(context) : null
   const newId = await createGiftId(secret, row.kind, row.sourceHash, nonce)
@@ -255,7 +256,7 @@ export async function setGiftAnonymous(
   const [updated] = await db.update(gifts).set({ id: newId, anonymous, anonymousNonce: nonce, publishAt: publishAt(anonymous, context), ...dropCustomMessage })
     .where(and(eq(gifts.id, id), eq(gifts.senderId, senderId), sql`(${anonymous} or not ${gifts.lockedAnonymous})`))
     .returning()
-  return updated ? { ok: true, gift: toAccountGift(updated, context.now(), view) } : { ok: false, reason: 'not-found' }
+  return updated ? { ok: true, gift: toAccountGift(updated, context.now(), view), changed: true } : { ok: false, reason: 'not-found' }
 }
 
 /** Removes one of the sender's own gifts. */

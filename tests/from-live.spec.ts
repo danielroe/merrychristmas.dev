@@ -100,7 +100,7 @@ test('a present switched to anonymous or removed gives the presents image drawn 
   expect((await page.request.get(`/_og/d/c_Presents,login_erin.png`)).status()).toBe(404)
 })
 
-test('a sender who renames keeps a page at their new login, and their old login never shows their presents', async ({ page }) => {
+test('a sender\'s page keeps the login their last public present recorded, and moves when they place another', async ({ page }) => {
   await signIn(page, 'bob')
   await place(page, { 'maintainer-one': false })
   expect((await page.request.get('/from/bob')).status()).toBe(200)
@@ -114,11 +114,27 @@ test('a sender who renames keeps a page at their new login, and their old login 
   await page.goto('/me')
 
   const share = page.getByRole('link', { name: 'Share my presents' })
-  await expect(share).toHaveAttribute('href', '/from/bob-renamed')
-  expect((await page.request.get('/from/bob-renamed')).status()).toBe(200)
-  const html = await (await page.request.get('/from/bob-renamed')).text()
-  expect(html).toContain('Presents from bob-renamed')
+  await expect(share).toHaveAttribute('href', '/from/bob')
+  expect((await page.request.get('/from/bob-renamed')).status()).toBe(404)
+  const html = await (await page.request.get('/from/bob')).text()
+  expect(html).toContain('Presents from bob')
   expect(html).toContain('maintainer-one')
+
+  const [open] = (await accountGifts(page)).filter(gift => !gift.anonymous)
+  expect((await api(page, 'PATCH', `/api/account/gifts/${open!.id}`, { anonymous: false })).status).toBe(200)
+  expect((await page.request.get('/from/bob-renamed')).status()).toBe(404)
+  expect((await page.request.get('/from/bob')).status()).toBe(200)
+
+  server.updateWorld((world) => {
+    world.sponsorships['bob-renamed']!.push({ id: 'S_kwDOBobTwo0002', createdAt: '2025-06-01T00:00:00Z', to: 'maintainer-two', tier: { monthlyPriceInCents: 700 } })
+  })
+  await place(page, { 'maintainer-two': false })
+  await page.goto('/me')
+  await expect(share).toHaveAttribute('href', '/from/bob-renamed')
+  const moved = await (await page.request.get('/from/bob-renamed')).text()
+  expect(moved).toContain('Presents from bob-renamed')
+  expect(moved).toContain('maintainer-one')
+  expect(moved).toContain('maintainer-two')
   expect((await page.request.get('/from/bob')).status()).toBe(404)
 
   server.updateWorld((world) => {
@@ -135,6 +151,46 @@ test('a sender who renames keeps a page at their new login, and their old login 
   expect(taken).not.toContain('maintainer-one')
   expect(await (await page.request.get('/api/senders/bob')).text()).not.toContain('maintainer-one')
   expect((await page.request.get('/from/bob-renamed')).status()).toBe(200)
+})
+
+test('a present made public gives its sender a page, under the login GitHub holds now', async ({ page }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 1007, login: 'frank', type: 'User' })
+    world.codes.frank = 'frank'
+    world.sponsorships.frank = [{ id: 'S_kwDOFrank00001', createdAt: '2025-02-02T00:00:00Z', to: 'maint-003', tier: { monthlyPriceInCents: 300 } }]
+  })
+  await signIn(page, 'frank')
+  await place(page, { 'maint-003': true })
+  const [anonymous] = (await accountGifts(page)).filter(gift => gift.to.login === 'maint-003')
+  expect(anonymous).toMatchObject({ anonymous: true, pending: true })
+  expect((await page.request.get('/from/frank')).status()).toBe(404)
+
+  server.updateWorld((world) => {
+    world.accounts.find(account => account.id === 1007)!.login = 'frank-renamed'
+    world.codes.frank = 'frank-renamed'
+    world.sponsorships['frank-renamed'] = world.sponsorships.frank ?? []
+  })
+
+  server.updateWorld((world) => {
+    world.viewerFails = true
+  })
+  expect((await api(page, 'PATCH', `/api/account/gifts/${anonymous!.id}`, { anonymous: false })).status).toBe(502)
+  server.updateWorld((world) => {
+    world.viewerFails = false
+  })
+  const [still] = (await accountGifts(page)).filter(gift => gift.to.login === 'maint-003')
+  expect(still).toMatchObject({ anonymous: true, pending: true })
+  expect((await page.request.get('/from/frank-renamed')).status()).toBe(404)
+
+  expect((await api(page, 'PATCH', `/api/account/gifts/${anonymous!.id}`, { anonymous: false })).status).toBe(200)
+
+  await page.goto('/me')
+  const share = page.getByRole('link', { name: 'Share my presents' })
+  await expect(share).toHaveAttribute('href', '/from/frank-renamed')
+  const html = await (await page.request.get('/from/frank-renamed')).text()
+  expect(html).toContain('Presents from frank-renamed')
+  expect(html).toContain('maint-003')
+  expect((await page.request.get('/from/frank')).status()).toBe(404)
 })
 
 test('pages through a heavy sender\'s presents and keeps the page a reasonable size', async ({ page }) => {
