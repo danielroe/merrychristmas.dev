@@ -26,6 +26,7 @@ logs
 !.env.example
 
 # Testing
+.vitest/
 test-results/
 coverage/
 playwright-report/
