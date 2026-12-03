@@ -2,6 +2,7 @@ import { connect } from 'node:net'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
 import { api, authorizeUrl, callbackUrl, fakeGitHubServer, signIn } from './support/fake-github'
+import { MAX_REPO_PAGES } from '../shared/utils/account/validation'
 
 const server = fakeGitHubServer('security')
 test.use({ nuxt: server.nuxt })
@@ -157,10 +158,20 @@ test('requires a session to search repositories', async ({ page }) => {
   expect((await api(page, 'GET', '/api/account/repos/search?q=core')).status).toBe(401)
 })
 
+test('refuses a page of repositories it does not load', async ({ page }) => {
+  await signIn(page, 'alice')
+  for (const value of ['0', '-1', '1.5', 'x', String(MAX_REPO_PAGES + 1), '1,2']) {
+    const response = await api(page, 'GET', `/api/account/repos?page=${encodeURIComponent(value)}`)
+    expect(response.status, value).toBe(400)
+  }
+  expect(await api(page, 'GET', '/api/account/repos?page=')).toMatchObject({ status: 200, json: { hasMore: false } })
+})
+
 test('reads a public repository\'s lockfile and package.json for the browser to parse', async ({ page }) => {
   await signIn(page, 'alice')
   const repos = await api(page, 'GET', '/api/account/repos')
-  expect(repos.json).toEqual([{ owner: 'alice', name: 'app', pushedAt: '2026-11-20T10:00:00Z' }])
+  expect(repos.json).toEqual({ repos: [{ owner: 'alice', name: 'app', pushedAt: '2026-11-20T10:00:00Z' }], hasMore: false })
+  expect(await api(page, 'GET', '/api/account/repos?page=2')).toMatchObject({ status: 200, json: { repos: [], hasMore: false } })
   const manifests = await api(page, 'GET', '/api/account/repos/alice/app/manifests')
   expect(manifests.json.map((m: { name: string }) => m.name)).toEqual(['pnpm-lock.yaml', 'package.json'])
   expect((await api(page, 'GET', '/api/account/repos/secret/repo/manifests')).status).toBe(404)

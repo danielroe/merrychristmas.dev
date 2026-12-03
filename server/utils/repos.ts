@@ -1,6 +1,6 @@
 import { createError } from 'nuxt/server'
-import type { AccountRepo, RepoManifest } from '../../shared/utils/account/types'
-import { isGitHubLogin, isGitHubRepoName } from '../../shared/utils/account/validation'
+import type { AccountRepo, AccountRepoPage, RepoManifest } from '../../shared/utils/account/types'
+import { isGitHubLogin, isGitHubRepoName, MAX_REPO_PAGES } from '../../shared/utils/account/validation'
 import type { GitHubClient } from './github'
 
 /**
@@ -22,6 +22,8 @@ export const MANIFEST_GROUPS = [
 export const MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 /** The most public repositories a search returns. */
 export const MAX_REPO_SEARCH_RESULTS = 20
+/** The most repositories one page of `GET /api/account/repos` returns, which is also the most GitHub sends. */
+export const REPOS_PER_PAGE = 100
 
 interface RestRepo {
   name: string
@@ -30,18 +32,21 @@ interface RestRepo {
   pushed_at: string | null
 }
 
-/** The public repositories the signed-in user owns or works on, most recently pushed first. */
-export async function listAccountRepos(github: GitHubClient): Promise<AccountRepo[]> {
+/** One page of the public repositories the signed-in user owns or works on, most recently pushed first. */
+export async function listAccountRepos(github: GitHubClient, page: number): Promise<AccountRepoPage> {
   const response = await github.rest(['user', 'repos'], {
-    query: { visibility: 'public', affiliation: 'owner,collaborator,organization_member', sort: 'pushed', per_page: 100 },
+    query: { visibility: 'public', affiliation: 'owner,collaborator,organization_member', sort: 'pushed', per_page: REPOS_PER_PAGE, page },
   })
   if (!response.ok) {
     throw createError({ status: 502, message: 'GitHub could not list your repositories.' })
   }
   const repos = await response.json() as RestRepo[]
-  return repos
-    .filter(repo => !repo.private && isGitHubLogin(repo.owner.login) && isGitHubRepoName(repo.name))
-    .map(repo => ({ owner: repo.owner.login, name: repo.name, pushedAt: repo.pushed_at }))
+  return {
+    repos: repos
+      .filter(repo => !repo.private && isGitHubLogin(repo.owner.login) && isGitHubRepoName(repo.name))
+      .map(repo => ({ owner: repo.owner.login, name: repo.name, pushedAt: repo.pushed_at })),
+    hasMore: page < MAX_REPO_PAGES && (response.headers.get('link') ?? '').includes('rel="next"'),
+  }
 }
 
 interface RestSearchResults {

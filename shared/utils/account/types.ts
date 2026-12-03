@@ -61,11 +61,18 @@ export interface PlacePresentsResult {
   optedOut: string[]
 }
 
-/** A public repository the signed-in user can scan, as `GET /api/account/repos` returns it. */
+/** A public repository the signed-in user can scan, as one of the ones `GET /api/account/repos` returns. */
 export interface AccountRepo {
   owner: string
   name: string
   pushedAt: string | null
+}
+
+/** A page of the public repositories the signed-in user can scan, as `GET /api/account/repos` returns it. */
+export interface AccountRepoPage {
+  repos: AccountRepo[]
+  /** Whether a page after this one can be asked for. */
+  hasMore: boolean
 }
 
 /** A GitHub account found by its username, as `GET /api/account/people/search` returns it. */

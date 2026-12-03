@@ -501,10 +501,18 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
       return json(restAccount(byLogin(login)!), { headers })
     }
     if (method === 'GET' && segments[0] === 'user' && segments[1] === 'repos') {
-      const repos = world.repos
+      const all = world.repos
         .filter(r => !r.isPrivate && (r.owner.toLowerCase() === login.toLowerCase() || r.access?.some(access => access.toLowerCase() === login.toLowerCase())))
         .map(r => ({ name: r.name, full_name: `${r.owner}/${r.name}`, owner: { login: r.owner }, private: false, pushed_at: r.pushedAt ?? null }))
-      return json(repos, { headers })
+      const perPage = Math.min(100, Math.max(1, Number(url.searchParams.get('per_page')) || 30))
+      const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
+      const items = all.slice((page - 1) * perPage, page * perPage)
+      if (page * perPage >= all.length) {
+        return json(items, { headers })
+      }
+      const next = new URL(url)
+      next.searchParams.set('page', String(page + 1))
+      return json(items, { headers: { ...headers, link: `<${next.href}>; rel="next"` } })
     }
     if (method === 'GET' && segments[0] === 'search' && segments[1] === 'repositories') {
       const raw = url.searchParams.get('q') ?? ''

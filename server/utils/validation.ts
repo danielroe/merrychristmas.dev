@@ -1,5 +1,5 @@
 import { createError } from 'nuxt/server'
-import { isGiftId, isGitHubLogin, MAX_PRESENTS_PER_REQUEST } from '../../shared/utils/account/validation'
+import { isGiftId, isGitHubLogin, MAX_PRESENTS_PER_REQUEST, MAX_REPO_PAGES } from '../../shared/utils/account/validation'
 import { isEcosystem, isEcosystemPackageName } from '../../shared/utils/discovery/ecosystems'
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
@@ -28,6 +28,22 @@ function single(value: unknown): string | undefined {
     invalid('Each query parameter may be given once.')
   }
   return value
+}
+
+/** Validates the query of `GET /api/account/repos`. */
+export function parseRepoPageQuery(query: Record<string, unknown>): number {
+  const page = single(query.page)
+  if (page === undefined || page === '') {
+    return 1
+  }
+  if (!/^\d{1,4}$/.test(page)) {
+    invalid('`page` must be a page number.')
+  }
+  const count = Number(page)
+  if (count < 1 || count > MAX_REPO_PAGES) {
+    invalid(`\`page\` must be between 1 and ${MAX_REPO_PAGES}.`)
+  }
+  return count
 }
 
 /** Validates the query of `GET /api/account/repos/search`. */

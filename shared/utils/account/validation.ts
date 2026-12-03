@@ -8,6 +8,9 @@ const MAX_PACKAGE_NAME_LENGTH = 214
 /** The most presents `POST /api/account/presents` places in one request. */
 export const MAX_PRESENTS_PER_REQUEST = 100
 
+/** The most pages of the signed-in user's repositories that are loaded, 100 each, before the rest are found by searching. */
+export const MAX_REPO_PAGES = 20
+
 export function isGitHubLogin(value: unknown): value is string {
   return typeof value === 'string' && GITHUB_LOGIN_PATTERN.test(value)
 }

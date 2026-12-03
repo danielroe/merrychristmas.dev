@@ -4,6 +4,8 @@ import type { AccountRepo } from '#shared/utils/account/types'
 const props = defineProps<{
   repos: AccountRepo[]
   loading: boolean
+  /** Whether pages of the visitor's repositories after the first are still on their way. */
+  loadingMore: boolean
   /** A message to show when the visitor's repositories could not be listed. */
   reposError: string
   busy: boolean
@@ -81,6 +83,11 @@ const status = computed(() => {
   }
   const own = props.repos.length
   if (!normalized.value) {
+    if (props.loadingMore) {
+      return own === 0
+        ? 'Loading the repositories you can access… Type to search all of GitHub.'
+        : `Loading the repositories you can access… ${own} so far. Type to search all of GitHub.`
+    }
     return own === 0
       ? 'No repositories you can access. Type a name to search all of GitHub.'
       : `${own} ${own === 1 ? 'repository' : 'repositories'} you can access. Type to search all of GitHub.`

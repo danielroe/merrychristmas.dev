@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LocationQuery } from 'vue-router'
-import type { AccountRepo, RepoManifest } from '#shared/utils/account/types'
+import type { RepoManifest } from '#shared/utils/account/types'
 import { selectPackages } from '#shared/utils/discovery/lockfile/select'
 import type { ManifestFormat, ParsedPackage } from '#shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '#shared/utils/discovery/types'
@@ -39,17 +39,10 @@ const BULBS = 24
 const route = useRoute()
 const router = useRouter()
 const { loggedIn } = useUserSession()
-const { data: repos, error: reposError, status: reposStatus } = useFetch<AccountRepo[]>('/api/account/repos', {
-  key: 'account-repos',
-  server: false,
-  immediate: loggedIn.value,
-  watch: [loggedIn],
-  default: () => [],
-})
+const { repos, error: reposError, loading: repoListLoading, loadingMore: repoPageLoading } = useAccountRepos()
 
 const message = ref('')
 const repoQuery = ref(typeof route.query.repo === 'string' ? route.query.repo : '')
-const repoListLoading = computed(() => reposStatus.value === 'idle' || reposStatus.value === 'pending')
 const repoListError = computed(() => reposError.value ? useAccountErrorMessage(reposError.value, 'Your repositories could not be listed.') : '')
 const pasted = ref('')
 const files = useTemplateRef('files')
@@ -527,6 +520,7 @@ function formatTime(iso: string | null) {
               v-model="repoQuery"
               :repos="repos"
               :loading="repoListLoading"
+              :loading-more="repoPageLoading"
               :repos-error="repoListError"
               :busy="reading"
               @scan="readRepo"
