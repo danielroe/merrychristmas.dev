@@ -1,7 +1,7 @@
 /**
- * An in-memory GitHub, npm registry and AI Gateway decisions endpoint that respond in the shapes
- * their documentation gives, used as `fetch` in unit tests and patched over `globalThis.fetch` in
- * the browser test server.
+ * An in-memory GitHub, npm registry, ecosyste.ms and AI Gateway decisions endpoint that respond in
+ * the shapes their documentation gives, used as `fetch` in unit tests and patched over
+ * `globalThis.fetch` in the browser test server.
  */
 
 export interface FakeAccount {
@@ -85,6 +85,8 @@ export interface FakeWorld {
   repos: FakeRepo[]
   /** npm package name to its `repository` field. */
   packages: Record<string, unknown>
+  /** `ecosystem:name`, such as `pypi:requests`, to the `codeRepository` ecosyste.ms gives, or null for none. */
+  ecosystemPackages?: Record<string, string | null>
   /** Remaining REST and GraphQL calls per login. Defaults to 5000. */
   rateLimitRemaining?: Record<string, number>
   /** The OAuth scopes each login's token was granted. Defaults to `read:user`, all the site asks for. */
@@ -206,6 +208,14 @@ export interface FakeFetchOptions {
 }
 
 const WEEK = 7 * 24 * 60 * 60
+
+const ECOSYSTEM_REGISTRIES: Record<string, string> = {
+  'pypi.org': 'pypi',
+  'crates.io': 'cargo',
+  'rubygems.org': 'gem',
+  'proxy.golang.org': 'golang',
+  'packagist.org': 'composer',
+}
 
 function json(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -634,6 +644,17 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
       }
       const repository = world.packages[name]
       return json({ name, version: '1.0.0', ...(repository === undefined || repository === null ? {} : { repository }) })
+    }
+
+    if (url.origin === 'https://packages.ecosyste.ms' && request.method === 'GET') {
+      const match = /^\/api\/v1\/registries\/([^/]+)\/packages\/([^/]+)\/codemeta$/.exec(url.pathname)
+      const ecosystem = match ? ECOSYSTEM_REGISTRIES[match[1]!] : undefined
+      const key = ecosystem ? `${ecosystem}:${decodeURIComponent(match![2]!)}` : ''
+      if (!world.ecosystemPackages || !(key in world.ecosystemPackages)) {
+        return json({ error: 'not found' }, { status: 404 })
+      }
+      const repository = world.ecosystemPackages[key]
+      return json({ '@context': 'https://w3id.org/codemeta/3.0', '@type': 'SoftwareSourceCode', 'name': key.slice(key.indexOf(':') + 1), ...(repository ? { codeRepository: repository } : {}) })
     }
 
     if (url.origin === 'https://ai-gateway.vercel.sh' && url.pathname === '/v1/decisions' && request.method === 'POST') {

@@ -48,4 +48,8 @@ export const migrations: Migration[] = [
     name: '0009_custom_message_refusals',
     sql: 'CREATE TABLE "custom_message_refusals" (\n\t"account_id" bigint PRIMARY KEY NOT NULL,\n\t"login" text NOT NULL,\n\t"count" integer DEFAULT 0 NOT NULL,\n\t"last_refused_at" timestamp with time zone DEFAULT now() NOT NULL\n);\n',
   },
+  {
+    name: '0010_package_ecosystems',
+    sql: 'ALTER TABLE "package_repos" ADD COLUMN "ecosystem" text DEFAULT \'npm\' NOT NULL;--> statement-breakpoint\nALTER TABLE "package_repos" DROP CONSTRAINT "package_repos_pkey";--> statement-breakpoint\nALTER TABLE "package_repos" ADD CONSTRAINT "package_repos_ecosystem_name_pk" PRIMARY KEY("ecosystem","name");',
+  },
 ]

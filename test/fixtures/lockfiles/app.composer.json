@@ -1,0 +1,12 @@
+{
+    "name": "someone/app",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "ext-intl": "*",
+        "laravel/framework": "^12.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12.0"
+    }
+}

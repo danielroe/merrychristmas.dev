@@ -1,6 +1,11 @@
-export type ManifestFormat = 'pnpm' | 'npm' | 'yarn-classic' | 'yarn-berry' | 'bun' | 'package-json'
+import type { Ecosystem } from '../ecosystems'
+
+export type ManifestFormat
+  = | 'pnpm' | 'npm' | 'yarn-classic' | 'yarn-berry' | 'bun' | 'package-json'
+    | 'cargo' | 'uv' | 'poetry' | 'pyproject' | 'requirements' | 'gemfile' | 'go-mod' | 'composer' | 'composer-json'
 
 export interface ParsedPackage {
+  ecosystem: Ecosystem
   name: string
   direct: boolean
 }

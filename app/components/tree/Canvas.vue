@@ -55,6 +55,8 @@ const selected = shallowRef(-1)
 const keepHover = shallowRef(false)
 const tagGift = shallowRef<Gift | null | undefined>(undefined)
 const tagError = shallowRef(false)
+/** Whether the gift at `activeIndex` is still being fetched, so the tag is not placed for it yet. */
+const tagWaiting = shallowRef(false)
 const tagPosition = shallowRef({ left: 0, top: 0, side: 'right' as 'left' | 'right' | 'below' | 'above' })
 const tagCovered = shallowRef(false)
 const announcement = shallowRef('')
@@ -76,6 +78,8 @@ const copy = useTreeCopy()
 
 const activeIndex = computed(() => selected.value !== -1 ? selected.value : hovered.value)
 const pinned = computed(() => selected.value !== -1)
+/** Whether the tag has a gift, or the news that it has none, to show. Until then it is hidden, so that it is first seen at the size it keeps. */
+const tagShown = computed(() => tagGift.value !== undefined || tagError.value)
 
 const view = useTreeView(canvas, {
   onHover(index) {
@@ -163,16 +167,21 @@ watch(activeIndex, async (index) => {
   const id = index === -1 ? undefined : view.engine()?.scene?.ids[index]
   if (!id) {
     tagGift.value = undefined
+    tagWaiting.value = false
     setYielded([])
     return
   }
-  tagGift.value = lookup.cached(id)
+  const known = lookup.cached(id)
+  tagWaiting.value = known === undefined
+  // A selected tag keeps the gift it shows until the next one arrives, as hiding it would take the focus from its buttons.
+  if (known !== undefined || !pinned.value) tagGift.value = known
   await nextTick()
   placeTag(true)
   try {
     const gift = await lookup.load(id)
     if (activeIndex.value !== index) return
     tagGift.value = gift
+    tagWaiting.value = false
     if (selected.value === index && stepNote) {
       announcement.value = gift ? `${stepNote}. ${text.summary(gift)}` : `${stepNote}. This gift has been removed.`
       stepNote = ''
@@ -182,7 +191,10 @@ watch(activeIndex, async (index) => {
     }
   }
   catch {
-    if (activeIndex.value === index) tagError.value = true
+    if (activeIndex.value !== index) return
+    tagGift.value = undefined
+    tagError.value = true
+    tagWaiting.value = false
   }
   await nextTick()
   placeTag(true)
@@ -268,8 +280,10 @@ function placeTag(settle = false) {
   const index = activeIndex.value
   if (index === -1) setYielded([])
   if (!engine?.scene || index === -1 || !surface.value) return
+  const tag = tagElement.value
+  if (!tag || tagWaiting.value) return
   const box = surface.value.getBoundingClientRect()
-  const size = { width: tagElement.value?.offsetWidth ?? 288, height: tagElement.value?.offsetHeight ?? 160 }
+  const size = { width: tag.offsetWidth, height: tag.offsetHeight }
   const bounds = { width: box.width, height: box.height }
   const panels = keepClear.filter((el): el is HTMLElement => !!el)
   const notes = (hidden: HTMLElement[]) => isThinned ? keepClearThinned.filter((el): el is HTMLElement => !!el && !hidden.some(panel => panel.contains(el))) : []
@@ -475,7 +489,7 @@ const label = computed(() => {
       v-if="activeId && drawn"
       ref="tag"
       class="tree-view__tag"
-      :class="{ 'tree-view__tag--covered': tagCovered }"
+      :class="{ 'tree-view__tag--covered': tagCovered, 'tree-view__tag--waiting': !tagShown }"
       :style="{ left: `${tagPosition.left}px`, top: `${tagPosition.top}px` }"
       @pointerenter="keepHover = true"
       @pointerleave="onTagLeave"
@@ -487,11 +501,8 @@ const label = computed(() => {
         <p v-if="tagGift === null">
           This gift has been removed.
         </p>
-        <p v-else-if="!tagGift && tagError">
+        <p v-else-if="tagError">
           This tag could not be loaded. Select the gift again to retry.
-        </p>
-        <p v-else-if="!tagGift">
-          Loading the tag…
         </p>
         <div
           v-if="pinned"
@@ -641,7 +652,8 @@ const label = computed(() => {
   width: min(18rem, calc(100% - 1rem));
 }
 
-.tree-view__tag--covered {
+.tree-view__tag--covered,
+.tree-view__tag--waiting {
   visibility: hidden;
 }
 

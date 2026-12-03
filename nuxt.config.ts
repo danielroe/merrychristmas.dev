@@ -99,12 +99,16 @@ export default defineNuxtConfig({
     optimizeDeps: {
       include: ['tinyaml'],
     },
+    worker: {
+      // The lockfile parser worker loads the TOML parser only for TOML files.
+      format: 'es',
+    },
   },
   hooks: {
     // The lockfile parsers load when a file or repository is read, and analytics only on Vercel production deployments, so pages give the browser no hint to fetch them sooner.
     'build:manifest'(manifest) {
       for (const chunk of Object.values(manifest)) {
-        if (/useDiscoverParser\.worker|discovery\/lockfile\/index\.ts$|utils\/vercel-analytics\.ts$/.test(chunk.src ?? chunk.file)) {
+        if (/useDiscoverParser\.worker|discovery\/lockfile\/index\.ts$|smol-toml|utils\/vercel-analytics\.ts$/.test(chunk.src ?? chunk.file)) {
           chunk.preload = false
           chunk.prefetch = false
         }

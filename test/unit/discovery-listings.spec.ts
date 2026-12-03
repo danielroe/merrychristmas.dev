@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
+import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import type { DiscoverEvent } from '../../shared/utils/discovery/types'
 import { createPgliteDatabase } from '../../server/utils/database'
 import { discover, MAX_PARTIAL_PROFILE_BATCHES } from '../../server/utils/discovery/pipeline'
@@ -9,9 +10,9 @@ import type { FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
 /** `count` repositories of five people each, the `n`th answered after `n * delayMs`. */
-function slowWorld(count: number, delayMs: number): { world: FakeWorld, packages: { name: string, direct: boolean }[] } {
+function slowWorld(count: number, delayMs: number): { world: FakeWorld, packages: ParsedPackage[] } {
   const world = createWorld()
-  const packages = []
+  const packages: ParsedPackage[] = []
   for (let r = 1; r <= count; r++) {
     const name = `slow-${r}`
     const contributors = Array.from({ length: 5 }, (_, j) => {
@@ -21,7 +22,7 @@ function slowWorld(count: number, delayMs: number): { world: FakeWorld, packages
     })
     world.packages[name] = `slow/${name}`
     world.repos.push({ owner: 'slow', name, delayMs: r * delayMs, contributors })
-    packages.push({ name, direct: true })
+    packages.push({ ecosystem: 'npm', name, direct: true })
   }
   return { world, packages }
 }

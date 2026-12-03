@@ -1,5 +1,6 @@
 import { createError } from 'nuxt/server'
-import { isGiftId, isGitHubLogin, isPackageName, MAX_PRESENTS_PER_REQUEST } from '../../shared/utils/account/validation'
+import { isGiftId, isGitHubLogin, MAX_PRESENTS_PER_REQUEST } from '../../shared/utils/account/validation'
+import { isEcosystem, isEcosystemPackageName } from '../../shared/utils/discovery/ecosystems'
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
 import { CUSTOM_MESSAGE_FALLBACK, customMessageProblem, isOrnamentMessageKey, normaliseCustomMessage } from '../../shared/utils/ornament-messages'
@@ -202,19 +203,21 @@ export function parseOptOutBody(body: unknown): boolean {
 /** Validates the body of `POST /api/discover`. */
 export function parseDiscoverBody(body: unknown): ParsedPackage[] {
   if (!isRecord(body) || !Array.isArray(body.packages)) {
-    invalid('Send `packages`, a list of `{ name, direct }`.')
+    invalid('Send `packages`, a list of `{ ecosystem, name, direct }`.')
   }
   if (body.packages.length === 0 || body.packages.length > MAX_SCAN_PACKAGES) {
     invalid(`Scan between 1 and ${MAX_SCAN_PACKAGES} packages at a time.`)
   }
-  const packages = new Map<string, boolean>()
+  const packages = new Map<string, ParsedPackage>()
   for (const item of body.packages as unknown[]) {
-    if (!isRecord(item) || !isPackageName(item.name) || typeof item.direct !== 'boolean') {
-      invalid('Each package needs a valid npm `name` and a `direct` flag.')
+    const ecosystem = isRecord(item) ? item.ecosystem ?? 'npm' : undefined
+    if (!isRecord(item) || !isEcosystem(ecosystem) || !isEcosystemPackageName(ecosystem, item.name) || typeof item.direct !== 'boolean') {
+      invalid('Each package needs a known `ecosystem`, a valid `name` in it and a `direct` flag.')
     }
-    packages.set(item.name, item.direct || packages.get(item.name) === true)
+    const key = `${ecosystem}:${item.name}`
+    packages.set(key, { ecosystem, name: item.name, direct: item.direct || packages.get(key)?.direct === true })
   }
-  return [...packages].map(([name, direct]) => ({ name, direct }))
+  return [...packages.values()]
 }
 
 /** Validates a gift ID route parameter. */

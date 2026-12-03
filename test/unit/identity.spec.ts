@@ -60,7 +60,7 @@ describe('checkIdentities', () => {
 })
 
 describe('discover with the automation check', () => {
-  const packages = [{ name: 'one-core', direct: true }, { name: 'four-lib', direct: false }]
+  const packages = [{ ecosystem: 'npm', name: 'one-core', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }]
 
   it('ranks automated accounts as unlisted without telling the client why', async () => {
     const db = await createPgliteDatabase()

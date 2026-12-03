@@ -1,0 +1,31 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "052daab81b9ae4233ced18bad2e1c788",
+    "packages": [
+        {
+            "name": "laravel/framework",
+            "version": "v12.18.0",
+            "source": { "type": "git", "url": "https://github.com/laravel/framework.git", "reference": "7d264a0dad2bfc5c154240b38e8ce9b2c4cdd14d" }
+        },
+        {
+            "name": "monolog/monolog",
+            "version": "3.9.0",
+            "source": { "type": "git", "url": "https://github.com/Seldaek/monolog.git", "reference": "10d85740180ecba7896c87e06a166e0c95a0e3b6" }
+        }
+    ],
+    "packages-dev": [
+        {
+            "name": "phpunit/phpunit",
+            "version": "12.2.1",
+            "source": { "type": "git", "url": "https://github.com/sebastianbergmann/phpunit.git", "reference": "5f09fda04e7caea93cff50b4e90319184f3e6ee3" }
+        }
+    ],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "platform": { "php": "^8.2" },
+    "plugin-api-version": "2.6.0"
+}

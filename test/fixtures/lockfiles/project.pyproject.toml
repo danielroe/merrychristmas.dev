@@ -1,0 +1,36 @@
+[project]
+name = "app"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "Django>=5.2",
+    "requests[socks] (>=2.32,<3) ; python_version >= '3.11'",
+    "vendored @ git+https://github.com/someone/vendored.git",
+    "workspace-member",
+]
+
+[project.optional-dependencies]
+docs = ["Sphinx~=8.0"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    { include-group = "lint" },
+]
+lint = ["ruff"]
+
+[tool.uv.sources]
+workspace-member = { workspace = true }
+requests = { index = "internal" }
+
+[tool.poetry.dependencies]
+python = "^3.11"
+celery = { version = "^5.5", extras = ["redis"] }
+local-lib = { path = "libs/local-lib", develop = true }
+
+[tool.poetry.group.test.dependencies]
+zope_interface = "*"
+
+[build-system]
+requires = ["poetry-core>=2.0.0"]
+build-backend = "poetry.core.masonry.api"

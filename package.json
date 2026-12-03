@@ -42,6 +42,7 @@
     "nuxt": "npm:nuxt-nightly@5x",
     "nuxt-auth-utils": "0.6.2",
     "nuxt-og-image": "^7.3.0",
+    "smol-toml": "^1.9.1",
     "tinyaml": "0.1.2",
     "vue": "3.5.46",
     "vue-router": "^5.6.0",
