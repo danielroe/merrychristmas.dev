@@ -45,7 +45,7 @@ With `NUXT_PUBLIC_CUSTOM_MESSAGES=true`, a sender can write an ornament message 
 
 If the model can't be reached, the message is refused. Admins can hide any message, or ban its sender, at `/admin`. Banning a sender hides every message they wrote.
 
-The OAuth app requests the `read:user` scope. Its callback URL is `<site>/auth/github`, and GitHub accepts a localhost callback on any port.
+The OAuth app requests the `read:user` scope. Its callback URL is `<site>/auth/github`, and GitHub accepts a localhost callback on any port. Turn on `Expire user access tokens` in the app's settings, which is what gives the site a refresh token to renew a sign-in with once its access token runs out.
 
 ## Data
 

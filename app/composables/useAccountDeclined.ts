@@ -19,6 +19,7 @@ export function useAccountDeclined(options: AccountDeclinedOptions = {}) {
     immediate: loggedIn.value && !(options.reuse && read),
     watch: [loggedIn],
     default: () => [],
+    ...useAccountSession(),
   })
   return { declined: request.data, status: request.status, error: request.error, refresh: request.refresh, ready: request.then(() => undefined) }
 }

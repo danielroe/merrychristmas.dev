@@ -7,6 +7,8 @@ import { MAX_REPO_PAGES } from '#shared/utils/account/validation'
  */
 export function useAccountRepos() {
   const { loggedIn } = useUserSession()
+  const $accountFetch = useAccountFetch()
+  const accountSession = useAccountSession()
   const repos = shallowRef<AccountRepo[]>([])
   const error = shallowRef<unknown>(null)
   /** Whether the first page is still on its way. */
@@ -30,7 +32,7 @@ export function useAccountRepos() {
     for (let page = 1; page <= MAX_REPO_PAGES; page++) {
       let found: AccountRepoPage
       try {
-        found = await $fetch<AccountRepoPage>('/api/account/repos', { query: { page } })
+        found = await $accountFetch<AccountRepoPage>('/api/account/repos', { query: { page }, ...accountSession })
       }
       catch (caught) {
         if (current === sequence && page === 1) {

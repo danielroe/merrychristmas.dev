@@ -63,6 +63,11 @@ export interface GitHubClient {
 
 export interface GitHubClientOptions {
   fetch?: typeof globalThis.fetch
+  /**
+   * Resolves a token once GitHub refuses the one given, or `null` when the sign-in is over. Asked
+   * at most once for a client, however many calls GitHub refuses.
+   */
+  renew?: (refusedToken: string) => Promise<string | null>
   restReserve?: number
   graphqlReserve?: number
   searchReserve?: number
@@ -78,7 +83,7 @@ function resetAt(headers: Headers): string | null {
 }
 
 /** The one module that talks to the GitHub API, with the signed-in user's token. */
-export function createGitHubClient(token: string, options: GitHubClientOptions = {}): GitHubClient {
+export function createGitHubClient(initialToken: string, options: GitHubClientOptions = {}): GitHubClient {
   const fetchImpl = options.fetch ?? globalThis.fetch
   const reserve = {
     core: options.restReserve ?? DEFAULT_REST_RESERVE,
@@ -87,6 +92,8 @@ export function createGitHubClient(token: string, options: GitHubClientOptions =
   }
   const limits: Record<GitHubResource, RateLimitState | null> = { core: null, graphql: null, search: null }
   const firstRequests: Partial<Record<GitHubResource, Promise<unknown>>> = {}
+  let token = initialToken
+  let renewal: Promise<string | null> | undefined
 
   function assertBudget(resource: GitHubResource) {
     const limit = limits[resource]
@@ -118,6 +125,29 @@ export function createGitHubClient(token: string, options: GitHubClientOptions =
   /** The first call for each resource runs alone, so the remaining budget is known before calls run in parallel. */
   async function sendNow(url: URL, init: RequestInit, resource: GitHubResource): Promise<Response> {
     assertBudget(resource)
+    const refused = token
+    let response = await attempt(url, init)
+    if (response.status === 401 && options.renew) {
+      const next = await (renewal ??= options.renew(refused))
+      if (next && next !== refused) {
+        token = next
+        response = await attempt(url, init)
+      }
+    }
+
+    record(resource, response.headers)
+    const exhausted = response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after')
+    if (response.status === 429 || (response.status === 403 && exhausted)) {
+      throw new GitHubRateLimitError(resetAt(response.headers))
+    }
+    if (response.status === 401) {
+      throw new GitHubError(401)
+    }
+    return response
+  }
+
+  /** Asks for `url` with the token as it stands, following GitHub's redirects to its own origin. */
+  async function attempt(url: URL, init: RequestInit): Promise<Response> {
     const headers = new Headers(init.headers)
     headers.set('authorization', `Bearer ${token}`)
     headers.set('user-agent', 'merrychristmas.dev')
@@ -136,15 +166,6 @@ export function createGitHubClient(token: string, options: GitHubClientOptions =
     }
     if (REDIRECT_STATUSES.has(response.status)) {
       throw new GitHubError(502)
-    }
-
-    record(resource, response.headers)
-    const exhausted = response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after')
-    if (response.status === 429 || (response.status === 403 && exhausted)) {
-      throw new GitHubRateLimitError(resetAt(response.headers))
-    }
-    if (response.status === 401) {
-      throw new GitHubError(401)
     }
     return response
   }

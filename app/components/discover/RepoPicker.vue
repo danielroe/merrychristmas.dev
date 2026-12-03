@@ -17,6 +17,7 @@ const emit = defineEmits<{
 }>()
 
 const MAX_OPTIONS = 10
+const $accountFetch = useAccountFetch()
 
 interface PickerOption {
   key: string
@@ -41,7 +42,7 @@ const combobox: ComboboxSearch<AccountRepo> = useComboboxSearch<AccountRepo>({
   root,
   query: () => normalized.value,
   count: () => options.value.length,
-  search: (value, signal) => $fetch<AccountRepo[]>('/api/account/repos/search', { query: { q: value }, signal }),
+  search: (value, signal) => $accountFetch<AccountRepo[]>('/api/account/repos/search', { query: { q: value }, signal }),
   announce: announceSettled,
   errorFallback: 'GitHub could not search its repositories.',
 })

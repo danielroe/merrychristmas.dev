@@ -1,6 +1,8 @@
 import { defineHandler, deleteCookie, getCookie, getQuery, sendRedirect, setCookie } from 'nuxt/server'
 import { signInReturn } from '#shared/utils/account/sign-in'
 import { isAdmin } from '../../utils/custom-messages'
+import { readGitHubTokens } from '../../utils/github-oauth'
+import { publicGithubLife, secureGithubTokens } from '../../utils/github-session'
 import { canReadTotals } from '../../utils/totals'
 
 const FAILURE_PAGE = '/me?signin=failed'
@@ -10,9 +12,15 @@ const RETURN_COOKIE_PATH = '/auth/github'
 const github = defineOAuthGitHubEventHandler({
   config: { scope: ['read:user'], emailRequired: false },
   async onSuccess(event, { user, tokens }) {
+    const granted = readGitHubTokens(tokens)
+    if (!granted) {
+      return sendRedirect(event, FAILURE_PAGE)
+    }
     await replaceUserSession(event, {
       user: { id: user.id, login: user.login, avatarUrl: user.avatar_url, ...(canReadTotals(user.id) ? { readsTotals: true as const } : {}), ...(isAdmin(user.id) ? { moderates: true as const } : {}) },
-      secure: { githubToken: tokens.access_token },
+      signedInAt: Date.now(),
+      ...publicGithubLife(granted.expiresAt),
+      secure: secureGithubTokens(granted),
     })
     return sendRedirect(event, signInReturn(event.context.signInReturn))
   },

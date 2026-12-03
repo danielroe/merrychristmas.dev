@@ -35,6 +35,7 @@ export interface PresentPlacementOptions {
  * then are the optimistic marks dropped, so no row flashes.
  */
 export function usePresentPlacement({ sponsorships, reconcile, onBatch }: PresentPlacementOptions) {
+  const $accountFetch = useAccountFetch()
   const optimistic = shallowRef(new Map<string, PlaceRequest>())
   const errors = shallowRef(new Map<string, string>())
   let queue: PlaceRequest[] = []
@@ -74,7 +75,7 @@ export function usePresentPlacement({ sponsorships, reconcile, onBatch }: Presen
 
   async function send(requests: PlaceRequest[], keepalive = false): Promise<PlacementBatch> {
     try {
-      const result = await trackTreeChange($fetch<PlacePresentsResult>('/api/account/presents', { method: 'POST', body: { presents: requests }, keepalive }), placed => placed.placed)
+      const result = await trackTreeChange($accountFetch<PlacePresentsResult>('/api/account/presents', { method: 'POST', body: { presents: requests }, keepalive }), placed => placed.placed)
       return { requests, result, error: null }
     }
     catch (error) {

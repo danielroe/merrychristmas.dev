@@ -11,7 +11,24 @@ declare module '#auth-utils' {
   }
 
   interface SecureSessionData {
+    /** The token the GitHub API calls carry. */
     githubToken: string
+    /** When GitHub stops accepting `githubToken`, in epoch milliseconds. Absent for a token that does not expire. */
+    githubTokenExpiresAt?: number
+    /** The token GitHub trades for a new access token, which it issues only to an app whose tokens expire. */
+    githubRefreshToken?: string
+    /** When GitHub stops accepting `githubRefreshToken`, in epoch milliseconds. */
+    githubRefreshExpiresAt?: number
+  }
+
+  interface UserSession {
+    /** When the visitor signed in, in epoch milliseconds. Refreshing the token does not move the session's end. */
+    signedInAt?: number
+    /**
+     * Seconds the GitHub access token has left, as the server counted them, for the browser to
+     * count its own deadline from. Never the token, which stays in `secure`.
+     */
+    githubTokenExpiresIn?: number
   }
 }
 
