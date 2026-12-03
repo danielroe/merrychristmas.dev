@@ -62,7 +62,8 @@ export function useDiscoverScan() {
 
   async function start(packages: ParsedPackage[]) {
     controller?.abort()
-    controller = new AbortController()
+    const current = new AbortController()
+    controller = current
     state.value = 'scanning'
     repoTotal.value = 0
     unresolved.value = []
@@ -76,11 +77,15 @@ export function useDiscoverScan() {
     try {
       // The scan streams, so a refresh inside it could not reach the browser: refresh first.
       await refreshIfExpiring()
+      // A scan started while the refresh was in flight has taken over, and owns the state now.
+      if (current.signal.aborted) {
+        return
+      }
       const response = await fetch('/api/discover', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'accept': 'application/x-ndjson' },
         body: JSON.stringify({ packages }),
-        signal: controller.signal,
+        signal: current.signal,
       })
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => null) as { message?: string } | null
