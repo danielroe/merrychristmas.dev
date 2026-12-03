@@ -61,11 +61,13 @@ async function readLargeLockfile(page: Page) {
   await page.goto('/discover')
   await page.getByLabel('Or choose files').setInputFiles({ name: 'pnpm-lock.yaml', mimeType: 'text/yaml', buffer: readFileSync(lockfile.path) })
   await page.waitForTimeout(500)
+  const release = await holdScans(page)
   await recordLongTasks(page)
   const started = Date.now()
   const scan = page.waitForRequest('**/api/discover', { timeout: PARSE_TIMEOUT })
   await page.getByRole('button', { name: 'Scan the file' }).click()
   await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText(`Scanning 500 of the ${lockfile.packages} packages in pnpm-lock.yaml, direct dependencies first. This can take a minute or two.`, { timeout: PARSE_TIMEOUT })
+  release()
   return { elapsed: Date.now() - started, scan }
 }
 
