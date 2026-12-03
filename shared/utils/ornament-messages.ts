@@ -54,10 +54,11 @@ export function customMessageProblem(text: string): string | null {
   if (!/\p{L}/u.test(withoutBlanks(text))) {
     return 'Write a message for the ornament.'
   }
-  if (LINK.test(text.replace(/[\u3002\uFF61\u30FB]/g, '.'))) {
+  const bare = text.normalize('NFD').replace(/[\u200C\p{M}]/gu, '').replace(/[\u3002\uFF61\u30FB]/g, '.')
+  if (LINK.test(bare)) {
     return 'Messages cannot include links.'
   }
-  if (/(?:^|\W)@\w/.test(text)) {
+  if (/(?:^|\W)@\w/.test(bare)) {
     return 'Messages cannot mention other accounts.'
   }
   return null

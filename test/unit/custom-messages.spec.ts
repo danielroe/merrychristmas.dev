@@ -93,6 +93,13 @@ describe('messages of a sender\'s own', () => {
       expect(customMessageProblem(mention), mention).toMatch(/mention/)
     }
     expect(customMessageProblem('Thanks for everything @ the meetup')).toBeNull()
+    for (const link of ['example.c\u200Com', 'w\u200Cww.example.t\u200Cest', 'example.co\u0301m']) {
+      const text = normaliseCustomMessage(link)
+      expect(customMessageProblem(text), link).toMatch(/links/)
+    }
+    expect(customMessageProblem(normaliseCustomMessage('Thanks @\u034Fsomeone'))).toMatch(/mention/)
+    expect(normaliseCustomMessage('example.c\u200Com')).toBe('example.c\u200Com')
+    expect(customMessageProblem(normaliseCustomMessage('Merci pour tout, \u00e7a m\u2019a beaucoup aid\u00e9.'))).toBeNull()
     expect(customMessageProblem('🎄🎄')).toMatch(/Write a message/)
     expect(customMessageProblem('a'.repeat(101))).toMatch(/100/)
     expect(customMessageProblem('🎄'.repeat(99) + 'a')).toBeNull()
