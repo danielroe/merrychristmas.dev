@@ -627,7 +627,10 @@ function showOnTree(giftId: string) {
   .give__gift {
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
-    --tag-string: 0px;
+  }
+
+  .give__gift :deep(.tree-tag__string) {
+    display: none;
   }
 
   .give__stage {

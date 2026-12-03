@@ -97,6 +97,24 @@ test.describe('gift list', () => {
       }
     })
 
+    test(`ties each tag to its gift with one string at ${width} pixels wide`, async ({ page, goto }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await goto('/gifts', { waitUntil: 'hydration' })
+      for (const card of (await page.locator('.gift-card').all()).slice(0, 6)) {
+        const tag = card.locator('.tree-tag')
+        const across = card.locator('.tree-tag__string')
+        const down = await tag.evaluate(el => getComputedStyle(el, '::before').content !== 'none')
+        if (width >= 480) {
+          await expect(across).toBeVisible()
+          expect(down).toBe(false)
+        }
+        else {
+          await expect(across).toBeHidden()
+          expect(down).toBe(true)
+        }
+      }
+    })
+
     test(`keeps each "Show it on the tree" link on one line at ${width} pixels wide`, async ({ page, goto }) => {
       await page.setViewportSize({ width, height: 900 })
       await goto('/gifts', { waitUntil: 'hydration' })

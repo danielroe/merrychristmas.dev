@@ -139,6 +139,8 @@ test.describe('gift page', () => {
         const ground = stage.y + stage.height - 3 - 30
         if (kind === 'present') expect(Math.abs(box.y + box.height - ground), kind).toBeLessThanOrEqual(2)
         else expect(box.y - stage.y - 3, kind).toBeLessThanOrEqual(41)
+        if (width >= 768) await expect(page.locator('.gift__card .tree-tag__string'), kind).toBeVisible()
+        else await expect(page.locator('.gift__card .tree-tag__string'), kind).toBeHidden()
       }
     })
   }
