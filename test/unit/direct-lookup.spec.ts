@@ -399,3 +399,28 @@ describe('what GitHub refuses without a scope', () => {
     })])
   })
 })
+
+/** A single-sponsorship lookup, as the site writes it, with `activeOnly` spelled out. */
+const lookupFor = (activeOnly: boolean) => `query($login: String!) {
+  viewer { databaseId login avatarUrl }
+  user(login: $login) {
+    __typename
+    sponsorshipForViewerAsSponsor(activeOnly: ${activeOnly}) {
+      id
+      isActive
+    }
+  }
+}`
+
+describe('what the fake GitHub answers for one sponsorship', () => {
+  it('returns null for an ended one unless the query asks for them all, as GitHub does', async () => {
+    const world = createWorld()
+    type Lookup = { data: { user: { sponsorshipForViewerAsSponsor: { isActive: boolean } | null } } }
+    const ended = await ask(world, 'alice', lookupFor(true), { login: 'helper' }) as Lookup
+    expect(ended.data.user.sponsorshipForViewerAsSponsor).toBeNull()
+    const all = await ask(world, 'alice', lookupFor(false), { login: 'helper' }) as Lookup
+    expect(all.data.user.sponsorshipForViewerAsSponsor).toEqual(expect.objectContaining({ isActive: false }))
+    const sponsored = await ask(world, 'alice', lookupFor(true), { login: 'maintainer-one' }) as Lookup
+    expect(sponsored.data.user.sponsorshipForViewerAsSponsor).toEqual(expect.objectContaining({ isActive: true }))
+  })
+})
