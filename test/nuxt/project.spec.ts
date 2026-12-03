@@ -24,7 +24,7 @@ function person(login: string, id: number | null, extra: Partial<RankedPerson> =
 describe('a project\'s funding accounts', () => {
   it('open the giving dialog where the account is known, and link to GitHub Sponsors otherwise', async () => {
     const opened: GiveRecipient[] = []
-    const context: DiscoverGiveContext = { phaseOf: () => null, open: recipient => opened.push(recipient) }
+    const context: DiscoverGiveContext = { phaseOf: () => null, presentDeclined: () => false, ornamentOf: () => null, open: recipient => opened.push(recipient), hung: () => {}, loadSponsorships: () => {} }
     const people = [person('frosty-org', 9), person('quiet-org', 10, { acceptsGifts: false })]
     const wrapper = await mountSuspended(ProjectItem, { props: { project, people, signedIn: true }, global: { provide: { [DISCOVER_GIVE as symbol]: context } } })
 

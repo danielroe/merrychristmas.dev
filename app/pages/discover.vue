@@ -89,6 +89,10 @@ let active = true
 
 provide(DISCOVER_GIVE, {
   phaseOf: give.phaseOf,
+  presentDeclined: give.presentDeclined,
+  ornamentOf: give.ornamentOf,
+  hung: () => void give.refreshGifts(),
+  loadSponsorships: give.loadSponsorships,
   open(recipient, invoker) {
     recipients.set(recipient.login.toLowerCase(), recipient)
     giveDialog.value?.setInvoker(invoker)

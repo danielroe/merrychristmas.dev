@@ -51,10 +51,26 @@ interface FlowRecord {
 
 const SPONSORSHIPS_KEY = 'account-sponsorships'
 
-/** What a discovered person's row needs to offer a present. */
+/**
+ * The visitor's ornament for someone, as their row shows it:
+ * - `hung`: on the tree, or on its way there when `pending`. `id` is its public ID, once public.
+ * - `declined`: the recipient removed it, so another cannot be hung.
+ */
+export type OwnOrnament
+  = | { state: 'hung', id: string | null, pending: boolean }
+    | { state: 'declined' }
+
+/** What a discovered person's row needs to offer a present or an ornament. */
 export interface DiscoverGiveContext {
   phaseOf: (id: number | null) => GivePhase | null
+  /** Whether the recipient removed the present of the visitor's sponsorship. */
+  presentDeclined: (id: number | null) => boolean
+  ornamentOf: (login: string) => OwnOrnament | null
   open: (recipient: GiveRecipient, invoker: HTMLElement) => void
+  /** Reads the visitor's ornaments again, after one was hung. */
+  hung: () => void
+  /** Reads the visitor's sponsorships, once, for a row whose present may have been placed before. */
+  loadSponsorships: () => void
 }
 
 export const DISCOVER_GIVE: InjectionKey<DiscoverGiveContext> = Symbol('discover-give')
@@ -68,7 +84,9 @@ export const DISCOVER_GIVE: InjectionKey<DiscoverGiveContext> = Symbol('discover
  */
 export function useDiscoverGive() {
   const { user } = useUserSession()
-  const { refresh: refreshGifts } = useAccountGifts({ eager: false })
+  // Both only mark rows, so they are read once the page is up and never hold up its first render.
+  const { gifts, refresh: refreshGifts } = useAccountGifts({ eager: false })
+  const { declined } = useAccountDeclined({ server: false })
   const cached = useNuxtData<AccountSponsorship[]>(SPONSORSHIPS_KEY)
   const lastRead = useSponsorshipsRead()
   const sponsorships = shallowRef<AccountSponsorship[]>(cached.data.value ?? [])
@@ -184,10 +202,35 @@ export function useDiscoverGive() {
     return found ? flowOf(found) : null
   })
 
-  /** The phase of the flow for each recipient started so far. */
+  /**
+   * The phase of the flow for each recipient started so far, or of a sponsorship the visitor
+   * already has, so a row shows a present placed on an earlier visit.
+   */
   function phaseOf(id: number | null): GivePhase | null {
-    const found = id === null ? undefined : records.get(id)
-    return found ? flowOf(found).phase : null
+    if (id === null) return null
+    const found = records.get(id)
+    if (found) return flowOf(found).phase
+    const sponsorship = sponsorshipOf(id)
+    if (!sponsorship) return null
+    return sponsorship.placed ? 'placed' : 'found'
+  }
+
+  function presentDeclined(id: number | null): boolean {
+    return id !== null && sponsorshipOf(id)?.declined === true
+  }
+
+  /** The visitor's ornaments and the ones their recipients removed, by lowercased recipient login. */
+  const ornaments = computed(() => {
+    const byLogin = new Map<string, OwnOrnament>()
+    for (const gift of declined.value) byLogin.set(gift.to.login.toLowerCase(), { state: 'declined' })
+    for (const gift of gifts.value) {
+      if (gift.kind === 'ornament') byLogin.set(gift.to.login.toLowerCase(), { state: 'hung', id: gift.pending ? null : gift.id, pending: gift.pending })
+    }
+    return byLogin
+  })
+
+  function ornamentOf(login: string): OwnOrnament | null {
+    return ornaments.value.get(login.toLowerCase()) ?? null
   }
 
   function show(recipient: GiveRecipient) {
@@ -239,6 +282,20 @@ export function useDiscoverGive() {
 
   let listening = false
 
+  let sponsorshipsLoaded = false
+
+  /**
+   * Reads the sponsorships once, so a row shows a present placed on an earlier visit. A scan
+   * leaves out everyone the visitor sponsors, so only a row found by username asks for it.
+   */
+  function loadSponsorships() {
+    if (sponsorshipsLoaded) return
+    sponsorshipsLoaded = true
+    void readSponsorships().catch(() => {
+      sponsorshipsLoaded = false
+    })
+  }
+
   function listen() {
     if (listening) return
     listening = true
@@ -257,10 +314,13 @@ export function useDiscoverGive() {
     for (const found of records.values()) found.watch.suspend()
   }
 
+  onMounted(() => {
+    if (user.value) void refreshGifts()
+  })
   onMounted(listen)
   onActivated(listen)
   onDeactivated(leave)
   onBeforeUnmount(leave)
 
-  return { current, phaseOf, show, hide, followed, checkAgain, setAnonymous, place }
+  return { current, phaseOf, presentDeclined, ornamentOf, refreshGifts, loadSponsorships, show, hide, followed, checkAgain, setAnonymous, place }
 }

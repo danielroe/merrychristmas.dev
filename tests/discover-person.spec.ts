@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { api, fakeGitHubServer, signIn } from './support/fake-github'
+import { api, fakeGitHubServer, scanRepo, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('discover-person')
 test.use({ nuxt: server.nuxt })
@@ -80,6 +80,26 @@ test('offers only an ornament to someone without a Sponsors listing, and hangs i
   await chosen(page).getByRole('radio', { name: 'Thank you for your work.' }).check()
   await chosen(page).getByRole('button', { name: 'Hang the ornament' }).click()
   await expect(chosen(page).getByRole('link', { name: 'View your ornament for helper' })).toBeFocused()
+})
+
+test('still links to the ornament on a later visit, in search results and in a scan', async ({ page }) => {
+  const input = await search(page, 'dave', 'helper')
+  await options(page).click()
+  await expect(chosen(page).getByRole('link', { name: 'View your ornament for helper' })).toBeVisible()
+  await expect(input).toHaveValue('helper')
+
+  await page.goto('/')
+  await page.goto('/discover')
+  const again = page.getByRole('combobox', { name: 'GitHub username' })
+  await again.fill('helper')
+  await options(page).click()
+  await expect(chosen(page).getByRole('link', { name: 'View your ornament for helper' })).toHaveAttribute('href', /^\/gift\/[0-9a-f]{20}$/)
+  await expect(chosen(page).getByRole('button', { name: 'Hang an ornament for helper' })).toHaveCount(0)
+
+  await scanRepo(page, 'dave/app')
+  const row = page.getByRole('list', { name: 'People and organisations' }).locator(':scope > li').filter({ has: page.getByRole('link', { name: 'helper', exact: true }) })
+  await expect(row.getByRole('link', { name: 'View your ornament for helper' })).toBeVisible({ timeout: 30_000 })
+  await expect(row.getByRole('button', { name: 'Hang an ornament for helper' })).toHaveCount(0)
 })
 
 test('says when nobody matches, and leaves out the visitor', async ({ page }) => {

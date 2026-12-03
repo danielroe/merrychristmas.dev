@@ -2,12 +2,15 @@
 import type { FoundPerson } from '#shared/utils/account/types'
 import { avatarSources } from '#shared/utils/avatar'
 import type { RankedPerson } from '#shared/utils/discovery/types'
+import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
 
 const emit = defineEmits<{
   hung: [login: string, id: string, anonymous: boolean]
 }>()
 
 const SEARCH_DELAY_MS = 250
+
+const give = inject(DISCOVER_GIVE, null)
 
 const id = useId()
 const inputId = `${id}-input`
@@ -126,6 +129,7 @@ function choose(person: FoundPerson) {
   selecting = person.login !== normalized.value
   query.value = person.login
   chosen.value = toRankedPerson(person)
+  if (person.hasSponsorsListing) give?.loadSponsorships()
   open.value = false
   activeIndex.value = -1
   input.value?.focus()

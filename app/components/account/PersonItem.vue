@@ -29,6 +29,8 @@ const showSponsor = computed(() => props.person.hasSponsorsListing || (props.ste
 /** A present needs a known account that takes gifts and a way to open the giving dialog. */
 const canGive = computed(() => !!give && props.signedIn && props.person.acceptsGifts !== false)
 const given = computed(() => give?.phaseOf(props.person.id) === 'placed')
+/** The recipient removed the present of the visitor's sponsorship, so it cannot be placed again. */
+const presentDeclined = computed(() => give?.presentDeclined(props.person.id) ?? false)
 
 function openGive(event: MouseEvent) {
   const { id, login, type, avatarUrl } = props.person
@@ -37,6 +39,11 @@ function openGive(event: MouseEvent) {
 }
 /** An ornament is offered only to a known account that takes gifts. */
 const canHang = computed(() => props.person.id !== null && props.person.acceptsGifts !== false)
+/** The visitor's ornament for this person: hung from this row, or found among their gifts from any visit. */
+const ornament = computed(() => {
+  if (hung.value) return { state: 'hung' as const, id: hung.value.anonymous ? null : hung.value.id, pending: hung.value.anonymous }
+  return give?.ornamentOf(props.person.login) ?? null
+})
 /** Space is kept for the ornament action of an account still being looked up when the row appeared. */
 const hangPending = props.steady && props.person.id === null
 const reserveHang = computed(() => props.steady && hangPending && !canHang.value)
@@ -64,6 +71,7 @@ const giveLabel = computed(() => given.value ? `Your present for ${props.person.
 async function onHung(giftId: string, anonymous: boolean) {
   hung.value = { id: giftId, anonymous }
   open.value = false
+  give?.hung()
   emit('hung', props.person.login, giftId, anonymous)
   await nextTick()
   document.getElementById(`${id}-hung`)?.focus()
@@ -123,7 +131,13 @@ async function onHung(giftId: string, anonymous: boolean) {
             class="sponsor"
             :class="{ 'sponsor--pending': !person.hasSponsorsListing && listingPending }"
           ><button
-            v-if="canGive"
+            v-if="canGive && presentDeclined"
+            type="button"
+            class="button"
+            aria-disabled="true"
+            :aria-label="`Present removed by ${person.login}`"
+          ><TreeStatIcon icon="present" />Present removed</button><button
+            v-else-if="canGive"
             type="button"
             class="button"
             :class="{ 'sponsor--reserved': !person.hasSponsorsListing, 'button--primary': !given, 'sponsor--given': given }"
@@ -136,9 +150,19 @@ async function onHung(giftId: string, anonymous: boolean) {
             :class="{ 'sponsor--reserved': !person.hasSponsorsListing }"
             :href="sponsorsUrl(person.login)"
           >Sponsor {{ person.login }} on GitHub</a></span>
-          <template v-else-if="action === 'ornament' && signedIn && (canHang || reserveHang)">
+          <template v-else-if="action === 'ornament' && signedIn && (canHang || reserveHang || ornament)">
+            <button
+              v-if="ornament?.state === 'declined'"
+              type="button"
+              class="button hang"
+              aria-disabled="true"
+              :aria-label="`Ornament removed by ${person.login}`"
+            >
+              <TreeStatIcon icon="ornament" />
+              Ornament removed
+            </button>
             <span
-              v-if="hung?.anonymous"
+              v-else-if="ornament?.state === 'hung' && ornament.pending"
               :id="`${id}-hung`"
               class="hung"
               tabindex="-1"
@@ -150,9 +174,9 @@ async function onHung(giftId: string, anonymous: boolean) {
               </template>
             </span>
             <NuxtLink
-              v-else-if="hung"
+              v-else-if="ornament?.state === 'hung' && ornament.id"
               :id="`${id}-hung`"
-              :to="`/gift/${hung.id}`"
+              :to="`/gift/${ornament.id}`"
             >
               View your ornament for {{ person.login }}
             </NuxtLink>

@@ -5,7 +5,7 @@ import { nextTick } from 'vue'
 import type { RankedPerson } from '#shared/utils/discovery/types'
 import PersonItem from '~/components/account/PersonItem.vue'
 import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
-import type { DiscoverGiveContext, GivePhase, GiveRecipient } from '~/composables/useDiscoverGive'
+import type { DiscoverGiveContext, GivePhase, GiveRecipient, OwnOrnament } from '~/composables/useDiscoverGive'
 
 const named: RankedPerson = {
   id: null,
@@ -74,9 +74,9 @@ describe('the ornament action on a discovered person', () => {
 })
 
 describe('the present action on a discovered person', () => {
-  function mountGiving(person: RankedPerson, phase: GivePhase | null = null) {
+  function mountGiving(person: RankedPerson, phase: GivePhase | null = null, declined = false) {
     const opened: GiveRecipient[] = []
-    const context: DiscoverGiveContext = { phaseOf: () => phase, open: recipient => opened.push(recipient) }
+    const context: DiscoverGiveContext = { phaseOf: () => phase, presentDeclined: () => declined, ornamentOf: () => null, open: recipient => opened.push(recipient), hung: () => {}, loadSponsorships: () => {} }
     return mountSuspended(PersonItem, { props: { person, signedIn: true }, global: { provide: { [DISCOVER_GIVE as symbol]: context } } }).then(wrapper => ({ wrapper, opened }))
   }
 
@@ -106,5 +106,45 @@ describe('the present action on a discovered person', () => {
     const { wrapper } = await mountGiving({ ...named, id: 7, hasSponsorsListing: true }, 'placed')
     const button = wrapper.findAll('button').find(b => b.text() === 'Your present')!
     expect(button.attributes('aria-label')).toBe('Your present for frosty-org')
+  })
+
+  it('shows a present the recipient removed as a disabled button', async () => {
+    const { wrapper, opened } = await mountGiving({ ...named, id: 7, hasSponsorsListing: true }, 'found', true)
+    const button = wrapper.findAll('button').find(b => b.text() === 'Present removed')!
+    expect(button.attributes('aria-disabled')).toBe('true')
+    expect(button.attributes('aria-label')).toBe('Present removed by frosty-org')
+    await button.trigger('click')
+    expect(opened).toEqual([])
+  })
+})
+
+describe('the visitor\'s own ornament on a discovered person', () => {
+  function mountWith(ornament: OwnOrnament | null) {
+    const context: DiscoverGiveContext = { phaseOf: () => null, presentDeclined: () => false, ornamentOf: login => login === 'frosty-org' ? ornament : null, open: () => {}, hung: () => {}, loadSponsorships: () => {} }
+    return mountSuspended(PersonItem, { props: { person: { ...named, id: 7 }, signedIn: true }, global: { provide: { [DISCOVER_GIVE as symbol]: context } } })
+  }
+
+  it('links to an ornament hung on an earlier visit, in place of the button', async () => {
+    const wrapper = await mountWith({ state: 'hung', id: 'abc123', pending: false })
+    expect(hang(wrapper)).toBeUndefined()
+    const link = wrapper.find('a[href="/gift/abc123"]')
+    expect(link.text()).toBe('View your ornament for frosty-org')
+  })
+
+  it('says when an anonymous ornament is still on its way to the tree', async () => {
+    const wrapper = await mountWith({ state: 'hung', id: null, pending: true })
+    expect(hang(wrapper)).toBeUndefined()
+    expect(wrapper.text()).toContain('Your anonymous ornament for frosty-org will appear on the tree within a few hours.')
+    expect(wrapper.find('a[href="/me"]').exists()).toBe(true)
+  })
+
+  it('shows an ornament the recipient removed as a disabled button', async () => {
+    const wrapper = await mountWith({ state: 'declined' })
+    expect(hang(wrapper)).toBeUndefined()
+    const button = wrapper.findAll('button').find(b => b.text() === 'Ornament removed')!
+    expect(button.attributes('aria-disabled')).toBe('true')
+    expect(button.attributes('aria-label')).toBe('Ornament removed by frosty-org')
+    await button.trigger('click')
+    expect(wrapper.find('form').exists()).toBe(false)
   })
 })
