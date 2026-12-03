@@ -1,7 +1,9 @@
 <script setup lang="ts">
+const description = 'What merrychristmas.dev stores, what an anonymous gift hides, and how to remove a gift for you.'
 useSeoMeta({
   title: 'Privacy and removal',
-  description: 'What merrychristmas.dev stores, what an anonymous gift hides, and how to remove a gift for you.',
+  description,
+  ogDescription: description,
 })
 
 const contact = useRuntimeConfig().public.removalContact

@@ -9,6 +9,11 @@ function ogImagePath(html: string): string {
   return new URL(match![1]!.replaceAll('&amp;', '&')).pathname
 }
 
+function meta(html: string, attribute: 'name' | 'property', key: string): string | undefined {
+  const tag = new RegExp(`<meta[^>]*\\b${attribute}="${key}"[^>]*>`).exec(html)?.[0]
+  return tag?.match(/\bcontent="([^"]*)"/)?.[1]
+}
+
 test.describe('gift page', () => {
   test('shows an open present with its tag and share links', async ({ page, goto, request }) => {
     const gift = (await fixtureGifts(request)).find(g => !g.anonymous && g.kind === 'present') as Extract<Gift, { kind: 'present', anonymous: false }>
@@ -117,6 +122,23 @@ test.describe('gift page', () => {
     expect(image.headers()['content-type']).toContain('image/png')
     const png = await image.body()
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
+  })
+
+  test('describes itself to a crawler with the sentence its tag shows, and an image alt that starts with the gift', async ({ request }) => {
+    const gifts = await fixtureGifts(request)
+    const gift = gifts.find(g => !g.anonymous && g.kind === 'present') as Extract<Gift, { kind: 'present', anonymous: false }>
+    const html = await (await request.get(`/gift/${gift.id}`)).text()
+    const description = meta(html, 'property', 'og:description')
+    expect(description).toBe(meta(html, 'name', 'description'))
+    expect(description).toContain(`Present for ${gift.to.login} from ${gift.from.login}`)
+    const alt = meta(html, 'property', 'og:image:alt')!
+    expect(alt.startsWith('A ')).toBe(true)
+    expect(alt.endsWith(`. ${description}`)).toBe(true)
+
+    const anonymous = gifts.find(g => g.anonymous)!
+    const santa = await (await request.get(`/gift/${anonymous.id}`)).text()
+    expect(meta(santa, 'property', 'og:description')).toBe(meta(santa, 'name', 'description'))
+    expect(meta(santa, 'property', 'og:description')).toContain('from Santa')
   })
 
   for (const width of [1440, 390, 320]) {

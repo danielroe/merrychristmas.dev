@@ -9,7 +9,14 @@ import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
 import type { GiveRecipient } from '~/composables/useDiscoverGive'
 
 definePageMeta({ keepalive: true })
-useSeoMeta({ title: 'Discover who you depend on' })
+const description = 'Find the people behind your dependencies, and thank them with a present under the tree or a free ornament.'
+useSeoMeta({
+  title: 'Discover who you depend on',
+  description,
+  ogTitle: 'Who do you depend on?',
+  ogDescription: description,
+})
+defineOgImage('Home', { title: 'Who do you depend on?', description: 'Find the people behind your dependencies' }, { alt: 'Who do you depend on? A pixel-art Christmas tree on a snowy night, with presents under it.' })
 useHead({ noscript: [{ innerHTML: '<style>.noscript-note{display:block!important}</style>' }] })
 
 const PAGE_SIZE = 50

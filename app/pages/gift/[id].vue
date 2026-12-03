@@ -33,6 +33,7 @@ useSeoMeta({
   title: () => text.pageTitle(current.value),
   description: () => text.summary(current.value),
   ogTitle: () => text.title(current.value),
+  ogDescription: () => text.summary(current.value),
 })
 defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appearance.value}. ${text.summary(current.value)}` })
 </script>

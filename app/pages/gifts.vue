@@ -3,10 +3,14 @@ import type { GiftKind, GiftPage } from '#shared/types/gift'
 
 const PAGE_SIZE = 24
 
+const description = 'Every present and ornament on the merrychristmas.dev tree, as a searchable list.'
 useSeoMeta({
   title: 'Every gift on the tree',
-  description: 'Every present and ornament on the merrychristmas.dev tree, as a searchable list.',
+  description,
+  ogTitle: 'Every gift on the tree',
+  ogDescription: description,
 })
+defineOgImage('Home', { title: 'Every gift on the tree', description: 'Presents and ornaments for the people behind open source' }, { alt: 'Every gift on the tree. A pixel-art Christmas tree on a snowy night, with presents under it.' })
 
 const route = useRoute()
 const router = useRouter()

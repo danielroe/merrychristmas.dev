@@ -57,10 +57,11 @@ describe('giftIdOfOgImage', () => {
     expect(giftIdOfOgImage('/_og/debug.json')).toBeNull()
   })
 
-  it('leaves the home image and other paths alone', () => {
+  it('leaves the home image alone, carrying the text of whichever page shares it', () => {
     expect(giftIdOfOgImage('/_og/s/c_Home.png')).toBeUndefined()
     expect(giftIdOfOgImage('/_og/s/o_9bd96bcaa7ace731.png')).toBeUndefined()
     expect(giftIdOfOgImage('/_og/d/c_Home%2Cw_1200%2Ch_630%2Cs_abc.png')).toBeUndefined()
+    expect(giftIdOfOgImage('/_og/d/c_Home,title_Who+do+you+depend+on%3F,description_Find+the+people+behind+your+dependencies,p_Ii9kaXNjb3ZlciI.png')).toBeUndefined()
     expect(giftIdOfOgImage(`/gift/${ID}`)).toBeUndefined()
     expect(giftIdOfOgImage('/_ogx/d/c_Gift.png')).toBeUndefined()
   })

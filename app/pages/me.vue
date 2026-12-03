@@ -3,7 +3,15 @@ import type { AccountGift, AccountSponsorship } from '#shared/utils/account/type
 import type { PlacementBatch, PlaceRequest } from '~/composables/usePresentPlacement'
 import { createSponsorshipsPoll } from '~/composables/useAccountSponsorshipsPoll'
 
-useSeoMeta({ title: 'Your presents and ornaments' })
+const description = 'Sign in to see the presents and ornaments you have given and received, and to place your GitHub sponsorships under the tree.'
+useSeoMeta({
+  title: 'Your presents and ornaments',
+  description,
+  ogTitle: 'Your presents and ornaments',
+  ogDescription: description,
+  robots: 'noindex',
+})
+defineOgImage('Home', { title: 'Your gifts', description: 'Sign in to place your sponsorships under the tree' }, { alt: 'Your gifts, a pixel-art Christmas tree on a snowy night, with presents under it.' })
 useHead({ noscript: [{ innerHTML: '<style>.account__noscript{display:block!important}</style>' }] })
 
 const route = useRoute()
