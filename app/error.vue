@@ -22,10 +22,16 @@ useSeoMeta({ title, robots: 'noindex' })
         The page could not be loaded. Try again in a moment.
       </p>
       <p class="error__links">
-        <NuxtLink to="/">
+        <NuxtLink
+          to="/"
+          class="button button--primary"
+        >
           Back to the tree
         </NuxtLink>
-        <NuxtLink to="/gifts">
+        <NuxtLink
+          to="/gifts"
+          class="button"
+        >
           Browse every gift
         </NuxtLink>
       </p>
@@ -44,7 +50,6 @@ useSeoMeta({ title, robots: 'noindex' })
 .error__links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  font-weight: 700;
+  gap: 0.5rem;
 }
 </style>

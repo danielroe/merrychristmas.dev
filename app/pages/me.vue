@@ -370,7 +370,10 @@ onBeforeUnmount(() => {
       />
 
       <p v-if="user?.moderates">
-        <NuxtLink to="/admin">
+        <NuxtLink
+          to="/admin"
+          class="button"
+        >
           Review ornament messages
         </NuxtLink>
       </p>

@@ -696,12 +696,19 @@ const label = computed(() => {
 }
 
 .tree-view__tag-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  border: var(--unit) solid var(--color-ink);
   color: inherit;
-  text-decoration-thickness: 2px;
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .tree-view__tag-actions a:hover {
-  text-decoration-thickness: 4px;
+  background: var(--color-ink);
+  color: var(--color-paper);
 }
 
 .tree-view__tag-close {

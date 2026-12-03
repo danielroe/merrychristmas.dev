@@ -144,7 +144,7 @@ test('has no header on the tree signed in, with the account controls on the canv
   }
 })
 
-test('opens the panel with Make a gift, a link to /discover with the present of the stats panel beside its text, hidden from assistive technology', async ({ page }) => {
+test('opens the panel with Make a gift, a link to /discover, hidden from assistive technology', async ({ page }) => {
   for (const width of [320, 390, 1280]) {
     const label = `at ${width}`
     await page.setViewportSize({ width, height: 800 })
@@ -155,10 +155,18 @@ test('opens the panel with Make a gift, a link to /discover with the present of 
     await expect(action, label).toHaveAttribute('href', '/discover')
     await expect(action, label).toHaveAttribute('class', /button--primary/)
     expect(await action.ariaSnapshot(), label).toBe('- link "Make a gift":\n  - /url: /discover')
+    await expect(action.locator('svg'), label).toHaveAttribute('aria-hidden', 'true')
+  }
+})
+
+test('puts the present of the stats panel beside Make a gift, from 384 pixels wide', async ({ page }) => {
+  for (const width of [390, 1280]) {
+    const label = `at ${width}`
+    await page.setViewportSize({ width, height: 800 })
+    await openTree(page)
+    const action = page.locator('.home__intro').getByRole('link', { name: 'Make a gift', exact: true })
     const icon = action.locator('svg')
-    await expect(icon, label).toHaveCount(1)
     await expect(icon, label).toBeVisible()
-    await expect(icon, label).toHaveAttribute('aria-hidden', 'true')
     const read = await action.evaluate((link) => {
       const svg = link.querySelector('svg')!
       const stat = document.querySelector('.tree-stats__row--present dt svg')!
@@ -175,6 +183,17 @@ test('opens the panel with Make a gift, a link to /discover with the present of 
       }
     })
     expect(read, label).toEqual({ same: true, size: [24, 24], before: true, inside: true })
+  }
+})
+
+test('drops that present below 384 pixels wide, where the two panel actions need the whole row', async ({ page }) => {
+  for (const width of [320, 360]) {
+    const label = `at ${width}`
+    await page.setViewportSize({ width, height: 800 })
+    await openTree(page)
+    const action = page.locator('.home__intro').getByRole('link', { name: 'Make a gift', exact: true })
+    await expect(action.locator('svg'), label).toHaveCount(1)
+    await expect(action.locator('svg'), label).toBeHidden()
   }
 })
 
@@ -382,7 +401,7 @@ test('drops the account controls and Find mine from the tree when the session en
 })
 
 test('puts Make a gift and See all gifts on one row inside the panel on a phone', async ({ page }) => {
-  for (const width of [390, 430]) {
+  for (const width of [320, 360, 390, 430]) {
     const label = `at ${width} pixels wide`
     await page.setViewportSize({ width, height: 844 })
     await openTree(page)
