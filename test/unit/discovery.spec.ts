@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import './database-timeout'
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import type { DiscoverEvent, ScannedRepo } from '../../shared/utils/discovery/types'
@@ -367,16 +367,36 @@ describe('discover', () => {
 
   it('cuts a statistics backoff short at the deadline', async () => {
     const db = await createTestDatabase()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const fake = createFakeFetch(createWorld())
+    let computing: () => void
+    const statsComputing = new Promise<void>((resolve) => {
+      computing = resolve
+    })
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const response = await fake(input, init)
+      if (response.status === 202) computing()
+      return response
+    }
     const started = Date.now()
-    const fetch = createFakeFetch(createWorld())
-    const events = await collect(discover([{ ecosystem: 'npm', name: 'one-core', direct: true }], {
+    let finishedAt = Infinity
+    const done = collect(discover([{ ecosystem: 'npm', name: 'one-core', direct: true }], {
       db,
       github: createGitHubClient('gho_alice', { fetch }),
       fetch,
       now: () => NOW,
-      deadline: Date.now() + 300,
-    }))
-    expect(Date.now() - started).toBeLessThan(900)
+      deadline: started + 300,
+    })).finally(() => {
+      finishedAt = Date.now()
+    })
+    await statsComputing
+    await new Promise(resolve => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(15_000)
+    const events = await done
+    expect(finishedAt - started).toBe(300)
     expect(events).toContainEqual({ type: 'stopped', reason: 'time-limit', resetAt: null })
   })
 })
