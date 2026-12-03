@@ -1,4 +1,5 @@
 import type { GiftParty } from '../../shared/types/gift'
+import { lookupState } from './discovery/graphql'
 import type { GitHubClient, GraphQLResult } from './github'
 import { GitHubError } from './github'
 
@@ -29,6 +30,18 @@ export interface ViewerSponsorship {
   priceInCents?: number | null
 }
 
+/** An account that can be sponsored, named by its login and whether it is a user or an organisation. */
+export interface Sponsorable {
+  login: string
+  type: GiftParty['type']
+}
+
+const SPONSORSHIP_FIELDS = (withPrice: boolean) => `id
+        createdAt
+        isActive
+        isOneTimePayment
+        privacyLevel${withPrice ? '\n        tier { monthlyPriceInCents isOneTime }' : ''}`
+
 const query = (withPrice: boolean) => `query($after: String) {
   viewer {
     databaseId
@@ -37,17 +50,29 @@ const query = (withPrice: boolean) => `query($after: String) {
     sponsorshipsAsSponsor(first: ${PAGE_SIZE}, after: $after, activeOnly: true) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        id
-        createdAt
-        isActive
-        isOneTimePayment
-        privacyLevel${withPrice ? '\n        tier { monthlyPriceInCents isOneTime }' : ''}
+        ${SPONSORSHIP_FIELDS(withPrice)}
         sponsorable {
           __typename
           ... on User { databaseId login avatarUrl }
           ... on Organization { databaseId login avatarUrl }
         }
       }
+    }
+  }
+}`
+
+/** The GraphQL field that reads an account of each type. */
+const OWNER_FIELD = { User: 'user', Organization: 'organization' } as const satisfies Record<Sponsorable['type'], string>
+
+const lookupQuery = (field: typeof OWNER_FIELD[Sponsorable['type']], withPrice: boolean) => `query($login: String!) {
+  viewer { databaseId login avatarUrl }
+  ${field}(login: $login) {
+    __typename
+    databaseId
+    login
+    avatarUrl
+    sponsorshipForViewerAsSponsor {
+        ${SPONSORSHIP_FIELDS(withPrice)}
     }
   }
 }`
@@ -59,24 +84,32 @@ interface SponsorableNode {
   avatarUrl?: string
 }
 
+interface SponsorshipNode {
+  id: unknown
+  createdAt: string
+  isActive: unknown
+  isOneTimePayment: boolean
+  privacyLevel: 'PUBLIC' | 'PRIVATE'
+  tier?: { monthlyPriceInCents?: unknown, isOneTime?: unknown } | null
+}
+
+interface ViewerNode {
+  databaseId: number
+  login: string
+  avatarUrl: string
+}
+
 interface QueryResult {
-  viewer: {
-    databaseId: number
-    login: string
-    avatarUrl: string
+  viewer: (ViewerNode & {
     sponsorshipsAsSponsor: {
       pageInfo: { hasNextPage: boolean, endCursor: string | null }
-      nodes: ({
-        id: string
-        createdAt: string
-        isActive: boolean
-        isOneTimePayment: boolean
-        privacyLevel: 'PUBLIC' | 'PRIVATE'
-        tier?: { monthlyPriceInCents?: unknown, isOneTime?: unknown } | null
-        sponsorable: SponsorableNode | null
-      } | null)[]
+      nodes: ((SponsorshipNode & { sponsorable: SponsorableNode | null }) | null)[]
     }
-  } | null
+  }) | null
+}
+
+type LookupResult = { viewer: ViewerNode | null } & {
+  [field in typeof OWNER_FIELD[Sponsorable['type']]]?: (SponsorableNode & { sponsorshipForViewerAsSponsor: SponsorshipNode | null }) | null
 }
 
 function toAccount(node: SponsorableNode | null): Account | null {
@@ -89,9 +122,40 @@ function toAccount(node: SponsorableNode | null): Account | null {
   return { id: node.databaseId, login: node.login, type: node.__typename, avatarUrl: node.avatarUrl }
 }
 
+function toViewer(node: ViewerNode): Account {
+  return { id: node.databaseId, login: node.login, type: 'User', avatarUrl: node.avatarUrl }
+}
+
 function priceOf(tier: { monthlyPriceInCents?: unknown } | null | undefined): number | null {
   const price = tier?.monthlyPriceInCents
   return typeof price === 'number' && Number.isSafeInteger(price) && price >= 0 && price <= MAX_PRICE_IN_CENTS ? price : null
+}
+
+export interface CheckedSponsorship {
+  /** The node ID, or null when it is missing, empty or too long to be one. */
+  nodeId: string | null
+  /** The sponsorship when it has a node ID, is active, and its recipient is a user or organisation with an ID, login and avatar. */
+  sponsorship: ViewerSponsorship | null
+}
+
+/** Checks one sponsorship node GitHub gave, read with its recipient. */
+export function toViewerSponsorship(node: SponsorshipNode, sponsorable: SponsorableNode | null, { withPrice = false } = {}): CheckedSponsorship {
+  const nodeId = typeof node.id === 'string' && node.id && node.id.length <= MAX_NODE_ID_LENGTH ? node.id : null
+  const to = toAccount(sponsorable)
+  if (!nodeId || node.isActive !== true || !to) {
+    return { nodeId, sponsorship: null }
+  }
+  return {
+    nodeId,
+    sponsorship: {
+      nodeId,
+      createdAt: new Date(node.createdAt),
+      isOneTimePayment: node.isOneTimePayment,
+      isPrivate: node.privacyLevel !== 'PUBLIC',
+      to,
+      ...(withPrice ? { priceInCents: priceOf(node.tier) } : {}),
+    },
+  }
 }
 
 /**
@@ -108,21 +172,13 @@ export async function fetchViewerSponsorships(github: GitHubClient, { withPrice 
     if (!data?.viewer) {
       throw new GitHubError(502)
     }
-    viewer = { id: data.viewer.databaseId, login: data.viewer.login, type: 'User', avatarUrl: data.viewer.avatarUrl }
+    viewer = toViewer(data.viewer)
     const connection: NonNullable<QueryResult['viewer']>['sponsorshipsAsSponsor'] = data.viewer.sponsorshipsAsSponsor
     for (const node of connection.nodes) {
-      const to = toAccount(node?.sponsorable ?? null)
-      if (!node || !to || node.isActive !== true || typeof node.id !== 'string' || !node.id || node.id.length > MAX_NODE_ID_LENGTH) {
-        continue
+      const sponsorship = node ? toViewerSponsorship(node, node.sponsorable, { withPrice }).sponsorship : null
+      if (sponsorship) {
+        sponsorships.push(sponsorship)
       }
-      sponsorships.push({
-        nodeId: node.id,
-        createdAt: new Date(node.createdAt),
-        isOneTimePayment: node.isOneTimePayment,
-        isPrivate: node.privacyLevel !== 'PUBLIC',
-        to,
-        ...(withPrice ? { priceInCents: priceOf(node.tier) } : {}),
-      })
     }
     if (!connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) {
       break
@@ -130,4 +186,37 @@ export async function fetchViewerSponsorships(github: GitHubClient, { withPrice 
     after = connection.pageInfo.endCursor
   }
   return { viewer: viewer!, sponsorships }
+}
+
+/**
+ * The viewer's sponsorship of one account, from `sponsorshipForViewerAsSponsor` on the user or
+ * organisation `recipient` names. It is null when GitHub finds no such account or the viewer does
+ * not sponsor it. The tier's price is requested only `withPrice`, when it is placed.
+ *
+ * @throws a `GitHubError` with `502` when GitHub's answer is incomplete or its node ID unreadable.
+ */
+export async function fetchViewerSponsorship(github: GitHubClient, recipient: Sponsorable, { withPrice = false } = {}): Promise<{ viewer: Account, sponsorship: CheckedSponsorship | null }> {
+  const field = OWNER_FIELD[recipient.type]
+  const { data, errors } = await github.graphql<LookupResult>(lookupQuery(field, withPrice), { login: recipient.login })
+  if (!data?.viewer) {
+    throw new GitHubError(502)
+  }
+  const viewer = toViewer(data.viewer)
+  const owner = data[field] ?? null
+  const state = lookupState(errors, [field], owner)
+  if (state === 'missing') {
+    return { viewer, sponsorship: null }
+  }
+  if (state === 'failed' || !owner) {
+    throw new GitHubError(502)
+  }
+  const node = owner.sponsorshipForViewerAsSponsor
+  if (!node) {
+    return { viewer, sponsorship: null }
+  }
+  const checked = toViewerSponsorship(node, owner.__typename === recipient.type ? owner : null, { withPrice })
+  if (!checked.nodeId) {
+    throw new GitHubError(502)
+  }
+  return { viewer, sponsorship: checked }
 }
