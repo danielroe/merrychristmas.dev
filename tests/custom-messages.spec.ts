@@ -196,3 +196,25 @@ test('wraps a long unbroken message on every tag without scrolling sideways', as
   }, { path: image, paper: siteTheme.colors.paper })
   expect(inked, 'text in the right padding of the share image tag').toBe(0)
 })
+
+test('draws the share image again under its old URL once its message is hidden', async ({ page }) => {
+  await signIn(page, 'dave')
+  const hung = await api(page, 'POST', '/api/account/ornaments', { to: 'helper', customMessage: 'Your helpers saved my week.', anonymous: false })
+  expect(hung.status, hung.text).toBe(201)
+  await page.goto(`/gift/${hung.json.id}`)
+  const image = new URL((await page.locator('meta[property="og:image"]').getAttribute('content'))!).pathname
+  const shown = await page.request.get(image)
+  const cached = await page.request.get(image)
+  expect(cached.headers()['x-og-cache']).toBe('HIT')
+  expect(await cached.body()).toEqual(await shown.body())
+
+  await signIn(page, 'alice')
+  expect((await api(page, 'PATCH', `/api/admin/messages/${hung.json.id}`, { hidden: true })).status).toBe(200)
+  const hidden = await page.request.get(image)
+  expect(hidden.status()).toBe(200)
+  expect(hidden.headers()['x-og-cache']).toBe('MISS')
+  expect(await hidden.body()).not.toEqual(await shown.body())
+
+  expect((await api(page, 'PATCH', `/api/admin/messages/${hung.json.id}`, { hidden: false })).status).toBe(200)
+  expect(await (await page.request.get(image)).body()).toEqual(await shown.body())
+})
