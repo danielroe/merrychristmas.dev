@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
 import { INK } from '../../shared/utils/art/pixel/palette'
 import { boldWidth, fitLogin, giftCard, homeCard, MAX_PILE_PRESENTS, personCard, presentsCard, SHARE_CARD } from '../../shared/utils/art/share-card'
+import type { PiledPresent } from '../../shared/utils/art/share-card'
 import type { GiftImage } from '../../shared/utils/art/renderer'
 import { CUSTOM_MESSAGE_MAX_LENGTH, ORNAMENT_MESSAGES } from '../../shared/utils/ornament-messages'
 
@@ -26,6 +27,17 @@ function nightPixels(image: GiftImage): [number, number, string][] {
     }
   }
   return found
+}
+
+/** The y of a drawn gift's bottom edge. */
+function foot(present: PiledPresent): number {
+  return present.y + present.image.height * present.scale
+}
+
+/** Whether two drawn gifts share any of the image's pixels. */
+function touch(a: PiledPresent, b: PiledPresent): boolean {
+  return Math.min(a.x + a.image.width * a.scale, b.x + b.image.width * b.scale) > Math.max(a.x, b.x)
+    && Math.min(foot(a), foot(b)) > Math.max(a.y, b.y)
 }
 
 describe('fitLogin', () => {
@@ -146,8 +158,12 @@ describe('presentsCard', () => {
     }
   })
 
-  it('draws a larger pile smaller, and a single present large', () => {
-    expect(presentsCard('mitten', pile(1)).presents[0]!.scale).toBeGreaterThan(presentsCard('mitten', pile(30)).presents[0]!.scale)
+  it('draws a large pile smaller, and a single present large', () => {
+    const one = presentsCard('mitten', pile(1)).presents[0]!
+    const many = presentsCard('mitten', pile(30)).presents
+    expect(one.image.height * one.scale).toBeGreaterThan(SHARE_CARD.height / 2)
+    expect(one.scale).toBeGreaterThan(many[0]!.scale)
+    expect(many[0]!.scale).toBeGreaterThanOrEqual(4)
   })
 
   it('always gives the same sender the same image, whatever the order of their presents', () => {
@@ -156,16 +172,26 @@ describe('presentsCard', () => {
     expect(card.night).toEqual(presentsCard('mitten', pile(12)).night)
   })
 
-  it('rests every present on the ground or on another present', () => {
+  it('rests every present on the ground or on a present drawn over its base', () => {
     const card = presentsCard('mitten', pile(20))
-    const ground = Math.max(...card.presents.map(p => p.y + p.image.height * p.scale))
-    for (const present of card.presents) {
-      const bottom = present.y + present.image.height * present.scale
-      const supported = bottom === ground || card.presents.some(other => other !== present
-        && other.y < bottom
-        && other.y + other.image.height * other.scale > bottom - present.scale * 4
+    const ground = Math.max(...card.presents.map(foot))
+    for (const [index, present] of card.presents.entries()) {
+      const bottom = foot(present)
+      const supported = bottom === ground || card.presents.slice(index + 1).some(other => other.y < bottom
+        && foot(other) > bottom
         && Math.min(present.x + present.image.width * present.scale, other.x + other.image.width * other.scale) - Math.max(present.x, other.x) > present.scale)
-      expect(supported).toBe(true)
+      expect(supported, `the present at ${present.x},${present.y} rests on nothing`).toBe(true)
+    }
+  })
+
+  it('piles the presents up against each other, rather than laying them out apart', () => {
+    for (const count of [2, 3, 7, 12, 30]) {
+      const card = presentsCard('mitten', pile(count))
+      const bottoms = card.presents.map(foot)
+      expect(Math.min(...bottoms), `the ${count} presents all stand on the ground`).toBeLessThan(Math.max(...bottoms))
+      for (const present of card.presents) {
+        expect(card.presents.some(other => other !== present && touch(present, other)), `the present at ${present.x},${present.y} of ${count} overlaps no other`).toBe(true)
+      }
     }
   })
 

@@ -263,8 +263,8 @@ export function homeCard(): HomeCard {
 export interface PresentsCard {
   unit: number
   night: GiftImage
-  /** The presents in the pile, each at its own top-left corner and whole `scale`, in the order to draw them. */
-  presents: { id: string, image: GiftImage, x: number, y: number, scale: number }[]
+  /** The presents in the pile, in the order to draw them. */
+  presents: PiledPresent[]
   /** The sender's login, set to fit the text column. */
   login: FittedLogin
   /** The text column in CSS pixels: where the text starts, the width it is set to, and the room it takes. */
@@ -281,8 +281,16 @@ const PILE_TEXT = { x: 64, width: 456, top: 120 }
 const PILE_TEXT_GAPS = { login: 12, line: 24 }
 /** Room for the line at three rows, the most the sentence takes. */
 const PILE_TEXT_LINE_ROWS = 3
-/** Pixels of a present's base that sink into whatever it rests on, in scale steps. */
-const SINK = 2
+/** Pixels of a present's base that sink into the row in front of it, in image pixels. */
+const SINK = 4
+/** Share of its width a present is packed under the one to its right. */
+const OVERLAP = 0.45
+/** How far a present falls out of line with the rest of its row, in image pixels. */
+const JITTER = 1
+/** How far a row can sit off the middle of the pile, in image pixels. */
+const SHIFT = 3
+/** The largest a present is drawn, in CSS pixels per image pixel. */
+const MAX_SCALE = 20
 
 interface PlacedPresent {
   id: string
@@ -293,46 +301,72 @@ interface PlacedPresent {
   height: number
 }
 
-/** Row lengths of a pile of `count` presents, widest first, each row one present shorter than the last. */
-function pileRows(count: number): number[] {
-  let base = 1
-  while ((base * (base + 1)) / 2 < count) base++
-  const rows: number[] = []
-  for (let left = count, length = base; left > 0; length--) {
-    rows.push(Math.min(length, left))
-    left -= length
+/** A present in a share image's pile, at its top-left corner and whole `scale`, in CSS pixels. */
+export interface PiledPresent {
+  id: string
+  image: GiftImage
+  x: number
+  y: number
+  scale: number
+}
+
+/** Row lengths of a pile of `count` presents in `rows` rows, each shorter than the one below: the weight of a row falls off with its height. */
+function rowLengths(count: number, rows: number): number[] {
+  const weights = (rows * (rows + 1)) / 2
+  const exact = Array.from({ length: rows }, (_, i) => (count * (rows - i)) / weights)
+  const lengths = exact.map(Math.floor)
+  const byRemainder = exact.map((value, i) => ({ i, remainder: value - Math.floor(value) })).sort((a, b) => b.remainder - a.remainder || a.i - b.i)
+  let spare = count - lengths.reduce((sum, length) => sum + length, 0)
+  for (const { i } of byRemainder) {
+    if (spare-- <= 0) break
+    lengths[i]!++
   }
-  return rows
+  return lengths.filter(length => length > 0)
+}
+
+/** How far two presents' images overlap horizontally, in image pixels. */
+function across(a: { left: number, width: number }, b: { left: number, width: number }): number {
+  return Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)
 }
 
 /**
- * The presents heaped in a pyramid at `scale`, relative to the pile's middle and the ground: each
- * one rests on the highest of the presents under it, or on the ground.
+ * The presents heaped in `rows` rows, relative to the pile's middle and the ground, in image pixels:
+ * the widest go in the bottom row, each row sits packed shoulder to shoulder on the one below, and
+ * the row in front covers the bases of the presents resting on it, so the rows come out back to
+ * front.
  */
-function heap(images: GiftImage[], ids: readonly string[], scale: number): { placed: PlacedPresent[], left: number, right: number, top: number } {
-  const placed: PlacedPresent[] = []
-  let offset = 0
+function heap(images: GiftImage[], ids: readonly string[], rows: number): { placed: PlacedPresent[], left: number, right: number, top: number } {
+  const order = images
+    .map((image, i) => ({ id: ids[i]!, image }))
+    .sort((a, b) => b.image.width - a.image.width || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const layers: PlacedPresent[][] = []
   let below: PlacedPresent[] = []
-  for (const length of pileRows(images.length)) {
-    const sizes = images.slice(offset, offset + length).map((image, i) => ({ id: ids[offset + i]!, image, width: image.width * scale, height: image.height * scale }))
-    const gap = scale
-    const rowWidth = sizes.reduce((sum, size) => sum + size.width, 0) + gap * (length - 1)
-    let left = -Math.round(rowWidth / 2)
-    const row = sizes.map((size, i) => {
-      const jitter = (hashString(ids[offset + i]!, 7) % 3 - 1) * scale
-      const x = left + jitter
-      left += size.width + gap
-      let base = 0
-      for (const other of below) {
-        const overlap = Math.min(x + size.width, other.left + other.width) - Math.max(x, other.left)
-        if (overlap > scale * 2) base = Math.min(base, other.top + scale * SINK)
-      }
+  let offset = 0
+  for (const length of rowLengths(order.length, rows)) {
+    const sizes = order.slice(offset, offset + length).map(({ id, image }) => ({ id, image, left: 0, width: image.width, height: image.height }))
+    let pack = 0
+    for (const size of sizes) {
+      size.left = pack + (hashString(size.id, 7) % 3 - 1) * JITTER
+      pack += size.width - Math.round(size.width * OVERLAP)
+    }
+    const start = Math.min(...sizes.map(size => size.left))
+    const end = Math.max(...sizes.map(size => size.left + size.width))
+    const shift = (hashString(sizes[0]!.id, 13) % (SHIFT * 2 + 1) - SHIFT) - Math.round((start + end) / 2)
+    const layer = sizes.map((size) => {
+      const x = size.left + shift
+      const box = { left: x, width: size.width }
+      const under = below
+        .filter(other => across(box, other) > 1)
+        .sort((a, b) => a.top - b.top)
+      const support = under[hashString(size.id, 11) % Math.min(2, under.length)]
+      const base = support ? support.top + SINK + hashString(size.id, 17) % 3 : 0
       return { id: size.id, image: size.image, left: x, top: base - size.height, width: size.width, height: size.height }
     })
-    placed.push(...row)
-    below = row
+    layers.push(layer)
+    below = layer
     offset += length
   }
+  const placed = layers.reverse().flat()
   return {
     placed,
     left: Math.min(...placed.map(p => p.left)),
@@ -341,19 +375,40 @@ function heap(images: GiftImage[], ids: readonly string[], scale: number): { pla
   }
 }
 
+/**
+ * The pile of presents drawn as large as the room allows: a big pile needs many rows to stay
+ * within its width, a small one looks like a heap only in more than one row, and the row count
+ * that leaves the presents largest, across as much of the room as possible, wins.
+ */
+function bestHeap(images: GiftImage[], ids: readonly string[], room: { width: number, height: number }): { pile: ReturnType<typeof heap>, scale: number } {
+  let best = { pile: heap(images, ids, 1), scale: 1, area: 0 }
+  for (let rows = Math.min(2, images.length); rows <= images.length; rows++) {
+    const pile = heap(images, ids, rows)
+    const width = pile.right - pile.left
+    const height = -pile.top
+    const scale = Math.min(MAX_SCALE, Math.floor(room.width / width), Math.floor(room.height / height))
+    const area = width * height * scale * scale
+    if (scale > 0 && area > best.area) best = { pile, scale, area }
+  }
+  return best
+}
+
+/**
+ * The presents heaped in a pile that fills `room` CSS pixels, centred on `centre` and standing on
+ * `ground`.
+ */
+function pile(images: GiftImage[], ids: readonly string[], place: { centre: number, ground: number, room: { width: number, height: number } }): PiledPresent[] {
+  const best = bestHeap(images, ids, place.room)
+  const x = place.centre - Math.round(((best.pile.left + best.pile.right) / 2) * best.scale)
+  return best.pile.placed.map(p => ({ id: p.id, image: p.image, x: x + p.left * best.scale, y: place.ground + p.top * best.scale, scale: best.scale }))
+}
+
 /** Where everything on a sender's share image goes: their presents heaped on the snow, and their login beside them. */
 export function presentsCard(login: string, presentIds: readonly string[]): PresentsCard {
   const ids = [...presentIds].sort().slice(0, MAX_PILE_PRESENTS)
   const images = ids.map(id => artRenderer.giftImage(giftDescription(id, 'present')))
   const ground = (ROWS - SNOW_ROWS) * UNIT + UNIT
-  const room = { width: PILE.width, height: ground - PILE.top }
-  let scale = 8
-  let pile = heap(images, ids, scale)
-  while (scale > 1 && (pile.right - pile.left > room.width || -pile.top > room.height)) {
-    scale--
-    pile = heap(images, ids, scale)
-  }
-  const x = PILE.centre - Math.round((pile.left + pile.right) / 2)
+  const presents = pile(images, ids, { centre: PILE.centre, ground, room: { width: PILE.width, height: ground - PILE.top } })
   const fitted = fitLogin(login, PILE_TEXT.width, 72, 48, 25)
   const textHeight = LABEL
     + PILE_TEXT_GAPS.login + fitted.lines.length * fitted.size * LINE_HEIGHT
@@ -366,7 +421,7 @@ export function presentsCard(login: string, presentIds: readonly string[]): Pres
       width: PILE_TEXT.width + UNIT * 4,
       height: textHeight + UNIT * 4,
     }),
-    presents: pile.placed.map(p => ({ id: p.id, image: p.image, x: x + p.left, y: ground + p.top, scale })),
+    presents,
     login: fitted,
     text: { x: PILE_TEXT.x, y: PILE_TEXT.top, width: PILE_TEXT.width, height: textHeight },
     label: LABEL,
