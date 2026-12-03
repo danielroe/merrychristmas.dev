@@ -53,8 +53,10 @@ test('a sender writes their own message, which the tree shows with their name', 
 
   await text.fill('Your\u200B docs got me through my first job.')
   await person.getByRole('button', { name: 'Hang the ornament' }).click()
+  await expect(person.getByRole('heading', { name: 'Your ornament for maintainer-two is on the tree.' })).toBeFocused()
+  await expect(person.locator('.tree-tag')).toContainText('\u201cYour docs got me through my first job.\u201d')
+  await expect(person.getByRole('region', { name: 'Share this ornament' })).toBeVisible()
   const view = person.getByRole('link', { name: 'View your ornament for maintainer-two' })
-  await expect(view).toBeFocused()
   await view.click()
   await expect(page.getByText('\u201cYour docs got me through my first job.\u201d')).toBeVisible()
 

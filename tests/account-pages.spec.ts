@@ -209,7 +209,7 @@ test('scans a pasted lockfile and hangs an ornament from the results', async ({ 
   await person.getByLabel('Merry Christmas, and thank you.').check()
   await person.getByRole('button', { name: 'Hang the ornament' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Your ornament for maintainer-two is on the tree.')
-  await expect(person.getByRole('link', { name: 'View your ornament for maintainer-two' })).toBeFocused()
+  await expect(person.getByRole('heading', { name: 'Your ornament for maintainer-two is on the tree.' })).toBeFocused()
 
   const quiet = people.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'patchy-dev', exact: true }) }).first()
   await quiet.getByRole('button', { name: 'Hang an ornament for patchy-dev' }).click()
@@ -219,6 +219,8 @@ test('scans a pasted lockfile and hangs an ornament from the results', async ({ 
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Your anonymous ornament for patchy-dev will appear on the tree within a few hours.')
   await expect(quiet.getByText('Your anonymous ornament for patchy-dev will appear on the tree within a few hours.')).toBeFocused()
   await expect(quiet.getByRole('link', { name: /View your ornament/ })).toHaveCount(0)
+  await expect(quiet.getByRole('region', { name: 'Share this ornament' })).toHaveCount(0)
+  await expect(quiet.getByRole('link', { name: 'Show it on the tree' })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Scan something else' }).click()
   await scanFile.click()
@@ -288,7 +290,7 @@ test('scans a repository and ranks the people behind it', async ({ page }) => {
   await helper.getByLabel('Your work got me unstuck this year.').check()
   await helper.getByRole('button', { name: 'Hang the ornament' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Your ornament for helper is on the tree.')
-  await expect(helper.getByRole('link', { name: 'View your ornament for helper' })).toBeFocused()
+  await expect(helper.getByRole('heading', { name: 'Your ornament for helper is on the tree.' })).toBeFocused()
   await expect(helper.getByRole('button', { name: 'Hang an ornament for helper' })).toHaveCount(0)
 })
 

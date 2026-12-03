@@ -44,9 +44,10 @@ function openGive(event: MouseEvent) {
 
 async function onHung(giftId: string, anonymous: boolean) {
   hung.value = { id: giftId, anonymous }
-  open.value = false
   give?.hung()
   emit('hung', props.person.login, giftId, anonymous)
+  if (!anonymous) return
+  open.value = false
   await nextTick()
   document.getElementById(`${id}-hung`)?.focus()
 }
@@ -175,7 +176,13 @@ async function onHung(giftId: string, anonymous: boolean) {
         :id="`${id}-form`"
         class="form"
       >
+        <AccountOrnamentHung
+          v-if="hung && !hung.anonymous"
+          :gift-id="hung.id"
+          :to="person.login"
+        />
         <AccountOrnamentForm
+          v-else
           :to="person.login"
           @hung="onHung"
         />

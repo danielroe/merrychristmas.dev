@@ -79,7 +79,18 @@ test('offers only an ornament to someone without a Sponsors listing, and hangs i
   await chosen(page).getByRole('button', { name: 'Hang an ornament for helper' }).click()
   await chosen(page).getByRole('radio', { name: 'Thank you for your work.' }).check()
   await chosen(page).getByRole('button', { name: 'Hang the ornament' }).click()
-  await expect(chosen(page).getByRole('link', { name: 'View your ornament for helper' })).toBeFocused()
+  await expect(chosen(page).getByRole('heading', { name: 'Your ornament for helper is on the tree.' })).toBeFocused()
+  const view = chosen(page).getByRole('link', { name: 'View your ornament for helper' })
+  const id = (await view.getAttribute('href'))!.split('/').pop()!
+  await expect(chosen(page).getByRole('link', { name: 'Show it on the tree' })).toHaveAttribute('href', `/?gift=${id}`)
+  const share = chosen(page).getByRole('region', { name: 'Share this ornament' })
+  await expect(share).toBeVisible()
+  await expect(share.getByRole('link', { name: /^Share on Bluesky/ })).toHaveAttribute('href', /^https:\/\/bsky\.app\/intent\/compose/)
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+    .options({ rules: { 'label-content-name-mismatch': { enabled: true } } })
+    .analyze()
+  expect(results.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`)).toEqual([])
 })
 
 test('still links to the ornament on a later visit, in search results and in a scan', async ({ page }) => {
