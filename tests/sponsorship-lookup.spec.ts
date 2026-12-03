@@ -28,10 +28,20 @@ test('answers with the row the list gives for a user or an organisation, private
     expect(response.text).not.toMatch(/S_kwDO|MDExOlNwb25zb3JzaGlw/)
   }
   expect((await api(page, 'GET', lookup('maintainer-two'))).json).toMatchObject({ isPrivate: true })
-  for (const [login, type] of [['maint-001', 'User'], ['helper', 'User'], ['tiny-org', 'User'], ['maintainer-one', 'Organization']]) {
+  for (const login of ['maint-001', 'helper']) {
+    const response = await api(page, 'GET', lookup(login))
+    expect(response.status, login).toBe(200)
+    expect(response.text, login).toBe('null')
+  }
+})
+
+test('answers 404 when GitHub has no account by that login or type, naming no login back', async ({ page }) => {
+  await signIn(page, 'alice')
+  for (const [login, type] of [['no-such-person', 'User'], ['tiny-org', 'User'], ['maintainer-one', 'Organization']]) {
     const response = await api(page, 'GET', lookup(login!, type))
-    expect(response.status, `${login} as ${type}`).toBe(200)
-    expect(response.text, `${login} as ${type}`).toBe('null')
+    expect(response.status, `${login} as ${type}`).toBe(404)
+    expect(response.headers['cache-control']).toContain('no-store')
+    expect(response.text, `${login} as ${type}`).not.toContain(login)
   }
 })
 

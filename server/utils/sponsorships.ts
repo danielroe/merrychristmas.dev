@@ -68,11 +68,13 @@ const lookupQuery = (field: typeof OWNER_FIELD[Sponsorable['type']], withPrice: 
   viewer { databaseId login avatarUrl }
   ${field}(login: $login) {
     __typename
-    databaseId
-    login
-    avatarUrl
-    sponsorshipForViewerAsSponsor {
+    sponsorshipForViewerAsSponsor(activeOnly: true) {
         ${SPONSORSHIP_FIELDS(withPrice)}
+        sponsorable {
+          __typename
+          ... on User { databaseId login avatarUrl }
+          ... on Organization { databaseId login avatarUrl }
+        }
     }
   }
 }`
@@ -109,7 +111,10 @@ interface QueryResult {
 }
 
 type LookupResult = { viewer: ViewerNode | null } & {
-  [field in typeof OWNER_FIELD[Sponsorable['type']]]?: (SponsorableNode & { sponsorshipForViewerAsSponsor: SponsorshipNode | null }) | null
+  [field in typeof OWNER_FIELD[Sponsorable['type']]]?: {
+    __typename: string
+    sponsorshipForViewerAsSponsor: (SponsorshipNode & { sponsorable: SponsorableNode | null }) | null
+  } | null
 }
 
 function toAccount(node: SponsorableNode | null): Account | null {
@@ -136,6 +141,17 @@ export interface CheckedSponsorship {
   nodeId: string | null
   /** The sponsorship when it has a node ID, is active, and its recipient is a user or organisation with an ID, login and avatar. */
   sponsorship: ViewerSponsorship | null
+}
+
+/**
+ * What the single lookup found: `missing` when GitHub has no account by that login, `none` when it
+ * has one the viewer does not sponsor, and `found` when a sponsorship node came back, which the
+ * node checks may still refuse.
+ */
+export interface SponsorshipLookup {
+  viewer: Account
+  state: 'found' | 'none' | 'missing'
+  sponsorship: CheckedSponsorship | null
 }
 
 /** Checks one sponsorship node GitHub gave, read with its recipient. */
@@ -190,12 +206,13 @@ export async function fetchViewerSponsorships(github: GitHubClient, { withPrice 
 
 /**
  * The viewer's sponsorship of one account, from `sponsorshipForViewerAsSponsor` on the user or
- * organisation `recipient` names. It is null when GitHub finds no such account or the viewer does
- * not sponsor it. The tier's price is requested only `withPrice`, when it is placed.
+ * organisation `recipient` names. Only `__typename` is read from the account itself, because its
+ * other fields need `read:org` on an organisation; the recipient comes from the sponsorship's
+ * `sponsorable`. The tier's price is requested only `withPrice`, when it is placed.
  *
  * @throws a `GitHubError` with `502` when GitHub's answer is incomplete or its node ID unreadable.
  */
-export async function fetchViewerSponsorship(github: GitHubClient, recipient: Sponsorable, { withPrice = false } = {}): Promise<{ viewer: Account, sponsorship: CheckedSponsorship | null }> {
+export async function fetchViewerSponsorship(github: GitHubClient, recipient: Sponsorable, { withPrice = false } = {}): Promise<SponsorshipLookup> {
   const field = OWNER_FIELD[recipient.type]
   const { data, errors } = await github.graphql<LookupResult>(lookupQuery(field, withPrice), { login: recipient.login })
   if (!data?.viewer) {
@@ -205,18 +222,18 @@ export async function fetchViewerSponsorship(github: GitHubClient, recipient: Sp
   const owner = data[field] ?? null
   const state = lookupState(errors, [field], owner)
   if (state === 'missing') {
-    return { viewer, sponsorship: null }
+    return { viewer, state: 'missing', sponsorship: null }
   }
   if (state === 'failed' || !owner) {
     throw new GitHubError(502)
   }
   const node = owner.sponsorshipForViewerAsSponsor
   if (!node) {
-    return { viewer, sponsorship: null }
+    return { viewer, state: 'none', sponsorship: null }
   }
-  const checked = toViewerSponsorship(node, owner.__typename === recipient.type ? owner : null, { withPrice })
+  const checked = toViewerSponsorship(node, node.sponsorable, { withPrice })
   if (!checked.nodeId) {
     throw new GitHubError(502)
   }
-  return { viewer, sponsorship: checked }
+  return { viewer, state: 'found', sponsorship: checked }
 }

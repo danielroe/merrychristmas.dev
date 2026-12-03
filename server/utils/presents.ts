@@ -13,10 +13,13 @@ import { fetchViewerSponsorship, fetchViewerSponsorships, NEW_THIS_CHRISTMAS } f
 import type { Account, Sponsorable, ViewerSponsorship } from './sponsorships'
 import { refreshRecipientHandles } from './handles'
 import { declinedAmong, optedOutAmong, withdrawRefused } from './recipients'
+import { enforceRateLimit, TOO_MANY_REQUESTS } from './rate-limit'
 import { addToTotals } from './totals'
 
 /** Lookups of single sponsorships running at once while placing. */
 const LOOKUP_CONCURRENCY = 4
+/** The most single-sponsorship lookups one placement makes before it reads the list once instead. */
+const MAX_DIRECT_LOOKUPS = 10
 
 export interface SessionAccount {
   id: number
@@ -85,10 +88,15 @@ export async function listAccountSponsorships(db: Database, github: GitHubClient
 /**
  * The signed-in user's active sponsorship of one account, in the shape `listAccountSponsorships`
  * gives, or null when GitHub has no active sponsorship of it by them.
+ *
+ * @throws a `404` when GitHub has no account by that login, so the browser can read the list instead.
  */
 export async function findAccountSponsorship(db: Database, github: GitHubClient, secret: string, account: SessionAccount, recipient: Sponsorable, now = new Date()): Promise<AccountSponsorship | null> {
-  const { viewer, sponsorship } = await fetchViewerSponsorship(github, recipient)
+  const { viewer, state, sponsorship } = await fetchViewerSponsorship(github, recipient)
   assertViewer(viewer, account)
+  if (state === 'missing') {
+    throw createError({ status: 404, message: 'GitHub has no account by that login.' })
+  }
   if (!sponsorship?.sponsorship) {
     return null
   }
@@ -116,12 +124,13 @@ interface Verified {
 }
 
 /**
- * Verifies requests that name their recipient, one GitHub lookup per recipient. A request is
- * refused when the sponsorship found is not the one its reference names, is not active, or is not
- * for the account the request names.
+ * Verifies requests that name their recipient, one GitHub lookup per recipient, each charged to the
+ * `github` bucket. A request is refused when GitHub has no such account, when the sponsorship found
+ * is not the one its reference names, or when it is not for the account the request names.
  */
-async function verifyEach(github: GitHubClient, secret: string, account: SessionAccount, requests: (PlacePresentRequest & { to: PlacePresentRecipient })[]): Promise<{ viewer: Account | null, verified: Verified[], notFound: string[] }> {
+async function verifyEach(db: Database, github: GitHubClient, secret: string, account: SessionAccount, requests: (PlacePresentRequest & { to: PlacePresentRecipient })[]): Promise<{ viewer: Account | null, verified: Verified[], notFound: string[] }> {
   const recipients = new Map(requests.map(request => [`${request.to.type}:${request.to.login.toLowerCase()}`, request.to]))
+  await enforceRateLimit(db, 'github', account.id, TOO_MANY_REQUESTS, recipients.size)
   const lookups = new Map<string, Awaited<ReturnType<typeof fetchViewerSponsorship>>>()
   await forEachConcurrent(recipients, LOOKUP_CONCURRENCY, async ([key, to]) => {
     lookups.set(key, await fetchViewerSponsorship(github, to, { withPrice: true }))
@@ -131,6 +140,10 @@ async function verifyEach(github: GitHubClient, secret: string, account: Session
   const notFound: string[] = []
   for (const request of requests) {
     const lookup = lookups.get(`${request.to.type}:${request.to.login.toLowerCase()}`)!
+    if (lookup.state === 'missing') {
+      notFound.push(request.id)
+      continue
+    }
     const checked = lookup.sponsorship
     const identity = checked?.nodeId ? await identify(secret, checked.nodeId) : null
     if (!identity || identity.ref !== request.id) {
@@ -211,7 +224,8 @@ async function placeVerified(db: Database, github: GitHubClient, secret: string,
   }
   const placed = new Set(inserted.map(row => row.sourceHash).filter(hash => !refused.has(hash)))
   try {
-    await addToTotals(db, secret, values.filter(v => placed.has(v.sourceHash)).map(v => v.sponsorship))
+    // Rows already under the tree are included so a count that failed is retried; the dedupe keeps it once.
+    await addToTotals(db, secret, candidates.filter(v => !refused.has(v.sourceHash)).map(v => v.sponsorship))
   }
   catch {
     console.warn('[totals] Placed sponsorships could not be added to the totals.')
@@ -228,9 +242,10 @@ async function placeVerified(db: Database, github: GitHubClient, secret: string,
 /**
  * Places presents for sponsorships GitHub confirms belong to the signed-in user. A request that
  * names its recipient is checked against that one sponsorship, and the rest against the whole
- * list. A private sponsorship is always placed anonymously, whatever was requested, and an
- * anonymous present becomes public after a random delay. Each newly placed sponsorship's price is
- * added to the totals once, and kept nowhere else.
+ * list. A batch naming more recipients than `MAX_DIRECT_LOOKUPS` reads the list once instead of
+ * one lookup each. A private sponsorship is always placed anonymously, whatever was requested, and
+ * an anonymous present becomes public after a random delay. Each sponsorship's price is added to
+ * the totals once, and kept nowhere else.
  */
 export async function placePresents(
   db: Database,
@@ -242,9 +257,16 @@ export async function placePresents(
 ): Promise<PlacePresentsResult> {
   const named = requests.filter((request): request is PlacePresentRequest & { to: PlacePresentRecipient } => !!request.to)
   const listed = requests.filter(request => !request.to)
+  const distinct = new Set(named.map(request => `${request.to.type}:${request.to.login.toLowerCase()}`)).size
+  const throughList = distinct > MAX_DIRECT_LOOKUPS
+  const direct = throughList ? [] : named
+  const readList = throughList ? requests : listed
+  if (readList.length > 0) {
+    await enforceRateLimit(db, 'github', account.id)
+  }
   const [each, list] = await Promise.all([
-    named.length > 0 ? verifyEach(github, secret, account, named) : null,
-    listed.length > 0 ? verifyListed(github, secret, account, listed) : null,
+    direct.length > 0 ? verifyEach(db, github, secret, account, direct) : null,
+    readList.length > 0 ? verifyListed(github, secret, account, readList) : null,
   ])
   const viewer = list?.viewer ?? each?.viewer ?? null
   const verified = [...each?.verified ?? [], ...list?.verified ?? []]

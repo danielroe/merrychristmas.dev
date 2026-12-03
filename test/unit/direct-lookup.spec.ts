@@ -1,7 +1,9 @@
+import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
-import { countedSponsorships, sponsorshipTotals } from '../../server/database/schema'
+import { rateLimits } from '../../server/database/schema'
 import { createPgliteDatabase } from '../../server/utils/database'
+import type { Database } from '../../server/utils/database'
 import { listAccountGifts } from '../../server/utils/gifts'
 import { createGiftId, createSourceHash, presentSourceKey } from '../../server/utils/gift-id'
 import { createGitHubClient, GitHubError } from '../../server/utils/github'
@@ -17,6 +19,7 @@ import { createWorld, NOW } from '../fixtures/github/world'
 const SECRET = 'direct-lookup-test-secret-that-is-long-enough'
 const ALICE = { id: 1001 }
 const BOB = { id: 1002 }
+const DAVE = { id: 1004 }
 const ctx: PublishContext = { now: () => NOW, random: () => 0.5 }
 const ONE: PlacePresentRecipient = { id: 2001, login: 'maintainer-one', type: 'User' }
 const TWO: PlacePresentRecipient = { id: 2002, login: 'maintainer-two', type: 'User' }
@@ -45,6 +48,29 @@ async function refOf(nodeId: string) {
 const lookups = (queries: string[]) => queries.filter(q => q.includes('sponsorshipForViewerAsSponsor')).length
 const listReads = (queries: string[]) => queries.filter(q => q.includes('sponsorshipsAsSponsor')).length
 
+/** How much of the `github` bucket an account has spent. */
+async function charged(db: Database, accountId: number) {
+  const [row] = await db.select().from(rateLimits).where(eq(rateLimits.key, `github:${accountId}`))
+  return row?.count ?? 0
+}
+
+/** The database, throwing once from `execute`, as a totals statement that fails transiently. */
+function failNextExecute(db: Database): Database {
+  let pending = true
+  return new Proxy(db, {
+    get(target, prop) {
+      const member = Reflect.get(target, prop, target)
+      if (prop !== 'execute' || !pending) {
+        return typeof member === 'function' ? member.bind(target) : member
+      }
+      return async () => {
+        pending = false
+        throw new Error('The totalling statement failed.')
+      }
+    },
+  })
+}
+
 describe('looking up one sponsorship', () => {
   it('gives a user\'s and an organisation\'s row exactly as the list gives it, in one request each', async () => {
     const { db, queries, github } = await setup()
@@ -68,13 +94,46 @@ describe('looking up one sponsorship', () => {
     })
   })
 
-  it('is null for an account the viewer does not sponsor, an ended sponsorship, a deleted account and the wrong type', async () => {
+  it('is null for an account the viewer does not sponsor or an ended one, and a 404 for a login GitHub does not have', async () => {
     const { db, github } = await setup((world) => {
       world.sponsorships.alice!.push({ id: 'S_kwDOAliceGone1', createdAt: '2025-01-01T00:00:00Z', to: 'deleted-person' })
     })
-    for (const recipient of [{ login: 'maint-001', type: 'User' as const }, HELPER, { login: 'deleted-person', type: 'User' as const }, { login: 'tiny-org', type: 'User' as const }, { login: 'maintainer-one', type: 'Organization' as const }]) {
+    for (const recipient of [{ login: 'maint-001', type: 'User' as const }, HELPER]) {
       expect(await findAccountSponsorship(db, github('alice'), SECRET, ALICE, recipient, NOW)).toBeNull()
     }
+    for (const recipient of [
+      { login: 'deleted-person', type: 'User' as const },
+      { login: 'no-such-login', type: 'User' as const },
+      { login: 'tiny-org', type: 'User' as const },
+      { login: 'maintainer-one', type: 'Organization' as const },
+    ]) {
+      await expect(findAccountSponsorship(db, github('alice'), SECRET, ALICE, recipient, NOW)).rejects.toMatchObject({ status: 404 })
+    }
+  })
+
+  it('reads an organisation\'s sponsorship with read:user alone, taking its recipient from the sponsorship', async () => {
+    const { db, queries, github } = await setup((world) => {
+      world.scopes = { alice: ['read:user'] }
+    })
+    expect(await findAccountSponsorship(db, github('alice'), SECRET, ALICE, TINY, NOW)).toMatchObject({ recipientId: 3001, to: { login: 'tiny-org', type: 'Organization' } })
+    const [query] = queries
+    expect(query).toContain('organization(login: $login)')
+    expect(query).toMatch(/organization\(login: \$login\) \{\s*__typename\s*\n\s*sponsorshipForViewerAsSponsor\(/)
+    expect(query).toContain('sponsorable')
+    const ref = await refOf('MDExOlNwb25zb3JzaGlwMTAwMjAwMQ==')
+    expect((await placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, to: TINY, anonymous: false }], ctx)).placed).toEqual([ref])
+  })
+
+  it('asks for active sponsorships only, and refuses one GitHub returns despite that', async () => {
+    const { db, queries, github } = await setup((world) => {
+      world.sponsorships.alice!.push({ id: 'S_kwDOAliceEnd01', createdAt: '2025-01-01T00:00:00Z', to: 'maint-001', isActive: false, returnInactive: true })
+    })
+    const recipient = { login: 'maint-001', type: 'User' as const }
+    expect(await findAccountSponsorship(db, github('alice'), SECRET, ALICE, recipient, NOW)).toBeNull()
+    expect(queries[0]).toContain('sponsorshipForViewerAsSponsor(activeOnly: true)')
+    const ref = await refOf('S_kwDOAliceEnd01')
+    expect((await placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, to: { id: 5001, login: 'maint-001', type: 'User' }, anonymous: false }], ctx)).notFound).toEqual([ref])
+    expect(await listAccountGifts(db, ALICE.id, NOW)).toEqual([])
   })
 
   it('marks a private sponsorship private', async () => {
@@ -211,14 +270,70 @@ describe('placing one sponsorship found by its recipient', () => {
     expect((await readTotals(db)).all.monthly).toEqual({ count: 1, cents: 130363, unpriced: 0 })
   })
 
-  it('adds nothing to the totals when the present is already there', async () => {
+  it('counts a sponsorship whose total failed on the next press, and never twice', async () => {
     const { db, github } = await setup()
     const ref = await refOf('MDExOlNwb25zb3JzaGlwMTAwMjAwMQ==')
-    await placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, to: TINY, anonymous: false }], ctx)
-    await db.delete(countedSponsorships)
-    await db.delete(sponsorshipTotals)
-    expect((await placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, to: TINY, anonymous: false }], ctx)).alreadyPlaced).toEqual([ref])
+    const press = (database: Database) => placePresents(database, github('alice'), SECRET, ALICE, [{ id: ref, to: TINY, anonymous: false }], ctx)
+    expect((await press(failNextExecute(db))).placed).toEqual([ref])
     expect((await readTotals(db)).all.monthly).toEqual({ count: 0, cents: 0, unpriced: 0 })
+    expect((await press(db)).alreadyPlaced).toEqual([ref])
+    expect((await readTotals(db)).all.monthly).toEqual({ count: 1, cents: 130363, unpriced: 0 })
+    expect((await press(db)).alreadyPlaced).toEqual([ref])
+    expect((await readTotals(db)).all.monthly).toEqual({ count: 1, cents: 130363, unpriced: 0 })
+    expect(await listAccountGifts(db, ALICE.id, NOW)).toHaveLength(1)
+  })
+
+  it('refuses a sponsorship whose recipient node is neither a user nor an organisation', async () => {
+    const { db, github } = await setup((world) => {
+      world.sponsorships.alice!.push({ id: 'S_kwDOAliceBot01', createdAt: '2025-01-01T00:00:00Z', to: 'renovate-bot', sponsorableType: 'Bot' })
+    })
+    const recipient = { id: 4002, login: 'renovate-bot', type: 'User' as const }
+    expect(await findAccountSponsorship(db, github('alice'), SECRET, ALICE, recipient, NOW)).toBeNull()
+    expect((await placePresents(db, github('alice'), SECRET, ALICE, [{ id: await refOf('S_kwDOAliceBot01'), to: recipient, anonymous: false }], ctx)).notFound).toHaveLength(1)
+    expect(await listAccountGifts(db, ALICE.id, NOW)).toEqual([])
+  })
+
+  it('refuses a sponsorship GitHub reports for an account of another type than the row showed', async () => {
+    const { db, github } = await setup((world) => {
+      world.looseTypes = true
+    })
+    const ref = await refOf('S_kwDOAliceOne01')
+    expect((await placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, to: { ...ONE, type: 'Organization' }, anonymous: false }], ctx)).notFound).toEqual([ref])
+    expect(await listAccountGifts(db, ALICE.id, NOW)).toEqual([])
+  })
+
+  it('fails as unreadable when GitHub\'s answer carries an error inside the sponsorship', async () => {
+    const { db, github } = await setup((world) => {
+      world.lookupErrors = [{ type: 'FORBIDDEN', path: ['user', 'sponsorshipForViewerAsSponsor', 'tier'], message: 'Resource not accessible by integration' }]
+    })
+    await expect(findAccountSponsorship(db, github('alice'), SECRET, ALICE, ONE, NOW)).rejects.toEqual(new GitHubError(502))
+    await expect(placePresents(db, github('alice'), SECRET, ALICE, [{ id: await refOf('S_kwDOAliceOne01'), to: ONE, anonymous: false }], ctx)).rejects.toEqual(new GitHubError(502))
+    expect(await listAccountGifts(db, ALICE.id, NOW)).toEqual([])
+  })
+
+  it('charges the github bucket once per lookup, and once for a list read', async () => {
+    const { db, github } = await setup()
+    await placePresents(db, github('alice'), SECRET, ALICE, [
+      { id: await refOf('S_kwDOAliceOne01'), to: ONE, anonymous: false },
+      { id: await refOf('MDExOlNwb25zb3JzaGlwMTAwMjAwMQ=='), to: TINY, anonymous: false },
+    ], ctx)
+    expect(await charged(db, ALICE.id)).toBe(2)
+    await placePresents(db, github('alice'), SECRET, ALICE, [{ id: await refOf('S_kwDOAliceSecr1'), anonymous: false }], ctx)
+    expect(await charged(db, ALICE.id)).toBe(3)
+    const many = (await listAccountSponsorships(db, github('dave'), SECRET, DAVE, NOW)).slice(0, 11)
+    await placePresents(db, github('dave'), SECRET, DAVE, many.map(s => ({ id: s.id, to: { id: s.recipientId, login: s.to.login, type: s.to.type }, anonymous: false })), ctx)
+    expect(await charged(db, DAVE.id)).toBe(1)
+  })
+
+  it('reads the list once instead of one lookup per recipient when a batch names more than ten', async () => {
+    const { db, queries, github } = await setup()
+    const listed = (await listAccountSponsorships(db, github('dave'), SECRET, DAVE, NOW)).slice(0, 100)
+    queries.length = 0
+    const result = await placePresents(db, github('dave'), SECRET, DAVE, listed.map(s => ({ id: s.id, to: { id: s.recipientId, login: s.to.login, type: s.to.type }, anonymous: false })), ctx)
+    expect(result.placed).toHaveLength(100)
+    expect(result.notFound).toEqual([])
+    expect(lookups(queries)).toBe(0)
+    expect(listReads(queries)).toBeLessThanOrEqual(10)
   })
 
   it('fails as unreadable, placing nothing, when the node ID is unusable', async () => {
@@ -227,5 +342,60 @@ describe('placing one sponsorship found by its recipient', () => {
     })
     await expect(placePresents(db, github('alice'), SECRET, ALICE, [{ id: await refOf(''), to: ONE, anonymous: false }], ctx)).rejects.toEqual(new GitHubError(502))
     expect(await listAccountGifts(db, ALICE.id, NOW)).toEqual([])
+  })
+})
+
+/** Runs `query` against the fake GitHub with this login's token, as a browser or a client would. */
+async function ask(world: FakeWorld, login: string, query: string, variables: Record<string, unknown> = { login: 'maintainer-one' }) {
+  const response = await createFakeFetch(world)('https://api.github.com/graphql', {
+    method: 'POST',
+    headers: { 'authorization': `Bearer gho_${login}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  })
+  return await response.json() as { data: unknown, errors?: { type?: string, message: string }[] }
+}
+
+describe('what GitHub refuses without a scope', () => {
+  it('answers a token with no scopes with GitHub\'s own wording', async () => {
+    const world = createWorld()
+    world.scopes = { alice: [] }
+    const body = await ask(world, 'alice', `query($login: String!) {
+  viewer { databaseId login avatarUrl }
+  user(login: $login) {
+    __typename
+    sponsorshipForViewerAsSponsor(activeOnly: true) {
+      id
+      createdAt
+    }
+  }
+}`)
+    expect(body.data).toBeNull()
+    expect(body.errors).toEqual([expect.objectContaining({
+      type: 'INSUFFICIENT_SCOPES',
+      message: 'Your token has not been granted the required scopes to execute this query. The \'id\' field requires one of the following scopes: [\'read:user\'], but your token has only been granted the: [\'\'] scopes. Please modify your token\'s scopes at: https://github.com/settings/tokens.',
+    })])
+  })
+
+  it('refuses an organisation\'s own fields without read:org, as GitHub does, and answers no data', async () => {
+    const world = createWorld()
+    world.scopes = { alice: ['read:user'] }
+    const body = await ask(world, 'alice', `query($login: String!) {
+  viewer { databaseId login avatarUrl }
+  organization(login: $login) {
+    __typename
+    id
+    databaseId
+    login
+    avatarUrl
+    sponsorshipForViewerAsSponsor(activeOnly: true) {
+      id
+    }
+  }
+}`, { login: 'tiny-org' })
+    expect(body.data).toBeNull()
+    expect(body.errors).toEqual([expect.objectContaining({
+      type: 'INSUFFICIENT_SCOPES',
+      message: expect.stringContaining('The \'id\' field requires one of the following scopes: [\'read:org\']'),
+    })])
   })
 })
