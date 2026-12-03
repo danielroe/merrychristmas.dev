@@ -82,6 +82,8 @@ export interface TreeLayout {
 const CENTIMETRES_PER_PIXEL = 1
 
 const TIER_COUNT = 9
+/** How far the lower tiers drop below the top one, as a share of a tier's height. */
+const TOP_LIFT = 0.3
 
 /** The branch tiers of a tree one unit tall. Every tree is this shape, scaled. */
 const UNIT_TIERS: TreeTier[] = (() => {
@@ -98,7 +100,12 @@ const UNIT_TIERS: TreeTier[] = (() => {
       topHalf: i === 0 ? 0 : tiers[i - 1]!.half * 0.62,
     })
   }
-  return tiers
+  // Drop every tier below the first, then scale back to one unit tall.
+  const lift = step * TOP_LIFT
+  return tiers.map((t, i) => {
+    const shift = i === 0 ? 0 : lift
+    return { ...t, top: (t.top + shift) / (1 + lift), bottom: (t.bottom + shift) / (1 + lift), half: t.half / (1 + lift), topHalf: t.topHalf / (1 + lift) }
+  })
 })()
 
 function unitHalfWidth(v: number): number {
