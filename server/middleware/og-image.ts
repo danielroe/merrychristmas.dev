@@ -1,17 +1,18 @@
 import { createError, defineHandler, getRequestURL, useRuntimeConfig } from 'nuxt/server'
 import { useGiftView } from '../utils/custom-messages'
 import { useDatabase } from '../utils/database'
-import { getGift, hasSenderPresents } from '../utils/gifts'
+import { getGift, senderPresentsDigest } from '../utils/gifts'
 import { ogImageSubject } from '../utils/og-image'
+import { resolveSenderAccount } from '../utils/sender-logins'
 
 /**
  * A gift's share image is served only while the gift is public under that ID, so removing a
  * gift or switching its mode stops its image at once, on every server instance and whatever
- * the image cache holds. A sender's presents image is served only while the sender has an open
- * present. The home image is served to everyone and a prerendered image that a bare
- * options hash names is left to `nuxt-og-image`, which refuses those outside a prerender. Every
- * other URL under `/_og/` is refused. The message of the sender's own a gift image shows is left on
- * the event, for `server/plugins/og-image-key.ts` to cache the image under.
+ * the image cache holds. A sender's presents image is served only while the account that login
+ * belongs to has an open present. The home image is served to everyone and a prerendered image
+ * that a bare options hash names is left to `nuxt-og-image`, which refuses those outside a
+ * prerender. Every other URL under `/_og/` is refused. What each image draws is left on the event,
+ * for `server/plugins/og-image-key.ts` to cache the image under.
  * Purging through the URL is refused, because it takes a secret in the query string. Development against the fixture API draws its gifts from the fixtures instead.
  */
 export default defineHandler(async (event) => {
@@ -33,9 +34,12 @@ export default defineHandler(async (event) => {
   }
   const db = await useDatabase()
   if ('sender' in subject) {
-    if (!await hasSenderPresents(db, subject.sender)) {
+    const sender = await resolveSenderAccount(db, subject.sender)
+    const presents = sender && await senderPresentsDigest(db, sender.id)
+    if (!sender || !presents) {
       throw createError({ status: 404, message: 'Sender not found.' })
     }
+    event.context.presentsImageKey = presents
     return
   }
   const gift = await getGift(db, subject.gift, new Date(), useGiftView())
