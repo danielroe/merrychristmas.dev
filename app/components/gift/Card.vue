@@ -38,12 +38,14 @@ const size = computed(() => artRenderer.giftSize(giftDescription(gift.id, gift.k
       />
       <p class="gift-card__meta gift-card__links">
         <NuxtLink
+          class="button gift-card__link"
           :to="`/gift/${gift.id}`"
           :aria-label="`View it: ${text.title(gift)}`"
         >
           View it
         </NuxtLink>
         <NuxtLink
+          class="button gift-card__link"
           :to="{ path: '/', query: { gift: gift.id } }"
           :aria-label="`Show it on the tree: ${text.title(gift)}`"
         >
@@ -121,11 +123,17 @@ const size = computed(() => artRenderer.giftSize(giftDescription(gift.id, gift.k
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 1rem;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
 }
 
 .gift-card__meta a {
   white-space: nowrap;
+}
+
+.gift-card__link {
+  flex: 1 1 auto;
+  padding-inline: 0.75rem;
 }
 
 @media (width < 30rem) {

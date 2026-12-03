@@ -115,6 +115,24 @@ test.describe('gift list', () => {
       }
     })
 
+    test(`shows each card's links as buttons of at least 44 pixels, filling their row, at ${width} pixels wide`, async ({ page, goto }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await goto('/gifts', { waitUntil: 'hydration' })
+      for (const card of (await page.locator('.gift-card').all()).slice(0, 6)) {
+        const row = (await card.locator('.gift-card__links').boundingBox())!
+        const view = (await card.getByRole('link', { name: /^View it/ }).boundingBox())!
+        const show = (await card.getByRole('link', { name: /^Show it on the tree/ }).boundingBox())!
+        for (const box of [view, show]) {
+          expect(box.height).toBeGreaterThanOrEqual(44)
+          expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(Math.round(row.x + row.width))
+        }
+        const sideBySide = Math.abs(view.y - show.y) < 1
+        if (width === 320) expect(sideBySide).toBe(true)
+        if (sideBySide) expect(Math.round(show.x + show.width)).toBe(Math.round(row.x + row.width))
+        else expect([Math.round(view.width), Math.round(show.width)]).toEqual([Math.round(row.width), Math.round(row.width)])
+      }
+    })
+
     test(`keeps each "Show it on the tree" link on one line at ${width} pixels wide`, async ({ page, goto }) => {
       await page.setViewportSize({ width, height: 900 })
       await goto('/gifts', { waitUntil: 'hydration' })

@@ -137,7 +137,10 @@ watch(() => route.query.gift, focusFromQuery)
         >
           <TreeStatIcon icon="present" />{{ copy.makeGift }}
         </NuxtLink>
-        <NuxtLink to="/gifts">
+        <NuxtLink
+          to="/gifts"
+          class="button"
+        >
           {{ copy.allGifts }}
         </NuxtLink>
       </p>
@@ -277,12 +280,8 @@ watch(() => route.query.gift, focusFromQuery)
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1.25rem;
+  gap: 0.5rem;
   margin-top: 0.25rem;
-}
-
-.home__links a {
-  font-weight: 700;
 }
 
 .home__sample {
@@ -388,6 +387,21 @@ watch(() => route.query.gift, focusFromQuery)
   .home__stats {
     right: 1rem;
     bottom: 4.5rem;
+  }
+}
+
+@media (width < 24rem) {
+  .home__links {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+  }
+
+  .home__links .button {
+    padding-inline: 0.625rem;
+  }
+
+  .home__links .button svg {
+    display: none;
   }
 }
 

@@ -144,7 +144,7 @@ test('has no header on the tree signed in, with the account controls on the canv
   }
 })
 
-test('opens the panel with Make a gift, a link to /discover with the present of the stats panel beside its text, hidden from assistive technology', async ({ page }) => {
+test('opens the panel with Make a gift, a link to /discover with the present of the stats panel beside its text from 384 pixels wide, hidden from assistive technology', async ({ page }) => {
   for (const width of [320, 390, 1280]) {
     const label = `at ${width}`
     await page.setViewportSize({ width, height: 800 })
@@ -157,8 +157,12 @@ test('opens the panel with Make a gift, a link to /discover with the present of 
     expect(await action.ariaSnapshot(), label).toBe('- link "Make a gift":\n  - /url: /discover')
     const icon = action.locator('svg')
     await expect(icon, label).toHaveCount(1)
-    await expect(icon, label).toBeVisible()
     await expect(icon, label).toHaveAttribute('aria-hidden', 'true')
+    if (width < 384) {
+      await expect(icon, label).toBeHidden()
+      continue
+    }
+    await expect(icon, label).toBeVisible()
     const read = await action.evaluate((link) => {
       const svg = link.querySelector('svg')!
       const stat = document.querySelector('.tree-stats__row--present dt svg')!
@@ -382,7 +386,7 @@ test('drops the account controls and Find mine from the tree when the session en
 })
 
 test('puts Make a gift and See all gifts on one row inside the panel on a phone', async ({ page }) => {
-  for (const width of [390, 430]) {
+  for (const width of [320, 360, 390, 430]) {
     const label = `at ${width} pixels wide`
     await page.setViewportSize({ width, height: 844 })
     await openTree(page)

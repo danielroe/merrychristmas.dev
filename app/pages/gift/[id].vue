@@ -75,10 +75,16 @@ defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appea
         </NuxtLink>
         <ul class="gift__more">
           <li v-if="canSponsor">
-            <a :href="sponsorsUrl(current.to.login)">Sponsor {{ current.to.login }} on GitHub</a>
+            <a
+              class="button"
+              :href="sponsorsUrl(current.to.login)"
+            >Sponsor {{ current.to.login }} on GitHub</a>
           </li>
           <li>
-            <NuxtLink to="/discover">
+            <NuxtLink
+              to="/discover"
+              class="button"
+            >
               Find the people you depend on
             </NuxtLink>
           </li>
@@ -156,20 +162,16 @@ defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appea
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem 1.5rem;
+  gap: 0.5rem;
 }
 
 .gift__more {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1.25rem;
+  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.gift__more a {
-  font-weight: 700;
 }
 
 .gift__meta {
