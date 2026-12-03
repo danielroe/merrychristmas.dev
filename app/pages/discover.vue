@@ -15,8 +15,6 @@ useHead({ noscript: [{ innerHTML: '<style>.noscript-note{display:block!important
 const PAGE_SIZE = 50
 /** Bulbs on the string of lights that shows how far a scan has got. */
 const BULBS = 24
-/** The longest list that animates its rows into ranked order when it settles. A longer one moves them at once. */
-const ANIMATED_SETTLE_ROWS = 100
 
 const route = useRoute()
 const router = useRouter()
@@ -44,7 +42,6 @@ const shownPeople = ref(PAGE_SIZE)
 const scanSource = ref('')
 
 const scan = useDiscoverScan()
-const list = useDiscoverList(scan)
 const step = computed<'choose' | 'people'>(() => route.query.step === 'people' ? 'people' : 'choose')
 const hasScan = computed(() => scan.state.value !== 'idle')
 const resumeRepo = computed(() => typeof route.query.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(route.query.repo) ? route.query.repo : '')
@@ -72,11 +69,7 @@ watch(() => route.query.repo, (repo) => {
 watch(repoQuery, () => {
   sourceError.value = ''
 })
-const results = useTemplateRef('results')
-const peopleList = useTemplateRef<{ $el: HTMLElement }>('peopleList')
-const peopleElement = computed(() => peopleList.value?.$el)
 const ended = computed(() => scan.state.value === 'done' || scan.state.value === 'failed')
-const steady = computed(() => !list.settled.value)
 const announcement = ref('')
 let announcedAt = 0
 let announcedQuarter = 0
@@ -141,14 +134,16 @@ const selected = computed(() => selectPackages(packages.value, MAX_SCAN_PACKAGES
 const directCount = computed(() => packages.value.filter(p => p.direct).length)
 const onlyPackageJson = computed(() => manifests.value.length > 0 && manifests.value.every(m => m.format === 'package-json'))
 const missingDirect = computed(() => manifests.value.length > 0 && manifests.value.every(m => !m.knowsDirect))
-const listedPeople = computed(() => list.people.value)
-const animatedSettle = computed(() => Math.min(listedPeople.value.length, shownPeople.value) <= ANIMATED_SETTLE_ROWS)
+/** Everyone the scan found so far, counted while it runs and listed once, ranked, when it ends. */
+const foundPeople = computed(() => scan.ranking.value.people.filter(person => person.listed))
+const listedPeople = computed(() => ended.value ? foundPeople.value : [])
+const listedProjects = computed(() => ended.value ? scan.ranking.value.projects : [])
 const scannedCount = computed(() => scan.repos.value.length)
 const settledSummary = computed(() => {
   const people = listedPeople.value
   const behind = scanSource.value.includes('/') ? scanSource.value : 'these packages'
   const who = people.length === 1 ? `1 person stands behind ${behind}` : `${people.length} people stand behind ${behind}`
-  const sponsorable = people.filter(({ person }) => person.hasSponsorsListing).length
+  const sponsorable = people.filter(person => person.hasSponsorsListing).length
   if (people.length === 0) return ''
   if (sponsorable === 0) return `${who}. None of them can be sponsored yet, but each can have an ornament.`
   return `${who}, and ${sponsorable === people.length ? (people.length === 1 ? 'they' : 'all of them') : sponsorable} can be sponsored.`
@@ -175,7 +170,7 @@ const stopMessage = computed(() => {
 })
 /** Every message the progress area can show, laid over each other so it keeps the height of the longest. */
 const PROGRESS_NOTES = [
-  'Listed in the order they were found. They are ranked when the scan finishes.',
+  'Everyone found appears here, ranked, once the scan finishes.',
   'Your GitHub rate limit is nearly used up, so the scan stopped. It resets at 00:00. Results found so far are below, and a later scan reuses them.',
   'The scan took too long and stopped. Scan again to continue: repositories already scanned are not looked up again.',
   'A newer scan from your account took over, so this one stopped.',
@@ -198,39 +193,6 @@ function finishedMessage() {
     ? `The scan stopped early. ${people} and ${projects} found so far.`
     : `Scan finished: ${people} and ${projects}.`
 }
-
-function settleAnchor(): HTMLElement | null {
-  const section = results.value
-  const people = peopleElement.value
-  if (!section) {
-    return null
-  }
-  const active = document.activeElement
-  if (active instanceof HTMLElement && active.getBoundingClientRect().bottom > 0 && section.contains(active) && !people?.contains(active)) {
-    return active
-  }
-  for (const child of section.querySelectorAll(':scope > :not(.visually-hidden)')) {
-    if (child instanceof HTMLElement && child.getBoundingClientRect().bottom > 0) {
-      return child
-    }
-  }
-  return null
-}
-
-async function settle() {
-  const anchor = settleAnchor()
-  const before = anchor?.getBoundingClientRect().top
-  list.settle()
-  if (scan.state.value === 'done' || scan.repos.value.length > 0) {
-    message.value = finishedMessage()
-  }
-  await nextTick()
-  if (anchor?.isConnected && before !== undefined) {
-    window.scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: 'instant' })
-  }
-}
-
-const settling = useDiscoverSettle(peopleElement, ended, () => void settle())
 
 watch(scannedCount, (count) => {
   const total = scan.repoTotal.value
@@ -350,8 +312,9 @@ watch(() => scan.state.value, (state) => {
     if (step.value === 'choose') announce(message.value)
     return
   }
-  if ((state === 'done' || state === 'failed') && (settling.inUse() || step.value === 'choose')) {
-    announce(finishedMessage())
+  if (state === 'done' || state === 'failed') {
+    message.value = finishedMessage()
+    if (step.value === 'choose') announce(message.value)
   }
 })
 
@@ -362,13 +325,7 @@ function hungMessage(login: string, anonymous: boolean) {
 }
 
 function onHung(login: string, _id: string, anonymous: boolean) {
-  const text = hungMessage(login, anonymous)
-  if (steady.value) {
-    announce(text)
-  }
-  else {
-    message.value = text
-  }
+  message.value = hungMessage(login, anonymous)
 }
 
 /** An ornament hung from the username search, which sits outside the scan's status message. */
@@ -617,7 +574,6 @@ function formatTime(iso: string | null) {
 
       <section
         v-else
-        ref="results"
         class="results step-panel"
         aria-labelledby="results-heading"
       >
@@ -714,15 +670,15 @@ function formatTime(iso: string | null) {
                 />
               </template>
               <p
-                v-if="!failedEmpty && !list.settled.value"
+                v-if="!failedEmpty && !ended"
                 class="progress__found"
                 aria-hidden="true"
               >
-                {{ count(listedPeople.length, 'person', 'people') }} so far
+                {{ count(foundPeople.length, 'person', 'people') }} so far
               </p>
             </div>
             <p
-              v-if="list.settled.value && settledSummary"
+              v-if="ended && settledSummary"
               class="progress__summary"
             >
               {{ settledSummary }}
@@ -743,7 +699,7 @@ function formatTime(iso: string | null) {
             </div>
             <div class="progress__notes">
               <p
-                v-if="!list.settled.value && !stopMessage"
+                v-if="!ended && !stopMessage"
                 class="progress__note"
               >
                 {{ PROGRESS_NOTES[0] }}
@@ -754,7 +710,7 @@ function formatTime(iso: string | null) {
               >
                 {{ stopMessage }}
               </p>
-              <template v-if="!list.settled.value">
+              <template v-if="!ended">
                 <p
                   v-for="note in PROGRESS_NOTES"
                   :key="note"
@@ -774,13 +730,13 @@ function formatTime(iso: string | null) {
           </p>
 
           <h3
-            v-if="!failedEmpty"
+            v-if="!failedEmpty && ended"
             id="people-heading"
           >
             People and organisations
           </h3>
           <div
-            v-if="!failedEmpty && listedPeople.length === 0 && list.settled.value"
+            v-if="!failedEmpty && listedPeople.length === 0 && ended"
             class="empty frame"
           >
             <TreeStatIcon
@@ -794,25 +750,19 @@ function formatTime(iso: string | null) {
               </template>
             </p>
           </div>
-          <TransitionGroup
-            v-else-if="!failedEmpty"
-            ref="peopleList"
-            tag="ol"
-            :name="list.settled.value ? 'settle' : 'stream'"
-            :move-class="animatedSettle ? undefined : 'settle-at-once'"
+          <ol
+            v-else-if="!failedEmpty && ended"
             class="items"
             aria-labelledby="people-heading"
           >
             <AccountPersonItem
-              v-for="{ person, listingPending } in listedPeople.slice(0, shownPeople)"
+              v-for="person in listedPeople.slice(0, shownPeople)"
               :key="person.login"
               :person="person"
-              :listing-pending="listingPending"
-              :steady="steady"
               :signed-in="loggedIn"
               @hung="onHung"
             />
-          </TransitionGroup>
+          </ol>
           <p v-if="listedPeople.length > shownPeople">
             <button
               type="button"
@@ -823,7 +773,7 @@ function formatTime(iso: string | null) {
             </button>
           </p>
 
-          <template v-if="list.settled.value && list.projects.value.length > 0">
+          <template v-if="listedProjects.length > 0">
             <h3 id="projects-heading">
               Projects
             </h3>
@@ -832,7 +782,7 @@ function formatTime(iso: string | null) {
               aria-labelledby="projects-heading"
             >
               <AccountProjectItem
-                v-for="project in list.projects.value"
+                v-for="project in listedProjects"
                 :key="project.repo"
                 :project="project"
                 :people="scan.ranking.value.people"
@@ -1207,35 +1157,6 @@ input[type='file']::file-selector-button {
   gap: 1rem;
   align-items: center;
   padding: 1rem 1.25rem;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .stream-enter-active {
-    transition: opacity 240ms steps(3, jump-none);
-  }
-
-  .stream-enter-from {
-    opacity: 0;
-  }
-
-  .settle-move {
-    transition: transform 250ms cubic-bezier(0.2, 0, 0, 1);
-  }
-
-  .settle-enter-active,
-  .settle-leave-active {
-    transition: opacity 250ms ease;
-  }
-
-  .settle-enter-from,
-  .settle-leave-to {
-    opacity: 0;
-  }
-
-  .settle-leave-active {
-    position: absolute;
-    inset-inline: 0;
-  }
 }
 
 .items {

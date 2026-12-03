@@ -314,7 +314,7 @@ test('reflows at 320 CSS pixels without horizontal scrolling', async ({ page }) 
   }
 })
 
-test('offers no ornament for someone who has turned gifts off, at any point of a streamed scan', async ({ page }) => {
+test('offers no ornament for someone who has turned gifts off, in the list a scan ends with', async ({ page }) => {
   await signIn(page, 'maintainer-one')
   expect((await api(page, 'PUT', '/api/account/opt-out', { optedOut: true })).status).toBe(200)
   await signIn(page, 'dave')
@@ -348,7 +348,8 @@ test('offers no ornament for someone who has turned gifts off, at any point of a
   await page.getByRole('button', { name: 'Scan the file' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   const seen = await watched
-  expect(seen.streaming).toBeGreaterThan(0)
+  expect(seen.streaming).toBe(0)
+  expect(seen.checks).toBeGreaterThan(0)
   expect(seen.shown).toBe(0)
   expect(seen.offeredToOthers).toBe(true)
   const people = page.getByRole('list', { name: 'People and organisations' })
@@ -356,7 +357,8 @@ test('offers no ornament for someone who has turned gifts off, at any point of a
   await expect(one.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' })).toBeVisible()
   await expect(one.getByRole('button', { name: /Give a present/ })).toHaveCount(0)
   await expect(one.getByRole('button', { name: /Hang an ornament/ })).toHaveCount(0)
-  await expect(people.getByRole('button', { name: 'Hang an ornament for helper' })).toBeVisible()
+  // An earlier test in this file hangs dave's ornament for helper, which the row then links to.
+  await expect(people.getByRole('button', { name: 'Hang an ornament for helper' }).or(people.getByRole('link', { name: 'View your ornament for helper' }))).toBeVisible()
   await signIn(page, 'maintainer-one')
   expect((await api(page, 'PUT', '/api/account/opt-out', { optedOut: false })).status).toBe(200)
 })
