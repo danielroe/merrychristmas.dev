@@ -143,8 +143,8 @@ const size = computed(() => artRenderer.giftSize(giftDescription(gift.id, gift.k
     padding-bottom: 1rem;
   }
 
-  .gift-card__body {
-    --tag-string: 0px;
+  .gift-card__body :deep(.tree-tag__string) {
+    display: none;
   }
 
   .gift-card__body :deep(.tree-tag)::before {

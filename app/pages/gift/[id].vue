@@ -189,8 +189,11 @@ defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appea
   }
 
   .gift__card {
-    --tag-string: 0px;
     padding-top: 0;
+  }
+
+  .gift__card :deep(.tree-tag__string) {
+    display: none;
   }
 }
 </style>

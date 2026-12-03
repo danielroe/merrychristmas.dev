@@ -269,6 +269,26 @@ test('finds a sponsorship GitHub does not list yet at the first check, and place
   expect(((await api(page, 'GET', '/api/account/gifts')).json as { to: { login: string } }[]).map(g => g.to.login)).toEqual(['maintainer-one'])
 })
 
+test('shows the found present\'s tag under its gift with no string on a phone', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9609, login: 'give-phone', type: 'User' })
+    world.codes['give-phone'] = 'give-phone'
+  })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await pasted(page, 'give-phone')
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  const dialog = page.getByRole('dialog')
+  server.updateWorld((world) => {
+    world.sponsorships['give-phone'] = [{ id: 'S_kwDOPhoneOne1', createdAt: '2026-12-02T18:00:22Z', to: 'maintainer-one' }]
+  })
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' }).click()
+  await (await popup).close()
+  await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-one' })).toBeVisible({ timeout: 15_000 })
+  await expect(dialog.locator('.tree-tag:visible')).toHaveCount(1)
+  await expect(dialog.locator('.tree-tag__string:visible')).toHaveCount(0)
+})
+
 test('adds a sponsorship it finds to the list /me shows, keeping the rest', async ({ page, context }) => {
   server.updateWorld((world) => {
     world.accounts.push({ id: 9601, login: 'give-merge', type: 'User' })
