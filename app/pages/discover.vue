@@ -47,7 +47,7 @@ const scan = useDiscoverScan()
 const list = useDiscoverList(scan)
 const step = computed<'choose' | 'people'>(() => route.query.step === 'people' ? 'people' : 'choose')
 const hasScan = computed(() => scan.state.value !== 'idle')
-const resumeRepo = computed(() => typeof route.query.repo === 'string' ? route.query.repo : '')
+const resumeRepo = computed(() => typeof route.query.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(route.query.repo) ? route.query.repo : '')
 const peopleStepNote = computed(() => scan.state.value === 'scanning'
   ? 'Scanning…'
   : scan.state.value === 'done' ? 'Results ready' : scan.state.value === 'failed' ? 'Stopped' : '')

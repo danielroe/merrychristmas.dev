@@ -228,6 +228,15 @@ test('offers to start a deep-linked scan again after a reload', async ({ page })
   await expect(status(page)).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
 })
 
+test('offers to scan only a repository name from the address', async ({ page }) => {
+  await signIn(page, 'dave')
+  await page.goto('/discover?step=people&repo=Claim%20your%20free%20sponsorship%20now')
+  await expect(page.getByText('Nothing is being scanned right now.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Claim your free/ })).toHaveCount(0)
+  await page.goto('/discover?step=people&repo=dave/app')
+  await expect(page.getByRole('button', { name: 'Scan dave/app' })).toBeVisible()
+})
+
 test('ignores Enter while an IME composition is active', async ({ page }) => {
   await page.addInitScript(() => {
     const sent: string[] = []
