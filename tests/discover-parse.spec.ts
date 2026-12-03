@@ -65,7 +65,7 @@ async function readLargeLockfile(page: Page) {
   const started = Date.now()
   const scan = page.waitForRequest('**/api/discover', { timeout: PARSE_TIMEOUT })
   await page.getByRole('button', { name: 'Scan the file' }).click()
-  await expect(page.getByRole('main').getByRole('status')).toHaveText(`Scanning 500 of the ${lockfile.packages} packages in pnpm-lock.yaml, direct dependencies first. This can take a minute or two.`, { timeout: PARSE_TIMEOUT })
+  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText(`Scanning 500 of the ${lockfile.packages} packages in pnpm-lock.yaml, direct dependencies first. This can take a minute or two.`, { timeout: PARSE_TIMEOUT })
   return { elapsed: Date.now() - started, scan }
 }
 
@@ -101,9 +101,9 @@ test('parses on the main thread when a worker cannot start', async ({ page }) =>
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   const release = await holdScans(page)
   await page.getByRole('button', { name: 'Scan the file' }).click()
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('Scanning 3 packages from the pasted text. This can take a minute or two.', { timeout: FIRST_LOAD_TIMEOUT })
+  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText('Scanning 3 packages from the pasted text. This can take a minute or two.', { timeout: FIRST_LOAD_TIMEOUT })
   release()
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('Scan finished: 5 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
+  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText('Scan finished: 5 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
 })
 
 test('names the file that is not a lockfile', async ({ page }) => {

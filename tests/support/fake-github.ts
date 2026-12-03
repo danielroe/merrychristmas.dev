@@ -70,6 +70,8 @@ export async function signIn(page: Page, code: string) {
 
 /** Fills the discover repository picker and starts the scan with Enter. */
 export async function scanRepo(page: Page, repo: string) {
+  // Enter before hydration submits the form natively, to `?repo=`, which only offers the scan.
+  await page.waitForFunction(() => (window as unknown as { useNuxtApp?: () => { isHydrating: boolean } }).useNuxtApp?.().isHydrating === false)
   const input = page.getByRole('combobox', { name: 'Repository' })
   await input.fill(repo)
   await input.press('Enter')
