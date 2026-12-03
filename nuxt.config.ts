@@ -65,6 +65,8 @@ export default defineNuxtConfig({
   routeRules: {
     // The session holds the signed-in account, so no cache may keep it.
     '/api/_auth/session': { headers: { 'cache-control': 'private, no-store' } },
+    // The admin page is a 404 for anyone not on the allowlist, so it is rendered for each request.
+    '/admin': { prerender: false },
     // Gift share images are checked against the gift on every request, so shared caches must revalidate.
     '/_og/d/**': { headers: { 'cache-control': 'public, no-cache' } },
     '/_og/s/**': { headers: { 'cache-control': 'public, no-cache' } },
