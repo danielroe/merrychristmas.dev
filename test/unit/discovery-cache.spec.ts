@@ -76,13 +76,16 @@ describe('the shared discovery cache', () => {
   it('shows contributors already read when the scan runs out of time during the funding lookups', async () => {
     const db = await createTestDatabase()
     const fake = createFakeFetch(createWorld())
+    const outOfTime = new AbortController()
+    let lookingUp = 0
     const hanging: typeof globalThis.fetch = (input, init) => new Request(input, init).url.includes('/contents')
       ? new Promise((_, reject) => {
           init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+          if (++lookingUp === 2) outOfTime.abort()
         })
       : fake(input, init)
     const events: DiscoverEvent[] = []
-    for await (const event of discover(PACKAGES, { db, github: createGitHubClient('gho_alice', { fetch: hanging }), fetch: hanging, now: () => NOW, sleep: async () => {}, deadline: Date.now() + 1000 })) {
+    for await (const event of discover(PACKAGES, { db, github: createGitHubClient('gho_alice', { fetch: hanging }), fetch: hanging, now: () => NOW, sleep: async () => {}, signal: outOfTime.signal })) {
       events.push(event)
     }
     expect(events).toContainEqual({ type: 'stopped', reason: 'time-limit', resetAt: null })
