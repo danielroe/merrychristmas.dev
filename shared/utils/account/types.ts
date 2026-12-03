@@ -130,9 +130,22 @@ export interface ModeratedMessage {
   to: GiftParty
 }
 
+/** An account the decision model refused messages of its own from. */
+export interface MessageRefusals {
+  /** GitHub account ID. */
+  id: number
+  /** The account's login at its latest refusal. */
+  login: string
+  count: number
+  lastRefusedAt: string
+  banned: boolean
+}
+
 /** Response of `GET /api/admin/messages`, newest first. */
 export interface ModeratedMessages {
   /** Whether the site accepts and shows messages of a sender's own. */
   enabled: boolean
   messages: ModeratedMessage[]
+  /** Accounts with refused messages, most refusals first. */
+  refusals: MessageRefusals[]
 }

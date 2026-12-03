@@ -1,12 +1,14 @@
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm'
 import { createError, useRuntimeConfig } from 'nuxt/server'
 import type { RequestEvent } from 'nuxt/server'
-import type { ModeratedMessage } from '../../shared/utils/account/types'
-import { customMessageBans, gifts } from '../database/schema'
+import type { MessageRefusals, ModeratedMessage } from '../../shared/utils/account/types'
+import { customMessageBans, customMessageRefusals, gifts } from '../database/schema'
 import type { Database } from './database'
 import type { GitHubClient } from './github'
 import { recipientOf, senderOf } from './gifts'
 import type { GiftView } from './gifts'
+import { enforceRateLimit } from './rate-limit'
+import type { Account } from './sponsorships'
 import { parseTotalsAllowlist } from './totals'
 
 export const DECISIONS_URL = 'https://ai-gateway.vercel.sh/v1/decisions'
@@ -136,11 +138,14 @@ export async function isBanned(db: Database, accountId: number): Promise<boolean
 }
 
 /**
- * Checks a normalised message of the sender's own with the decision model.
+ * Checks a normalised message of the sender's own with the decision model, and counts a refusal
+ * against the sender.
  *
- * @throws a `503` when the model cannot be reached, and a `422` when it does not accept the message.
+ * @throws a `429` when the sender has sent too many messages to the model, a `503` when the model
+ * cannot be reached, and a `422` when it does not accept the message.
  */
-export async function decideMessage(decide: DecideMessage | null, text: string): Promise<MessageDecision> {
+export async function decideMessage(db: Database, sender: Account, decide: DecideMessage | null, text: string, now: Date): Promise<MessageDecision> {
+  await enforceRateLimit(db, 'decision', sender.id, 'You have checked a lot of messages in the last hour. Try again later, or choose one of ours.')
   let decision: MessageDecision
   try {
     if (!decide) {
@@ -152,6 +157,9 @@ export async function decideMessage(decide: DecideMessage | null, text: string):
     throw createError({ status: 503, message: 'Your message could not be checked just now. Try again, or choose one of ours.' })
   }
   if (!decision.accepted) {
+    await db.insert(customMessageRefusals)
+      .values({ accountId: sender.id, login: sender.login, count: 1, lastRefusedAt: now })
+      .onConflictDoUpdate({ target: customMessageRefusals.accountId, set: { login: sender.login, count: sql`${customMessageRefusals.count} + 1`, lastRefusedAt: now } })
     throw createError({ status: 422, message: 'That message cannot be used. Ornament messages need to be a kind thank-you.', data: { reason: 'unkind' } })
   }
   return decision
@@ -174,6 +182,21 @@ export async function listModeratedMessages(db: Database, now = new Date()): Pro
     placedAt: gift.placedAt.toISOString(),
     from: { ...senderOf(gift), id: gift.senderId, banned },
     to: recipientOf(gift),
+  }))
+}
+
+/** Every account with refused messages of its own, most refusals first. */
+export async function listMessageRefusals(db: Database): Promise<MessageRefusals[]> {
+  const rows = await db.select({ refusals: customMessageRefusals, banned: sql<boolean>`${customMessageBans.accountId} is not null`.mapWith(Boolean) })
+    .from(customMessageRefusals)
+    .leftJoin(customMessageBans, eq(customMessageBans.accountId, customMessageRefusals.accountId))
+    .orderBy(desc(customMessageRefusals.count), desc(customMessageRefusals.lastRefusedAt))
+  return rows.map(({ refusals, banned }) => ({
+    id: refusals.accountId,
+    login: refusals.login,
+    count: refusals.count,
+    lastRefusedAt: refusals.lastRefusedAt.toISOString(),
+    banned,
   }))
 }
 

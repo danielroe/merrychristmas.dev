@@ -14,6 +14,8 @@ export const RATE_LIMITS = {
   search: { limit: 20, windowSeconds: 60 },
   /** Reads of the signed-in user's own data. */
   read: { limit: 60, windowSeconds: 60 },
+  /** Messages of a sender's own sent to the decision model, each a paid call. */
+  decision: { limit: 10, windowSeconds: 3600 },
 } as const
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS
@@ -38,12 +40,12 @@ export async function consumeRateLimit(db: Database, bucket: RateLimitBucket, us
 }
 
 /** @throws a `429` with `Retry-After` when the user is over the limit. */
-export async function enforceRateLimit(db: Database, bucket: RateLimitBucket, userId: number): Promise<void> {
+export async function enforceRateLimit(db: Database, bucket: RateLimitBucket, userId: number, message = 'Too many requests. Wait a moment and try again.'): Promise<void> {
   const { allowed, retryAfter } = await consumeRateLimit(db, bucket, userId)
   if (!allowed) {
     throw createError({
       status: 429,
-      message: 'Too many requests. Wait a moment and try again.',
+      message,
       headers: { 'retry-after': String(retryAfter) },
     })
   }

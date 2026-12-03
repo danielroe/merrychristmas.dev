@@ -72,6 +72,16 @@ export const customMessageBans = pgTable('custom_message_bans', {
   bannedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 })
 
+/** How many messages of their own each account wrote that the decision model refused. The messages are not kept. */
+export const customMessageRefusals = pgTable('custom_message_refusals', {
+  /** GitHub account ID. */
+  accountId: bigint({ mode: 'number' }).primaryKey(),
+  /** The account's login at its latest refusal. */
+  login: text().notNull(),
+  count: integer().notNull().default(0),
+  lastRefusedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+})
+
 /** A recipient's Bluesky and X handles, from their public GitHub profile, for mentions in share drafts. */
 export const recipientHandles = pgTable('recipient_handles', {
   /** GitHub account ID. */

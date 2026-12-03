@@ -15,6 +15,7 @@ const placed = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long',
 const percent = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1 })
 
 const messages = computed(() => data.value?.messages ?? [])
+const refusals = computed(() => data.value?.refusals ?? [])
 const shown = computed(() => messages.value.filter(m => !m.hidden).length)
 
 async function change(key: string, request: () => Promise<unknown>, done: string) {
@@ -38,8 +39,8 @@ function setHidden(message: ModeratedMessage, hidden: boolean) {
   return change(message.id, () => $fetch(`/api/admin/messages/${message.id}`, { method: 'PATCH', body: { hidden } }), hidden ? `Hid the message from ${message.from.login}.` : `Showing the message from ${message.from.login} again.`)
 }
 
-function setBanned(message: ModeratedMessage, banned: boolean) {
-  return change(`ban:${message.from.id}`, () => $fetch(`/api/admin/bans/${message.from.id}`, { method: 'PUT', body: { banned } }), banned ? `Banned ${message.from.login} and hid their messages.` : `Lifted the ban on ${message.from.login}. Their hidden messages stay hidden.`)
+function setBanned(account: { id: number, login: string }, banned: boolean) {
+  return change(`ban:${account.id}`, () => $fetch(`/api/admin/bans/${account.id}`, { method: 'PUT', body: { banned } }), banned ? `Banned ${account.login} and hid their messages.` : `Lifted the ban on ${account.login}. Their hidden messages stay hidden.`)
 }
 </script>
 
@@ -126,7 +127,7 @@ function setBanned(message: ModeratedMessage, banned: boolean) {
               class="button"
               :class="message.from.banned ? undefined : 'button--danger'"
               :disabled="busy !== null"
-              @click="setBanned(message, !message.from.banned)"
+              @click="setBanned(message.from, !message.from.banned)"
             >
               {{ message.from.banned ? `Lift the ban on ${message.from.login}` : `Ban ${message.from.login}` }}
             </button>
@@ -134,6 +135,54 @@ function setBanned(message: ModeratedMessage, banned: boolean) {
         </li>
       </ul>
     </template>
+
+    <section
+      class="admin__refusals"
+      aria-labelledby="refusals-heading"
+    >
+      <h2 id="refusals-heading">
+        Refused messages
+      </h2>
+      <p class="admin__lead">
+        Senders whose messages the model refused, most refusals first. The messages themselves are not kept.
+      </p>
+      <p v-if="refusals.length === 0">
+        The model has not refused any messages yet.
+      </p>
+      <ul
+        v-else
+        class="admin__items"
+      >
+        <li
+          v-for="account in refusals"
+          :key="account.id"
+          class="admin__item frame"
+        >
+          <p :id="`refusals-${account.id}`">
+            <a :href="`https://github.com/${encodeURIComponent(account.login)}`">{{ account.login }}</a>:
+            {{ account.count }} refused, the latest on {{ placed.format(new Date(account.lastRefusedAt)) }} UTC.
+          </p>
+          <ul
+            v-if="account.banned"
+            class="admin__tags"
+          >
+            <AccountTag>Sender banned</AccountTag>
+          </ul>
+          <p class="admin__actions">
+            <button
+              type="button"
+              class="button"
+              :class="account.banned ? undefined : 'button--danger'"
+              :aria-describedby="`refusals-${account.id}`"
+              :disabled="busy !== null"
+              @click="setBanned(account, !account.banned)"
+            >
+              {{ account.banned ? `Lift the ban on ${account.login}` : `Ban ${account.login}` }}
+            </button>
+          </p>
+        </li>
+      </ul>
+    </section>
   </div>
 </template>
 
@@ -149,6 +198,11 @@ function setBanned(message: ModeratedMessage, banned: boolean) {
   display: grid;
   gap: 0.5rem;
   padding-top: 1rem;
+}
+
+.admin__refusals {
+  display: grid;
+  gap: 1rem;
 }
 
 .admin__lead,

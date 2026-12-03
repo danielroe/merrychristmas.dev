@@ -111,10 +111,15 @@ test('an admin hides a message, and bans its sender', async ({ page }) => {
   expect(response.json).toEqual({
     enabled: true,
     messages: [expect.objectContaining({ text: 'Your docs got me through my first job.', hidden: false, published: true, from: expect.objectContaining({ login: 'bob', id: 1002, banned: false }), to: expect.objectContaining({ login: 'maintainer-two' }) })],
+    refusals: [{ id: 1002, login: 'bob', count: 1, lastRefusedAt: expect.any(String), banned: false }],
   })
+  expect(JSON.stringify(response.json.refusals)).not.toContain('useless')
   const item = page.getByRole('listitem').filter({ hasText: 'Your docs got me through my first job.' })
+  const refused = page.getByRole('region', { name: 'Refused messages' }).getByRole('listitem')
   const status = page.getByRole('main').getByRole('status')
   await expect(item).toContainText('From bob to maintainer-two')
+  await expect(refused).toHaveCount(1)
+  await expect(refused).toContainText(/^bob: 1 refused, the latest on /)
 
   await item.getByRole('button', { name: 'Hide it' }).click()
   await expect(status).toHaveText('Hid the message from bob.')
@@ -131,6 +136,8 @@ test('an admin hides a message, and bans its sender', async ({ page }) => {
   await expect(status).toHaveText('Banned bob and hid their messages.')
   await expect(item.getByText('Sender banned')).toBeVisible()
   await expect(item.getByRole('button', { name: 'Lift the ban on bob' })).toBeVisible()
+  await expect(refused.getByText('Sender banned')).toBeVisible()
+  await expect(refused.getByRole('button', { name: 'Lift the ban on bob' })).toBeVisible()
   expect((await api(page, 'GET', '/api/gifts?kind=ornament')).json.items[0]).not.toHaveProperty('customMessage')
 
   await signIn(page, 'bob')

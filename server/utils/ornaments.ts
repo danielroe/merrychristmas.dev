@@ -84,13 +84,23 @@ export async function hangOrnament(
   if ((await optedOutAmong(db, [recipient.id])).size > 0) {
     throw refuse('opted-out')
   }
+  const findExisting = async () => (await db.select({ id: gifts.id, publishAt: gifts.publishAt }).from(gifts).where(eq(gifts.sourceHash, sourceHash)).limit(1))[0]
+  const alreadyHung = (existing: Awaited<ReturnType<typeof findExisting>>) => createError({
+    status: 409,
+    message: `You have already hung an ornament for ${recipient.login}.`,
+    data: { id: existing && existing.publishAt <= context.now() ? existing.id : null },
+  })
   let customMessageScore: number | null = null
   if (request.customMessage !== undefined && checks) {
+    const existing = await findExisting()
+    if (existing) {
+      throw alreadyHung(existing)
+    }
     if (await isBanned(db, sender.id)) {
       throw createError({ status: 403, message: 'You cannot write your own messages. Choose one of ours instead.', data: { reason: 'banned' } })
     }
     await assertAccountAge(github, context.now())
-    customMessageScore = (await decideMessage(checks.decide, request.customMessage)).score
+    customMessageScore = (await decideMessage(db, sender, checks.decide, request.customMessage, context.now())).score
   }
   const nonce = request.anonymous ? anonymousNonce(context) : null
   const id = await createGiftId(secret, 'ornament', sourceHash, nonce)
@@ -115,9 +125,7 @@ export async function hangOrnament(
     customMessageScore,
   }).onConflictDoNothing().returning({ id: gifts.id })
   if (inserted.length === 0) {
-    const [existing] = await db.select({ id: gifts.id, publishAt: gifts.publishAt }).from(gifts).where(eq(gifts.sourceHash, sourceHash)).limit(1)
-    const publicId = existing && existing.publishAt <= context.now() ? existing.id : null
-    throw createError({ status: 409, message: `You have already hung an ornament for ${recipient.login}.`, data: { id: publicId } })
+    throw alreadyHung(await findExisting())
   }
   const withdrawn = await withdrawRefused(db, secret, [{ sourceHash, recipientId: recipient.id }])
   if (withdrawn.size > 0) {

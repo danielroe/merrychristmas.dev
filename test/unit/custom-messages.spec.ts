@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import './database-timeout'
 import { customMessageProblem, normaliseCustomMessage } from '../../shared/utils/ornament-messages'
-import { gifts } from '../../server/database/schema'
-import { createMessageDecider, DECISION_MODEL, DECISIONS_URL, listModeratedMessages, setBanned, setMessageHidden } from '../../server/utils/custom-messages'
+import { customMessageRefusals, gifts } from '../../server/database/schema'
+import { createMessageDecider, DECISION_MODEL, DECISIONS_URL, listMessageRefusals, listModeratedMessages, setBanned, setMessageHidden } from '../../server/utils/custom-messages'
 import type { DecideMessage } from '../../server/utils/custom-messages'
 import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
@@ -24,9 +24,11 @@ function setup(change: (world: FakeWorld) => void = () => {}) {
   const world = createWorld()
   change(world)
   const fetch = createFakeFetch(world)
+  const decide = vi.fn(createMessageDecider(FAKE_GATEWAY_KEY, fetch))
   return {
     github: (login: string) => createGitHubClient(`gho_${login}`, { fetch }),
-    checks: { decide: createMessageDecider(FAKE_GATEWAY_KEY, fetch) },
+    checks: { decide },
+    decide,
   }
 }
 
@@ -109,6 +111,42 @@ describe('messages of a sender\'s own', () => {
     expect(await failure(hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', customMessage: 'Your library is useless.', anonymous: false }, context, checks)))
       .toEqual({ status: 422, reason: 'unkind' })
     expect(await db.select().from(gifts)).toEqual([])
+  })
+
+  it('refuses a message for a recipient the sender already thanked without asking the model', async () => {
+    const db = await createPgliteDatabase()
+    const { github, checks, decide } = setup()
+    const { id } = await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'merry', anonymous: false }, context, checks)
+    for (const customMessage of ['Your library is useless.', 'Thank you!']) {
+      const error = await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', customMessage, anonymous: false }, context, checks).catch(e => e)
+      expect(error).toMatchObject({ status: 409, data: { id } })
+    }
+    expect(decide).not.toHaveBeenCalled()
+    expect(await listMessageRefusals(db)).toEqual([])
+  })
+
+  it('counts refusals per sender without keeping the messages, and limits how many messages a sender checks', async () => {
+    const db = await createPgliteDatabase()
+    const { github, checks, decide } = setup()
+    const unkind = (login: string, sender: typeof ALICE) => failure(hangOrnament(db, github(login), SECRET, sender, { to: 'maintainer-one', message: 'thanks', customMessage: 'Your library is useless.', anonymous: false }, context, checks))
+    for (let i = 0; i < 10; i++) {
+      expect(await unkind('alice', ALICE)).toEqual({ status: 422, reason: 'unkind' })
+    }
+    expect((await unkind('alice', ALICE)).status).toBe(429)
+    expect((await failure(hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-two', message: 'thanks', customMessage: 'Thank you!', anonymous: false }, context, checks))).status).toBe(429)
+    expect(decide).toHaveBeenCalledTimes(10)
+    await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-two', message: 'merry', anonymous: false }, context, checks)
+
+    expect(await unkind('bob', BOB)).toEqual({ status: 422, reason: 'unkind' })
+    await setBanned(db, BOB.id, true)
+    expect(await db.select().from(customMessageRefusals)).toEqual(expect.arrayContaining([
+      { accountId: ALICE.id, login: 'alice', count: 10, lastRefusedAt: NOW },
+      { accountId: BOB.id, login: 'bob', count: 1, lastRefusedAt: NOW },
+    ]))
+    expect(await listMessageRefusals(db)).toEqual([
+      { id: ALICE.id, login: 'alice', count: 10, lastRefusedAt: NOW.toISOString(), banned: false },
+      { id: BOB.id, login: 'bob', count: 1, lastRefusedAt: NOW.toISOString(), banned: true },
+    ])
   })
 
   it('refuses a message when the model cannot be reached, or the site does not take them', async () => {
