@@ -106,10 +106,10 @@ test('reads the account gifts again on a later visit once the last read is a whi
   expect(reads).toHaveLength(1)
 })
 
-test('reads the account gifts again on the next visit when the last read failed', async ({ page }) => {
+test('reads the account gifts again on the next visit when the last read failed', async ({ page, goto }) => {
   await signIn(page, 'read-failed')
   const reads = giftReads(page)
-  await page.goto('/gifts')
+  await goto('/gifts', { waitUntil: 'hydration' })
   await ageTheRead(page)
 
   await page.route('**/api/account/gifts', route => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'retry-after': '40' }, body: JSON.stringify({ statusCode: 429, message: 'Too many requests. Wait a moment and try again.' }) }))
