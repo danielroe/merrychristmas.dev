@@ -91,7 +91,7 @@ for (const viewport of VIEWPORTS) {
 
     test('every page has no axe violations when signed out', async ({ page }) => {
       const found: string[] = []
-      for (const path of ['/', `/?gift=${openGift}`, '/gifts', `/gift/${openGift}`, '/gift/00000000000000000000', '/no-such-page', '/privacy', '/me', '/discover']) {
+      for (const path of ['/', `/?gift=${openGift}`, '/gifts', `/gift/${openGift}`, '/gift/00000000000000000000', '/from/alice', '/no-such-page', '/privacy', '/me', '/discover']) {
         await settle(page, path)
         found.push(...(await violations(page)).map(v => `${path} ${v}`))
       }
@@ -101,7 +101,7 @@ for (const viewport of VIEWPORTS) {
     test('every page has no axe violations when signed in, with the account menu open', async ({ page }) => {
       await signIn(page, 'maintainer-one')
       const found: string[] = []
-      for (const path of ['/', `/?gift=${openGift}`, '/gifts', `/gift/${openGift}`, '/no-such-page', '/privacy', '/me', '/discover']) {
+      for (const path of ['/', `/?gift=${openGift}`, '/gifts', `/gift/${openGift}`, '/from/alice', '/no-such-page', '/privacy', '/me', '/discover']) {
         await settle(page, path)
         if (path === '/me') await expect(page.getByRole('region', { name: 'Totals' })).toBeVisible()
         found.push(...(await violations(page)).map(v => `${path} ${v}`))

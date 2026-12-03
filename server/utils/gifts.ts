@@ -1,5 +1,6 @@
-import { and, asc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
-import type { Gift, GiftKind, GiftPage, GiftParty, TreeSnapshot, TreeStats } from '../../shared/types/gift'
+import { and, asc, desc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
+import { MAX_SENDER_PRESENTS } from '../../shared/types/gift'
+import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
 import type { AccountGift, ReceivedGift, ReceivedGifts } from '../../shared/utils/account/types'
 import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
 import { gifts, recipientHandles } from '../database/schema'
@@ -157,6 +158,41 @@ export async function listGifts(db: Database, query: GiftQuery, now = new Date()
     items: publicGifts(page, view),
     nextCursor: rows.length > query.limit ? page.at(-1)!.id : null,
   }
+}
+
+function isOpenPresent(now: Date) {
+  return and(eq(gifts.kind, 'present'), eq(gifts.anonymous, false), isPublic(now))
+}
+
+/** The open present most recently placed under `login`, whatever the case of the login. */
+async function latestOpenPresent(db: Database, login: string, now: Date): Promise<GiftRow | undefined> {
+  const [latest] = await db.select().from(gifts)
+    .where(and(sql`lower(${gifts.senderLogin}) = ${login.toLowerCase()}`, isOpenPresent(now)))
+    .orderBy(desc(gifts.seq))
+    .limit(1)
+  return latest
+}
+
+/** Whether `login` belongs to an account with an open public present. */
+export async function hasSenderPresents(db: Database, login: string, now = new Date()): Promise<boolean> {
+  return await latestOpenPresent(db, login, now) !== undefined
+}
+
+/**
+ * The open, public presents of the account that most recently used `login` to place one. Anonymous
+ * gifts are never counted, so an account with only those has no presents to show, and neither does
+ * one whose presents are all still pending.
+ */
+export async function getSenderPresents(db: Database, login: string, now = new Date()): Promise<SenderPresents | null> {
+  const latest = await latestOpenPresent(db, login, now)
+  if (!latest) {
+    return null
+  }
+  const owned = and(eq(gifts.senderId, latest.senderId), isOpenPresent(now))
+  const rows = await db.select().from(gifts).where(owned).orderBy(asc(gifts.id)).limit(MAX_SENDER_PRESENTS)
+  const [count] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(gifts).where(owned)
+  const presents = rows.map(row => toPublicGift(row)).filter((gift): gift is OpenPresent => gift?.kind === 'present' && !gift.anonymous)
+  return { sender: senderOf(latest), total: count?.total ?? presents.length, presents }
 }
 
 export async function listAccountGifts(db: Database, senderId: number, now = new Date(), view = PRESETS_ONLY): Promise<AccountGift[]> {

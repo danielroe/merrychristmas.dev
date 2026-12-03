@@ -555,6 +555,14 @@ onBeforeUnmount(() => {
           {{ useAccountErrorMessage(sponsorshipsError, 'Your sponsorships could not be read from GitHub.') }}
         </p>
         <AccountEmpty v-else-if="!sponsorshipsLoading && sponsorships.length === 0 && presents.length === 0" />
+        <p v-if="user?.login && presents.some(gift => !gift.anonymous && !gift.pending)">
+          <NuxtLink
+            class="button"
+            :to="`/from/${user.login}`"
+          >
+            Share my presents
+          </NuxtLink>
+        </p>
       </section>
     </template>
   </div>

@@ -260,11 +260,49 @@ test('an anonymous present stays absent publicly, and its page and image are an 
   await expect(page.getByRole('main')).not.toContainText('tiny-org')
 })
 
+async function senderImageUrl(page: Page, login: string) {
+  const html = await (await page.request.get(`/from/${login}`)).text()
+  const url = /<meta property="og:image" content="([^"]+)"/.exec(html)?.[1]
+  expect(url).toBeTruthy()
+  return new URL(url!.replaceAll('&amp;', '&')).pathname
+}
+
+test('a sender\'s page lists their open presents and never an anonymous one', async ({ page, request }) => {
+  const response = await request.get('/from/Alice')
+  expect(response.status()).toBe(200)
+  const html = await response.text()
+  expect(html).toContain('Presents from alice')
+  expect(html).toContain('maintainer-one')
+  expect(html).not.toContain('tiny-org')
+  expect(html).toMatch(/<meta name="robots" content="noindex/)
+  expect(html).not.toMatch(NODE_ID)
+
+  const sender = await request.get('/api/senders/alice')
+  expect(sender.status()).toBe(200)
+  expect(await sender.json()).toMatchObject({ sender: { login: 'alice' }, total: 1, presents: [{ to: { login: 'maintainer-one' } }] })
+  expect(await sender.text()).not.toContain('tiny-org')
+
+  const image = await request.get(await senderImageUrl(page, 'alice'))
+  expect(image.status()).toBe(200)
+  expect(image.headers()['content-type']).toBe('image/png')
+  expect(image.headers()['cache-control']).toBe('public, no-cache')
+  const png = await image.body()
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
+
+  for (const path of ['/from/bob', '/from/nobody-here', '/from/not--valid', '/api/senders/bob', '/api/senders/not--valid', '/_og/d/c_Presents,login_bob.png', '/_og/s/c_Presents,login_not--valid.png']) {
+    expect((await request.get(path)).status(), path).toBe(404)
+  }
+})
+
 test('switching a present\'s mode stops its old page and share image at once', async ({ page }) => {
   await signIn(page, 'alice')
   const open = (await accountGifts(page)).find(g => g.to.login === 'maintainer-one')!
   const image = await ogImageUrl(page, open.id)
+  const senderImage = await senderImageUrl(page, 'alice')
   await expectGiftImages(page, image, true)
+  expect((await page.request.get(senderImage)).status()).toBe(200)
+  const sharePresents = page.getByRole('region', { name: 'Your presents' }).getByRole('link', { name: 'Share my presents' })
+  await expect(sharePresents).toHaveAttribute('href', '/from/alice')
 
   const tree = page.getByRole('region', { name: 'Your presents' })
   await tree.getByRole('button', { name: 'Make anonymous Present for maintainer-one' }).click()
@@ -274,12 +312,19 @@ test('switching a present\'s mode stops its old page and share image at once', a
   await expectGiftImages(page, image, false)
   await expectHomeImage(page)
   expect((await giftIsland(page, open.id)).body).toBe((await giftIsland(page, UNKNOWN)).body)
+  expect((await page.request.get('/from/alice')).status()).toBe(404)
+  expect((await page.request.get('/api/senders/alice')).status()).toBe(404)
+  expect((await page.request.get(senderImage)).status()).toBe(404)
+  await expect(sharePresents).toHaveCount(0)
 
   await tree.getByRole('button', { name: 'Make public Present for maintainer-one' }).click()
   await tree.getByRole('button', { name: 'Make it public' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('It is public now, with a new link.')
   expect((await page.request.get(`/gift/${open.id}`)).status()).toBe(200)
   await expectGiftImages(page, image, true)
+  expect((await page.request.get('/from/alice')).status()).toBe(200)
+  expect((await page.request.get(senderImage)).status()).toBe(200)
+  await expect(sharePresents).toHaveAttribute('href', '/from/alice')
 })
 
 test('a recipient removing a gift stops its share image at once', async ({ page }) => {

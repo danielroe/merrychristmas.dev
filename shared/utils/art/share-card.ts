@@ -182,3 +182,103 @@ export function homeCard(): HomeCard {
   const treeX = Math.round(columns * 0.76)
   return { unit, scene: artRenderer.sceneImage(scene, { x: -treeX, y: bottom - rows, width: columns, height: rows }, 1) }
 }
+
+export interface PresentsCard {
+  unit: number
+  night: GiftImage
+  /** The presents in the pile, each at its own top-left corner and whole `scale`, in the order to draw them. */
+  presents: { id: string, image: GiftImage, x: number, y: number, scale: number }[]
+  /** The sender's login, set to fit the text column. */
+  login: FittedLogin
+  text: { x: number, width: number }
+  label: number
+  line: number
+}
+
+/** The most presents a share image piles up. A sender with more shows this many. */
+export const MAX_PILE_PRESENTS = 30
+const PILE = { centre: 840, width: 600, top: 104 }
+const PILE_TEXT = { x: 64, width: 456 }
+/** Pixels of a present's base that sink into whatever it rests on, in scale steps. */
+const SINK = 2
+
+interface PlacedPresent {
+  id: string
+  image: GiftImage
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** Row lengths of a pile of `count` presents, widest first, each row one present shorter than the last. */
+function pileRows(count: number): number[] {
+  let base = 1
+  while ((base * (base + 1)) / 2 < count) base++
+  const rows: number[] = []
+  for (let left = count, length = base; left > 0; length--) {
+    rows.push(Math.min(length, left))
+    left -= length
+  }
+  return rows
+}
+
+/**
+ * The presents heaped in a pyramid at `scale`, relative to the pile's middle and the ground: each
+ * one rests on the highest of the presents under it, or on the ground.
+ */
+function heap(images: GiftImage[], ids: readonly string[], scale: number): { placed: PlacedPresent[], left: number, right: number, top: number } {
+  const placed: PlacedPresent[] = []
+  let offset = 0
+  let below: PlacedPresent[] = []
+  for (const length of pileRows(images.length)) {
+    const sizes = images.slice(offset, offset + length).map((image, i) => ({ id: ids[offset + i]!, image, width: image.width * scale, height: image.height * scale }))
+    const gap = scale
+    const rowWidth = sizes.reduce((sum, size) => sum + size.width, 0) + gap * (length - 1)
+    let left = -Math.round(rowWidth / 2)
+    const row = sizes.map((size, i) => {
+      const jitter = (hashString(ids[offset + i]!, 7) % 3 - 1) * scale
+      const x = left + jitter
+      left += size.width + gap
+      let base = 0
+      for (const other of below) {
+        const overlap = Math.min(x + size.width, other.left + other.width) - Math.max(x, other.left)
+        if (overlap > scale * 2) base = Math.min(base, other.top + scale * SINK)
+      }
+      return { id: size.id, image: size.image, left: x, top: base - size.height, width: size.width, height: size.height }
+    })
+    placed.push(...row)
+    below = row
+    offset += length
+  }
+  return {
+    placed,
+    left: Math.min(...placed.map(p => p.left)),
+    right: Math.max(...placed.map(p => p.left + p.width)),
+    top: Math.min(...placed.map(p => p.top)),
+  }
+}
+
+/** Where everything on a sender's share image goes: their presents heaped on the snow, and their login beside them. */
+export function presentsCard(login: string, presentIds: readonly string[]): PresentsCard {
+  const ids = [...presentIds].sort().slice(0, MAX_PILE_PRESENTS)
+  const images = ids.map(id => artRenderer.giftImage(giftDescription(id, 'present')))
+  const ground = (ROWS - SNOW_ROWS) * UNIT + UNIT
+  const room = { width: PILE.width, height: ground - PILE.top }
+  let scale = 8
+  let pile = heap(images, ids, scale)
+  while (scale > 1 && (pile.right - pile.left > room.width || -pile.top > room.height)) {
+    scale--
+    pile = heap(images, ids, scale)
+  }
+  const x = PILE.centre - Math.round((pile.left + pile.right) / 2)
+  return {
+    unit: UNIT,
+    night: nightImage(hashString(login.toLowerCase())),
+    presents: pile.placed.map(p => ({ id: p.id, image: p.image, x: x + p.left, y: ground + p.top, scale })),
+    login: fitLogin(login, PILE_TEXT.width, 72, 48, 25),
+    text: PILE_TEXT,
+    label: LABEL,
+    line: LINE,
+  }
+}

@@ -1,0 +1,82 @@
+import type { OpenPresent, SenderPresents } from '../shared/types/gift'
+import { expect, fixtureGifts, fixtureServer, test } from './helpers'
+
+test.use({ nuxt: fixtureServer('small') })
+
+function ogImagePath(html: string): string {
+  const match = /<meta property="og:image" content="([^"]+)"/.exec(html)
+  return new URL(match![1]!.replaceAll('&amp;', '&')).pathname
+}
+
+async function sender(request: import('@playwright/test').APIRequestContext) {
+  const open = (await fixtureGifts(request)).filter((g): g is OpenPresent => g.kind === 'present' && !g.anonymous)
+  const login = open[0]!.from.login
+  const response = await request.get(`/_fixtures/api/small/senders/${login}`)
+  return await response.json() as SenderPresents
+}
+
+test.describe('sender page', () => {
+  test('lists the sender\'s open presents with their recipients, and a way to give one of your own', async ({ page, goto, request }) => {
+    const { sender: from, total, presents } = await sender(request)
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Presents from ${from.login}`)
+    await expect(page.getByRole('main')).toContainText(`${from.login} has put ${total} ${total === 1 ? 'present' : 'presents'} under the tree`)
+    const items = page.locator('.from__presents li')
+    await expect(items).toHaveCount(presents.length)
+    for (const present of presents.slice(0, 5)) {
+      await expect(page.locator(`a[href="/gift/${present.id}"]`)).toContainText(present.to.login)
+    }
+    await expect(page.getByRole('link', { name: 'Give a gift of your own' })).toHaveAttribute('href', '/discover')
+  })
+
+  test('never lists an anonymous present', async ({ page, goto, request }) => {
+    const { sender: from } = await sender(request)
+    const anonymous = (await fixtureGifts(request)).filter(g => g.anonymous)
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+    const html = await page.content()
+    for (const gift of anonymous) expect(html).not.toContain(`/gift/${gift.id}`)
+  })
+
+  test('shares a draft that names the sender and the page, and mentions nobody', async ({ page, goto, request }) => {
+    const { sender: from, total } = await sender(request)
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+    const url = new URL(`/from/${from.login}`, page.url()).href
+    const bluesky = new URL((await page.getByRole('link', { name: /Share on Bluesky/ }).getAttribute('href'))!)
+    const x = new URL((await page.getByRole('link', { name: /Share on X/ }).getAttribute('href'))!)
+    expect(`${bluesky.origin}${bluesky.pathname}`).toBe('https://bsky.app/intent/compose')
+    expect(`${x.origin}${x.pathname}`).toBe('https://x.com/intent/post')
+    const noun = total === 1 ? 'present' : 'presents'
+    for (const draft of [bluesky.searchParams.get('text')!, x.searchParams.get('text')!]) {
+      expect(draft).toBe(`${from.login} has put ${total} ${noun} under the tree for the people behind open source. 🎁\n\n${url}`)
+      expect(draft).not.toContain('@')
+    }
+    await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible()
+  })
+
+  test('is hidden from search engines and carries a presents share image, 1200 by 630', async ({ goto, request }) => {
+    const { sender: from } = await sender(request)
+    const response = await goto(`/from/${from.login}`)
+    const html = await response!.text()
+    expect(html).toMatch(/<meta name="robots" content="noindex/)
+    const path = ogImagePath(html)
+    expect(path).toContain(`login_${from.login}`)
+    expect(path).toContain('cache_300')
+
+    const image = await request.get(path)
+    expect(image.status()).toBe(200)
+    expect(image.headers()['content-type']).toContain('image/png')
+    const png = await image.body()
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
+  })
+
+  test('finds the sender whatever the case of the login', async ({ goto, request }) => {
+    const { sender: from } = await sender(request)
+    expect((await goto(`/from/${from.login.toUpperCase()}`))!.status()).toBe(200)
+  })
+
+  test('responds with 404 for a login with no open present or no valid login', async ({ goto }) => {
+    expect((await goto('/from/nobody-at-all'))!.status()).toBe(404)
+    expect((await goto('/from/not--valid'))!.status()).toBe(404)
+  })
+})
