@@ -52,8 +52,13 @@ export interface ContributorsResult {
   truncated: boolean
 }
 
+/** Whether a login belongs to a bot, whatever the account behind it. */
+export function isBotLogin(login: string): boolean {
+  return /\[bot\]$/i.test(login) || KNOWN_BOTS.has(login.toLowerCase())
+}
+
 export function isBot(author: StatsAuthor): boolean {
-  return author.type === 'Bot' || /\[bot\]$/i.test(author.login) || KNOWN_BOTS.has(author.login.toLowerCase())
+  return author.type === 'Bot' || isBotLogin(author.login)
 }
 
 /**

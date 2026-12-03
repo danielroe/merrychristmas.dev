@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AccountRepo } from '#shared/utils/account/types'
+import type { ComboboxSearch } from '~/composables/useComboboxSearch'
 
 const props = defineProps<{
   repos: AccountRepo[]
@@ -15,26 +16,6 @@ const emit = defineEmits<{
   scan: [repo: string]
 }>()
 
-const query = defineModel<string>({ default: '' })
-const id = useId()
-const inputId = `${id}-input`
-const listboxId = `${id}-options`
-const statusId = `${id}-status`
-const errorId = `${id}-error`
-const root = useTemplateRef<HTMLFormElement>('root')
-const input = useTemplateRef<HTMLInputElement>('input')
-const open = ref(false)
-const activeIndex = ref(-1)
-const remote = shallowRef<AccountRepo[]>([])
-const remoteLoading = ref(false)
-const remoteError = ref('')
-const error = ref('')
-const announcement = ref('')
-let controller: AbortController | undefined
-let timer: ReturnType<typeof setTimeout> | undefined
-let searchSequence = 0
-let chosen = false
-
 const MAX_OPTIONS = 10
 
 interface PickerOption {
@@ -42,32 +23,58 @@ interface PickerOption {
   mine: boolean
 }
 
+const query = defineModel<string>({ default: '' })
+const root = useTemplateRef<HTMLFormElement>('root')
+const input = useTemplateRef<HTMLInputElement>('input')
+const error = ref('')
+
 function fullName(repo: AccountRepo) {
   return `${repo.owner}/${repo.name}`
-}
-
-function optionId(index: number) {
-  return `${id}-option-${index}`
 }
 
 const normalized = computed(() => query.value.trim())
 const lowered = computed(() => normalized.value.toLowerCase())
 
 const myMatches = computed(() => props.repos.filter(repo => !lowered.value || fullName(repo).toLowerCase().includes(lowered.value)))
-const otherMatches = computed(() => {
+
+const combobox: ComboboxSearch<AccountRepo> = useComboboxSearch<AccountRepo>({
+  root,
+  query: () => normalized.value,
+  count: () => options.value.length,
+  search: (value, signal) => $fetch<AccountRepo[]>('/api/account/repos/search', { query: { q: value }, signal }),
+  announce: announceSettled,
+  errorFallback: 'GitHub could not search its repositories.',
+})
+
+const {
+  inputId,
+  listboxId,
+  statusId,
+  errorId,
+  optionId,
+  open,
+  activeIndex,
+  shown,
+  loading: searching,
+  searchError,
+  announcement,
+  markChoosing,
+  navigate,
+  onFocusOut,
+} = combobox
+
+const otherMatches = computed<string[]>(() => {
   if (lowered.value.length < 2) {
     return []
   }
   const mine = new Set(myMatches.value.map(fullName).map(name => name.toLowerCase()))
-  return remote.value.map(fullName).filter(name => !mine.has(name.toLowerCase()))
+  return combobox.results.value.map(fullName).filter(name => !mine.has(name.toLowerCase()))
 })
 
 const options = computed<PickerOption[]>(() => [
   ...myMatches.value.map(repo => ({ key: fullName(repo), mine: true })),
   ...otherMatches.value.map(key => ({ key, mine: false })),
 ].slice(0, MAX_OPTIONS))
-
-const shown = computed(() => open.value && options.value.length > 0)
 
 const typedRepo = computed(() => {
   const value = normalized.value
@@ -77,7 +84,18 @@ const typedRepo = computed(() => {
   return options.value.some(option => option.key.toLowerCase() === lowered.value) ? '' : value
 })
 
-const status = computed(() => {
+watch(options, () => {
+  if (activeIndex.value >= options.value.length) {
+    activeIndex.value = -1
+  }
+})
+
+/** The sentence for a search that has settled, which is also the visible hint. */
+function announceSettled(): string {
+  return status.value
+}
+
+const status = computed<string>(() => {
   if (props.loading) {
     return 'Loading the repositories you can access…'
   }
@@ -97,106 +115,18 @@ const status = computed(() => {
   if (normalized.value.length < 2) {
     return `${mineText} Type one more character to search all of GitHub.`
   }
-  if (remoteLoading.value) {
+  if (searching.value) {
     return `${mineText} Searching all of GitHub…`
   }
-  if (remoteError.value) {
-    return `${mineText} ${remoteError.value}`
+  if (searchError.value) {
+    return `${mineText} ${searchError.value}`
   }
   const others = otherMatches.value.length
   return `${mineText} ${others} other public ${others === 1 ? 'repository' : 'repositories'} found.`
 })
 
-function cancelSearch() {
-  clearTimeout(timer)
-  timer = undefined
-  controller?.abort()
-  controller = undefined
-  searchSequence++
-}
-
-async function search(value: string) {
-  const sequence = ++searchSequence
-  controller = new AbortController()
-  remoteLoading.value = true
-  try {
-    const found = await $fetch<AccountRepo[]>('/api/account/repos/search', {
-      query: { q: value },
-      signal: controller.signal,
-    })
-    if (sequence === searchSequence) {
-      remote.value = found
-      remoteError.value = ''
-    }
-  }
-  catch (caught) {
-    if (sequence === searchSequence && (caught as Error).name !== 'AbortError') {
-      remote.value = []
-      remoteError.value = useAccountErrorMessage(caught, 'GitHub could not search its repositories.')
-    }
-  }
-  finally {
-    if (sequence === searchSequence) {
-      remoteLoading.value = false
-      announcement.value = status.value
-    }
-  }
-}
-
-watch(normalized, (value) => {
-  cancelSearch()
-  error.value = ''
-  announcement.value = ''
-  remoteError.value = ''
-  remote.value = []
-  remoteLoading.value = false
-  activeIndex.value = -1
-  if (chosen) {
-    chosen = false
-    return
-  }
-  remoteLoading.value = value.length >= 2
-  if (value.length < 2) {
-    return
-  }
-  timer = setTimeout(() => void search(value), 250)
-})
-
-watch(options, () => {
-  if (activeIndex.value >= options.value.length) {
-    activeIndex.value = -1
-  }
-})
-
-watch(activeIndex, async (index) => {
-  if (index < 0) {
-    return
-  }
-  await nextTick()
-  document.getElementById(optionId(index))?.scrollIntoView({ block: 'nearest' })
-})
-
-onScopeDispose(cancelSearch)
-
-function onPointerDown(event: PointerEvent) {
-  if (!root.value?.contains(event.target as Node)) {
-    open.value = false
-  }
-}
-
-function onFocusOut(event: FocusEvent) {
-  const next = event.relatedTarget
-  if (next instanceof Node && root.value?.contains(next)) {
-    return
-  }
-  open.value = false
-}
-
-onMounted(() => document.addEventListener('pointerdown', onPointerDown, { capture: true }))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown, { capture: true }))
-
 function select(option: PickerOption) {
-  chosen = option.key !== normalized.value
+  markChoosing(option.key)
   query.value = option.key
   open.value = false
   activeIndex.value = -1
@@ -204,47 +134,19 @@ function select(option: PickerOption) {
   input.value?.focus()
 }
 
-function move(delta: number) {
-  if (options.value.length === 0) {
-    return
-  }
-  open.value = true
-  activeIndex.value = activeIndex.value < 0
-    ? (delta > 0 ? 0 : options.value.length - 1)
-    : (activeIndex.value + delta + options.value.length) % options.value.length
-}
-
 function onKeydown(event: KeyboardEvent) {
   if (event.isComposing) {
     return
   }
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    move(1)
+  if (navigate(event)) {
+    return
   }
-  else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    move(-1)
-  }
-  else if (event.key === 'Home' && activeIndex.value >= 0) {
-    event.preventDefault()
-    activeIndex.value = 0
-  }
-  else if (event.key === 'End' && activeIndex.value >= 0) {
-    event.preventDefault()
-    activeIndex.value = options.value.length - 1
-  }
-  else if (event.key === 'Enter') {
+  if (event.key === 'Enter') {
     const option = options.value[activeIndex.value]
     if (shown.value && option) {
       event.preventDefault()
       select(option)
     }
-  }
-  else if (event.key === 'Escape' && open.value) {
-    event.preventDefault()
-    open.value = false
-    activeIndex.value = -1
   }
 }
 
@@ -268,7 +170,7 @@ function submit() {
   }
   const active = options.value[activeIndex.value]
   if (shown.value && active) {
-    chosen = active.key !== normalized.value
+    markChoosing(active.key)
     query.value = active.key
     emit('scan', active.key)
     return
@@ -279,7 +181,7 @@ function submit() {
   }
   const only = options.value[0]
   if (options.value.length === 1 && only) {
-    chosen = only.key !== normalized.value
+    markChoosing(only.key)
     query.value = only.key
     emit('scan', only.key)
     return

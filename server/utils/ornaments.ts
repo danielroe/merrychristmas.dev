@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 import { createError } from 'nuxt/server'
 import type { OrnamentMessageKey } from '../../shared/utils/ornament-messages'
 import { customMessageBans, gifts } from '../database/schema'
+import { isAutomated } from './automated'
 import { assertAccountAge, decideMessage, isBanned } from './custom-messages'
 import type { DecideMessage } from './custom-messages'
 import type { Database } from './database'
@@ -71,6 +72,19 @@ export async function hangOrnament(
     throw createError({ status: 422, message: 'Ornaments are for thanking someone else.' })
   }
   const sourceHash = await createSourceHash(secret, 'ornament', ornamentSourceKey(sender.id, recipient.id))
+  const findExisting = async () => (await db.select({ id: gifts.id, publishAt: gifts.publishAt }).from(gifts).where(eq(gifts.sourceHash, sourceHash)).limit(1))[0]
+  const alreadyHung = (existing: Awaited<ReturnType<typeof findExisting>>) => createError({
+    status: 409,
+    message: `You have already hung an ornament for ${recipient.login}.`,
+    data: { id: existing && existing.publishAt <= context.now() ? existing.id : null },
+  })
+  const existing = await findExisting()
+  if (existing) {
+    throw alreadyHung(existing)
+  }
+  if (isAutomated(recipient)) {
+    throw createError({ status: 422, message: `${recipient.login} is an automated account, so it cannot be thanked.` })
+  }
   const refuse = (reason: 'declined' | 'opted-out') => createError({
     status: 403,
     message: reason === 'declined'
@@ -84,18 +98,8 @@ export async function hangOrnament(
   if ((await optedOutAmong(db, [recipient.id])).size > 0) {
     throw refuse('opted-out')
   }
-  const findExisting = async () => (await db.select({ id: gifts.id, publishAt: gifts.publishAt }).from(gifts).where(eq(gifts.sourceHash, sourceHash)).limit(1))[0]
-  const alreadyHung = (existing: Awaited<ReturnType<typeof findExisting>>) => createError({
-    status: 409,
-    message: `You have already hung an ornament for ${recipient.login}.`,
-    data: { id: existing && existing.publishAt <= context.now() ? existing.id : null },
-  })
   let customMessageScore: number | null = null
   if (request.customMessage !== undefined && checks) {
-    const existing = await findExisting()
-    if (existing) {
-      throw alreadyHung(existing)
-    }
     if (await isBanned(db, sender.id)) {
       throw createError({ status: 403, message: 'You cannot write your own messages. Choose one of ours instead.', data: { reason: 'banned' } })
     }

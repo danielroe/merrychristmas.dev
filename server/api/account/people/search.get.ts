@@ -1,5 +1,6 @@
 import { defineHandler, getQuery } from 'nuxt/server'
 import { requireAccount, withGitHubErrors } from '../../../utils/account'
+import { automatedAccountIds } from '../../../utils/automated'
 import { useDatabase } from '../../../utils/database'
 import { searchPeople } from '../../../utils/people'
 import { enforceRateLimit } from '../../../utils/rate-limit'
@@ -15,8 +16,10 @@ export default defineHandler(async (event) => {
     return []
   }
   const db = await useDatabase()
-  await enforceRateLimit(db, 'search', account.id)
-  const people = (await withGitHubErrors(() => searchPeople(github, query))).filter(person => person.id !== account.id)
+  await enforceRateLimit(db, 'peopleSearch', account.id)
+  const found = (await withGitHubErrors(() => searchPeople(github, query))).filter(person => person.id !== account.id)
+  const automated = await automatedAccountIds(db, github, found)
+  const people = found.filter(person => !automated.has(person.id))
   const optedOut = await optedOutAmong(db, people.map(person => person.id))
   return people.map(person => optedOut.has(person.id) ? { ...person, acceptsGifts: false as const } : person)
 })

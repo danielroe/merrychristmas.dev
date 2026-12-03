@@ -4,12 +4,14 @@ import { gifts } from '../../server/database/schema'
 import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { getGift, getTreeSnapshot, getTreeStats, listAccountGifts, listGifts, removeGift, setGiftAnonymous } from '../../server/utils/gifts'
+import { createSourceHash, ornamentSourceKey } from '../../server/utils/gift-id'
 import { createGitHubClient } from '../../server/utils/github'
 import { hangOrnament } from '../../server/utils/ornaments'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
 import { ANONYMOUS_PUBLISH_DELAY_MAX, ANONYMOUS_PUBLISH_DELAY_MIN, cryptoRandom, publishAt } from '../../server/utils/publish'
 import type { PublishContext } from '../../server/utils/publish'
 import { createFakeFetch } from '../fixtures/github/fake-github'
+import type { FakeRequest } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
 const SECRET = 'publish-test-secret-that-is-long-enough'
@@ -320,5 +322,56 @@ describe('the publication delay', () => {
     expect(await removeGift(db, ALICE.id, pending!.id)).toBe(true)
     expect(await getGift(db, pending!.id, at(7 * HOUR))).toBeNull()
     expect((await getTreeSnapshot(db, at(7 * HOUR))).stats.ornaments).toBe(0)
+  })
+})
+
+describe('who an ornament may thank', () => {
+  async function refusal(task: Promise<unknown>) {
+    return await task.then(() => null, (error: { status: number, data?: { id?: string } }) => error)
+  }
+
+  it('hangs one for an account whose activity reads as automation, without reading its activity', async () => {
+    const db = await createPgliteDatabase()
+    const { context } = clock([])
+    const requests: FakeRequest[] = []
+    const client = createGitHubClient('gho_alice', { fetch: createFakeFetch(createWorld(), { onRequest: request => requests.push(request) }) })
+    const { id } = await hangOrnament(db, client, SECRET, ALICE, { to: 'busy-script', message: 'thanks', anonymous: false }, context)
+    expect(await getGift(db, id, context.now())).toMatchObject({ to: { login: 'busy-script' }, from: { login: 'alice' } })
+    expect(requests.map(request => new URL(request.url).pathname)).not.toContain('/users/busy-script/events')
+  })
+
+  it('refuses an ai agent and a bot login', async () => {
+    const db = await createPgliteDatabase()
+    const { context } = clock([])
+    const world = createWorld()
+    world.accounts.push({ id: 81847, login: 'claude', type: 'User' })
+    const client = createGitHubClient('gho_alice', { fetch: createFakeFetch(world) })
+
+    expect((await refusal(hangOrnament(db, client, SECRET, ALICE, { to: 'claude', message: 'thanks', anonymous: false }, context)))?.status).toBe(422)
+    expect((await refusal(hangOrnament(db, client, SECRET, ALICE, { to: 'renovate-bot', message: 'thanks', anonymous: false }, context)))?.status).toBe(422)
+  })
+
+  it('reports the ornament it already hung before refusing an automated recipient', async () => {
+    const db = await createPgliteDatabase()
+    const { context } = clock([])
+    const sourceHash = await createSourceHash(SECRET, 'ornament', ornamentSourceKey(ALICE.id, 4002))
+    await db.insert(gifts).values({
+      id: 'a'.repeat(20),
+      sourceHash,
+      kind: 'ornament',
+      senderId: ALICE.id,
+      senderLogin: ALICE.login,
+      senderType: 'User',
+      senderAvatarUrl: ALICE.avatarUrl,
+      recipientId: 4002,
+      recipientLogin: 'renovate-bot',
+      recipientType: 'User',
+      recipientAvatarUrl: '',
+      anonymous: false,
+      message: 'thanks',
+      publishAt: context.now(),
+    })
+    expect(await refusal(hangOrnament(db, github(), SECRET, ALICE, { to: 'renovate-bot', message: 'merry', anonymous: false }, context)))
+      .toMatchObject({ status: 409, data: { id: 'aaaaaaaaaaaaaaaaaaaa' } })
   })
 })

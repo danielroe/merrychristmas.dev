@@ -34,26 +34,29 @@ export interface IdentityCheckOptions {
   now: Date
   /** Checked before each account; once false, the rest are skipped. */
   canContinue: () => boolean
+  /** The most accounts read from GitHub, in the order given; any beyond it are left unread. Defaults to every one of them. */
+  limit?: number
 }
 
 /**
  * Checks accounts for automation, in the order given, with a shared cache. Accounts that cannot
- * be checked, because a call fails or the rate limit is low, are left out of the adjustments.
+ * be checked, because a call fails, the rate limit is low or the given limit is reached, are left
+ * out of the result.
  */
-export async function checkIdentities(db: Database, github: GitHubClient, logins: string[], { now, canContinue }: IdentityCheckOptions): Promise<RankingAdjustments> {
-  const unlisted = new Set<string>()
-  const noBreadth = new Set<string>()
+async function classifyLogins(db: Database, github: GitHubClient, logins: string[], { now, canContinue, limit }: IdentityCheckOptions): Promise<{ automation: Set<string>, mixed: Set<string> }> {
+  const automation = new Set<string>()
+  const mixed = new Set<string>()
   const keys = [...new Set(logins.map(login => login.toLowerCase()))]
   if (keys.length === 0) {
-    return { unlisted, noBreadth }
+    return { automation, mixed }
   }
 
   function apply(login: string, label: IdentityLabel) {
     if (label === 'automation') {
-      unlisted.add(login)
+      automation.add(login)
     }
     else if (label === 'mixed') {
-      noBreadth.add(login)
+      mixed.add(login)
     }
   }
 
@@ -65,8 +68,9 @@ export async function checkIdentities(db: Database, github: GitHubClient, logins
     apply(row.login, row.label)
   }
 
+  const unknown = keys.filter(login => !known.has(login))
   let rateLimited = false
-  await forEachConcurrent(keys.filter(login => !known.has(login)), IDENTITY_CONCURRENCY, async (login) => {
+  await forEachConcurrent(limit === undefined ? unknown : unknown.slice(0, limit), IDENTITY_CONCURRENCY, async (login) => {
     if (rateLimited || !canContinue()) {
       return
     }
@@ -85,5 +89,16 @@ export async function checkIdentities(db: Database, github: GitHubClient, logins
       }
     }
   })
-  return { unlisted, noBreadth }
+  return { automation, mixed }
+}
+
+/** The logins among these whose activity reads as automation, in lowercase. */
+export async function automationAmong(db: Database, github: GitHubClient, logins: string[], options: IdentityCheckOptions): Promise<ReadonlySet<string>> {
+  return (await classifyLogins(db, github, logins, options)).automation
+}
+
+/** The ranking adjustments for a scan: automation is unlisted, and an account of both kinds loses its breadth. */
+export async function checkIdentities(db: Database, github: GitHubClient, logins: string[], options: IdentityCheckOptions): Promise<RankingAdjustments> {
+  const { automation, mixed } = await classifyLogins(db, github, logins, options)
+  return { unlisted: automation, noBreadth: mixed }
 }

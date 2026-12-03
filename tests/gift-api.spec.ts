@@ -255,6 +255,7 @@ test('refuses ornaments with an unknown message, recipient or a bot, and for you
   expect((await api(page, 'POST', '/api/account/ornaments', { to: 'nobody-here', message: 'thanks', anonymous: false })).status).toBe(404)
   expect((await api(page, 'POST', '/api/account/ornaments', { to: 'renovate[bot]', message: 'thanks', anonymous: false })).status).toBe(400)
   expect((await api(page, 'POST', '/api/account/ornaments', { to: 'some-app', message: 'thanks', anonymous: false })).status).toBe(422)
+  expect((await api(page, 'POST', '/api/account/ornaments', { to: 'renovate-bot', message: 'thanks', anonymous: false })).status).toBe(422)
   expect((await api(page, 'POST', '/api/account/ornaments', { to: 'bob', message: 'thanks', anonymous: false })).status).toBe(422)
   expect((await api(page, 'POST', '/api/account/ornaments', { to: '../users', message: 'thanks', anonymous: false })).status).toBe(400)
 })
@@ -338,6 +339,15 @@ test('the tree and the list order gifts by ID, not by when they were placed', as
   const items = (await api(page, 'GET', '/api/gifts?kind=present&limit=100')).json.items.map((g: { id: string }) => g.id)
   expect(items).toEqual([...items].sort())
   expect(items.filter((id: string) => refs.includes(id))).toEqual([...refs].sort())
+})
+
+test('hangs one ornament for an account whose activity reads as automation', async ({ page }) => {
+  await signIn(page, 'bob')
+  const hung = await api(page, 'POST', '/api/account/ornaments', { to: 'busy-script', message: 'thanks', anonymous: false })
+  expect(hung.status).toBe(201)
+  const twice = await api(page, 'POST', '/api/account/ornaments', { to: 'busy-script', message: 'merry', anonymous: false })
+  expect(twice.status).toBe(409)
+  expect(twice.json.data).toEqual({ id: hung.json.id })
 })
 
 test('outbound requests only reach GitHub and the npm registry', async () => {

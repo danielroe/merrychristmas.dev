@@ -10,8 +10,15 @@ export const RATE_LIMITS = {
   discover: { limit: 10, windowSeconds: 600 },
   /** Reads that call GitHub with the user's token. */
   github: { limit: 60, windowSeconds: 60 },
-  /** GitHub repository and username searches, which GitHub limits to 30 a minute. */
+  /** GitHub repository searches, which GitHub limits to 30 a minute. */
   search: { limit: 20, windowSeconds: 60 },
+  /**
+   * GitHub username searches, counted against the same 30 a minute at GitHub as a repository
+   * search, and dearer each time: one search call, one GraphQL call, and two calls for each of the
+   * first four accounts whose activity is not cached yet. Together the two buckets stay at
+   * GitHub's ceiling.
+   */
+  peopleSearch: { limit: 10, windowSeconds: 60 },
   /** Reads of the signed-in user's own data. */
   read: { limit: 60, windowSeconds: 60 },
   /** Messages of a sender's own sent to the decision model, each a paid call. */

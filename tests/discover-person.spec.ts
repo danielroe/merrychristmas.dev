@@ -32,7 +32,7 @@ function chosen(page: Page) {
 
 test('suggests accounts with their avatars as the visitor types, and offers a present once one is chosen', async ({ page }) => {
   const input = await search(page, 'dave', '@maint')
-  await expect(page.getByText('8 accounts match. Choose one to thank them.')).toBeVisible()
+  await expect(input).toHaveAccessibleDescription('8 accounts match. Choose one to thank them.')
   await expect(options(page).first()).toHaveText('maintainer-one sponsorable')
   await expect(options(page).first().locator('img')).toHaveAttribute('src', /avatars\.githubusercontent\.com/)
   await expect(input).toHaveAttribute('aria-expanded', 'true')
@@ -49,7 +49,7 @@ test('suggests accounts with their avatars as the visitor types, and offers a pr
   await expect(options(page).nth(1)).toHaveAttribute('aria-selected', 'true')
   await input.press('Enter')
   await expect(input).toHaveValue('maintainer-two')
-  await expect(page.getByText('Thank maintainer-two below, or type another username.')).toBeVisible()
+  await expect(input).toHaveAccessibleDescription('Thank maintainer-two below, or type another username.')
   await expect(input).toHaveAttribute('aria-expanded', 'false')
   await expect(chosen(page).getByRole('link', { name: 'maintainer-two', exact: true })).toBeVisible()
 
@@ -115,18 +115,97 @@ test('still links to the ornament on a later visit, in search results and in a s
 
 test('says when nobody matches, and leaves out the visitor', async ({ page }) => {
   const input = await search(page, 'dave', 'dave')
-  await expect(page.getByText('No GitHub account matches dave.')).toBeVisible()
+  await expect(input).toHaveAccessibleDescription('No GitHub account matches dave.')
   await expect(input).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('announces the result count once a search settles, and says when it fails', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let fail = false
+  await page.route('**/api/account/people/search?*', async (route) => {
+    await held
+    if (fail) {
+      await route.fulfill({ status: 502, contentType: 'application/json', body: '{}' })
+    }
+    else {
+      await route.continue()
+    }
+  })
+  const input = await search(page, 'carol', 'maint')
+  const announcement = page.getByRole('search', { name: 'Search people' }).getByRole('status')
+  await expect(input).toHaveAccessibleDescription('Searching GitHub…')
+  await expect(announcement).toHaveText('')
+  release()
+  await expect(announcement).toHaveText(/^8 accounts match\. Choose one to thank them\.$/)
+
+  fail = true
+  await input.fill('maintainer')
+  await expect(announcement).toHaveText('GitHub could not search its accounts.')
+  await expect(input).toHaveAccessibleDescription('GitHub could not search its accounts.')
+  await expect(input).toHaveAttribute('aria-invalid', 'true')
+})
+
+test('announces a result it keeps from an earlier search, without asking GitHub again', async ({ page }) => {
+  const searches = () => server.requests().filter(request => request.url.startsWith('https://api.github.com/search/users')).length
+  const input = await search(page, 'bob', 'maint')
+  const announcement = page.getByRole('search', { name: 'Search people' }).getByRole('status')
+  await expect(announcement).toHaveText('8 accounts match. Choose one to thank them.')
+  const before = searches()
+
+  await input.fill('maintx')
+  await expect(input).toHaveAccessibleDescription('No GitHub account matches maintx.')
+  expect(searches()).toBe(before + 1)
+
+  await input.fill('maint')
+  await expect(input).toHaveAccessibleDescription('8 accounts match. Choose one to thank them.')
+  await expect(announcement).toHaveText('8 accounts match. Choose one to thank them.')
+  expect(searches()).toBe(before + 1)
+})
+
+test('says a username starting with a hyphen cannot be searched, and asks GitHub nothing', async ({ page }) => {
+  const queries: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/account/people/search') {
+      queries.push(url.searchParams.get('q')!)
+    }
+  })
+  const input = await search(page, 'bob', '-maint')
+  await expect(input).toHaveAccessibleDescription('A username starts with a letter or a digit.')
+  await expect(input).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('listbox', { name: 'GitHub accounts' })).toBeHidden()
+  await expect(page.getByRole('search', { name: 'Search people' }).getByRole('status')).toHaveText('A username starts with a letter or a digit.')
+
+  await input.fill('maint')
+  await expect(input).toHaveAccessibleDescription(/^8 accounts match\./)
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true')
+  expect(queries).toEqual(['maint'])
+})
+
+test('never offers an ai agent, a bot or an automated account', async ({ page }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 81847, login: 'claude', type: 'User' })
+  })
+  await signIn(page, 'bob')
+  for (const q of ['claude', 'renovate', 'busy-script', 'some-app']) {
+    expect((await api(page, 'GET', `/api/account/people/search?q=${encodeURIComponent(q)}`)).json, q).toEqual([])
+  }
+  expect((await api(page, 'GET', '/api/account/people/search?q=helper')).json).toEqual([
+    { id: 2003, login: 'helper', type: 'User', avatarUrl: expect.any(String), hasSponsorsListing: false, sponsorsCount: 0 },
+  ])
 })
 
 test('validates, rate-limits and requires a session for a username search', async ({ page }) => {
   expect((await api(page, 'GET', '/api/account/people/search?q=alice')).status).toBe(401)
   await signIn(page, 'alice')
-  for (const q of ['alice bob', 'a/b', 'x'.repeat(40), 'alice in:login']) {
+  for (const q of ['alice bob', 'a/b', 'x'.repeat(40), 'alice in:login', '-maint', '--maint']) {
     expect((await api(page, 'GET', `/api/account/people/search?q=${encodeURIComponent(q)}`)).status, q).toBe(400)
   }
   expect(await api(page, 'GET', '/api/account/people/search?q=%20')).toMatchObject({ status: 200, json: [] })
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 10; i++) {
     expect((await api(page, 'GET', '/api/account/people/search?q=carol')).json).toEqual([
       { id: 1003, login: 'carol', type: 'User', avatarUrl: expect.any(String), hasSponsorsListing: false, sponsorsCount: 0 },
     ])
@@ -140,5 +219,66 @@ test('marks an account that takes no gifts', async ({ page }) => {
   await signIn(page, 'erin')
   expect((await api(page, 'GET', '/api/account/people/search?q=carol')).json).toEqual([
     expect.objectContaining({ login: 'carol', acceptsGifts: false }),
+  ])
+})
+
+test('keeps the username input still while the visitor types, chooses and fails a search', async ({ page }) => {
+  let fail = false
+  await page.route('**/api/account/people/search?*', async (route) => {
+    if (fail) {
+      await route.fulfill({ status: 502, contentType: 'application/json', body: '{}' })
+    }
+    else {
+      await route.continue()
+    }
+  })
+  await signIn(page, 'erin')
+  for (const width of [320, 390, 1280]) {
+    fail = false
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/discover')
+    await expect(page.getByRole('combobox', { name: 'Repository' })).toHaveAccessibleDescription(/Type (a name )?to search all of GitHub\.$/)
+    const input = page.getByRole('combobox', { name: 'GitHub username' })
+    await page.evaluate(() => {
+      const field = document.querySelector('[role="combobox"][name="person"]')!
+      const tops: number[] = []
+      Object.assign(window, { __tops__: tops })
+      const sample = () => {
+        let top = 0
+        let element: HTMLElement | null = field as HTMLElement
+        while (element) {
+          top += element.offsetTop
+          element = element.offsetParent as HTMLElement | null
+        }
+        tops.push(top)
+        requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+    })
+    await input.pressSequentially('maint', { delay: 100 })
+    await expect(input).toHaveAccessibleDescription(/^8 accounts match\./)
+    await input.press('ArrowDown')
+    await input.press('Enter')
+    await expect(input).toHaveAccessibleDescription(/^Thank maintainer-one below/)
+    for (let i = 0; i < 13; i++) {
+      await input.press('Backspace')
+    }
+    await expect(input).toHaveAccessibleDescription('Type one more character to search GitHub.')
+    fail = true
+    await input.fill('nothing-like-it')
+    await expect(input).toHaveAccessibleDescription('GitHub could not search its accounts.')
+    const tops = await page.evaluate(() => [...new Set((window as unknown as { __tops__: number[] }).__tops__)])
+    expect(tops, `${width} pixels`).toHaveLength(1)
+  }
+})
+
+test('rate limits a username search on its own, beside repository search', async ({ page }) => {
+  await signIn(page, 'carol')
+  for (let i = 0; i < 20; i++) {
+    expect((await api(page, 'GET', '/api/account/repos/search?q=core')).status).toBe(200)
+  }
+  expect((await api(page, 'GET', '/api/account/repos/search?q=core')).status).toBe(429)
+  expect((await api(page, 'GET', '/api/account/people/search?q=helper')).json).toEqual([
+    { id: 2003, login: 'helper', type: 'User', avatarUrl: expect.any(String), hasSponsorsListing: false, sponsorsCount: 0 },
   ])
 })

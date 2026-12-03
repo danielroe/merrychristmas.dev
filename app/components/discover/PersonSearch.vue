@@ -1,184 +1,128 @@
 <script setup lang="ts">
 import type { FoundPerson } from '#shared/utils/account/types'
+import { isPersonSearchTerm } from '#shared/utils/account/validation'
 import { avatarSources } from '#shared/utils/avatar'
 import type { RankedPerson } from '#shared/utils/discovery/types'
+import type { ComboboxSearch } from '~/composables/useComboboxSearch'
 import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
 
 const emit = defineEmits<{
   hung: [login: string, id: string, anonymous: boolean]
 }>()
 
-const SEARCH_DELAY_MS = 250
-
 const give = inject(DISCOVER_GIVE, null)
 
-const id = useId()
-const inputId = `${id}-input`
-const listboxId = `${id}-options`
-const statusId = `${id}-status`
 const root = useTemplateRef<HTMLElement>('root')
 const input = useTemplateRef<HTMLInputElement>('input')
 const query = ref('')
-const open = ref(false)
-const activeIndex = ref(-1)
-const options = shallowRef<FoundPerson[]>([])
-const searching = ref(false)
-const error = ref('')
 const chosen = shallowRef<RankedPerson | null>(null)
-/** Results by lowercased query, so typing back over a query asks GitHub only once. */
-const cache = new Map<string, FoundPerson[]>()
-let controller: AbortController | undefined
-let timer: ReturnType<typeof setTimeout> | undefined
-let sequence = 0
-let selecting = false
 
 const normalized = computed(() => query.value.trim().replace(/^@/, ''))
-const shown = computed(() => open.value && options.value.length > 0)
 
-const status = computed(() => {
-  if (!normalized.value) return 'Type at least two characters of a username.'
-  if (chosen.value?.login === normalized.value) return `Thank ${chosen.value.login} below, or type another username.`
-  if (normalized.value.length < 2) return 'Type one more character to search GitHub.'
-  if (searching.value) return 'Searching GitHub…'
-  if (error.value) return ''
-  const found = options.value.length
-  if (found === 0) return `No GitHub account matches ${normalized.value}.`
-  return `${found} ${found === 1 ? 'account matches' : 'accounts match'}. Choose one to thank them.`
+const combobox: ComboboxSearch<FoundPerson> = useComboboxSearch<FoundPerson>({
+  root,
+  query: () => normalized.value,
+  problem: usernameProblem,
+  search: (value, signal) => $fetch<FoundPerson[]>('/api/account/people/search', { query: { q: value }, signal }),
+  announce: ({ value, results: found, error }) => error || countSentence(value, found),
+  errorFallback: 'GitHub could not search its accounts.',
+  cache: true,
+  settled: openOnSettle,
 })
 
-function optionId(index: number) {
-  return `${id}-option-${index}`
-}
-
-function cancelSearch() {
-  clearTimeout(timer)
-  timer = undefined
-  controller?.abort()
-  controller = undefined
-  sequence++
-}
-
-async function search(value: string) {
-  const current = ++sequence
-  controller = new AbortController()
-  try {
-    const found = await $fetch<FoundPerson[]>('/api/account/people/search', {
-      query: { q: value },
-      signal: controller.signal,
-    })
-    cache.set(value.toLowerCase(), found)
-    if (current === sequence) showOptions(found)
-  }
-  catch (caught) {
-    if (current !== sequence || (caught as Error).name === 'AbortError') return
-    options.value = []
-    error.value = useAccountErrorMessage(caught, 'GitHub could not search its accounts.')
-  }
-  finally {
-    if (current === sequence) searching.value = false
-  }
-}
-
-watch(normalized, (value) => {
-  cancelSearch()
-  error.value = ''
-  activeIndex.value = -1
-  if (selecting) {
-    selecting = false
-    return
-  }
-  const cached = cache.get(value.toLowerCase())
-  if (cached) {
-    showOptions(cached)
-    searching.value = false
-    return
-  }
-  options.value = []
-  searching.value = value.length >= 2
-  if (value.length >= 2) timer = setTimeout(() => void search(value), SEARCH_DELAY_MS)
-})
+const {
+  inputId,
+  listboxId,
+  statusId,
+  errorId,
+  optionId,
+  open,
+  activeIndex,
+  shown,
+  results,
+  loading,
+  searchError,
+  announcement,
+  markChoosing,
+  navigate,
+  onFocusOut,
+} = combobox
 
 /** Opens the list for results that arrive while the field has focus, even if it got focus before the page was interactive. */
-function showOptions(found: FoundPerson[]) {
-  options.value = found
-  if (document.activeElement === input.value) open.value = true
+function openOnSettle(): void {
+  if (document.activeElement === input.value) {
+    open.value = true
+  }
 }
 
-watch(activeIndex, async (index) => {
-  if (index < 0) return
-  await nextTick()
-  document.getElementById(optionId(index))?.scrollIntoView({ block: 'nearest' })
+function countSentence(value: string, found: FoundPerson[]) {
+  if (found.length === 0) {
+    return `No GitHub account matches ${value}.`
+  }
+  return `${found.length} ${found.length === 1 ? 'account matches' : 'accounts match'}. Choose one to thank them.`
+}
+
+function usernameProblem(value: string): string {
+  if (isPersonSearchTerm(value)) {
+    return ''
+  }
+  return /^[a-z\d]/i.test(value)
+    ? 'A username is letters, digits and single hyphens.'
+    : 'A username starts with a letter or a digit.'
+}
+
+const status = computed(() => {
+  if (!normalized.value) {
+    return 'Type at least two characters of a username.'
+  }
+  if (chosen.value?.login === normalized.value) {
+    return `Thank ${chosen.value.login} below, or type another username.`
+  }
+  if (normalized.value.length < 2) {
+    return 'Type one more character to search GitHub.'
+  }
+  if (loading.value) {
+    return 'Searching GitHub…'
+  }
+  if (searchError.value) {
+    return ''
+  }
+  return countSentence(normalized.value, results.value)
 })
 
-onScopeDispose(cancelSearch)
-
-function onPointerDown(event: PointerEvent) {
-  if (!root.value?.contains(event.target as Node)) open.value = false
-}
-
-function onFocusOut(event: FocusEvent) {
-  const next = event.relatedTarget
-  if (next instanceof Node && root.value?.contains(next)) return
-  open.value = false
-}
-
-onMounted(() => document.addEventListener('pointerdown', onPointerDown, { capture: true }))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown, { capture: true }))
-
 function choose(person: FoundPerson) {
-  selecting = person.login !== normalized.value
+  markChoosing(person.login)
   query.value = person.login
   chosen.value = toRankedPerson(person)
-  if (person.hasSponsorsListing) give?.loadSponsorships()
+  if (person.hasSponsorsListing) {
+    give?.loadSponsorships()
+  }
   open.value = false
   activeIndex.value = -1
   input.value?.focus()
 }
 
-function move(delta: number) {
-  const count = options.value.length
-  if (count === 0) return
-  open.value = true
-  activeIndex.value = activeIndex.value < 0
-    ? (delta > 0 ? 0 : count - 1)
-    : (activeIndex.value + delta + count) % count
-}
-
 function onKeydown(event: KeyboardEvent) {
-  if (event.isComposing) return
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    move(1)
+  if (event.isComposing) {
+    return
   }
-  else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    move(-1)
+  if (navigate(event)) {
+    return
   }
-  else if (event.key === 'Home' && activeIndex.value >= 0) {
+  if (event.key === 'Enter') {
     event.preventDefault()
-    activeIndex.value = 0
-  }
-  else if (event.key === 'End' && activeIndex.value >= 0) {
-    event.preventDefault()
-    activeIndex.value = options.value.length - 1
-  }
-  else if (event.key === 'Enter') {
-    event.preventDefault()
-    const person = options.value[activeIndex.value] ?? exactMatch()
-    if (person) choose(person)
-  }
-  else if (event.key === 'Escape' && open.value) {
-    event.preventDefault()
-    open.value = false
-    activeIndex.value = -1
+    const person = results.value[activeIndex.value] ?? exactMatch()
+    if (person) {
+      choose(person)
+    }
   }
 }
 
 /** The only result, or the one whose login is exactly what was typed. */
 function exactMatch() {
   const typed = normalized.value.toLowerCase()
-  return options.value.find(person => person.login.toLowerCase() === typed)
-    ?? (options.value.length === 1 ? options.value[0] : undefined)
+  return results.value.find(person => person.login.toLowerCase() === typed)
+    ?? (results.value.length === 1 ? results.value[0] : undefined)
 }
 
 function onInput() {
@@ -203,20 +147,6 @@ function toRankedPerson(person: FoundPerson): RankedPerson {
       aria-label="Search people"
     >
       <label :for="inputId">GitHub username</label>
-      <p
-        :id="statusId"
-        class="hint"
-        role="status"
-      >
-        {{ status }}
-      </p>
-      <p
-        v-if="error"
-        class="error"
-        role="alert"
-      >
-        {{ error }}
-      </p>
       <div class="person-search__field">
         <input
           :id="inputId"
@@ -231,7 +161,8 @@ function toRankedPerson(person: FoundPerson): RankedPerson {
           :aria-expanded="shown"
           :aria-controls="listboxId"
           :aria-activedescendant="shown && activeIndex >= 0 ? optionId(activeIndex) : undefined"
-          :aria-describedby="statusId"
+          :aria-describedby="searchError ? `${statusId} ${errorId}` : statusId"
+          :aria-invalid="searchError ? 'true' : undefined"
           autocomplete="off"
           autocorrect="off"
           autocapitalize="none"
@@ -252,7 +183,7 @@ function toRankedPerson(person: FoundPerson): RankedPerson {
           aria-label="GitHub accounts"
         >
           <li
-            v-for="(person, index) in options"
+            v-for="(person, index) in results"
             :id="optionId(index)"
             :key="person.id"
             role="option"
@@ -280,6 +211,25 @@ function toRankedPerson(person: FoundPerson): RankedPerson {
           </li>
         </ul>
       </div>
+      <p
+        :id="statusId"
+        class="hint"
+      >
+        {{ status }}
+      </p>
+      <p
+        class="visually-hidden"
+        role="status"
+      >
+        {{ announcement }}
+      </p>
+      <p
+        v-if="searchError"
+        :id="errorId"
+        class="error"
+      >
+        {{ searchError }}
+      </p>
     </div>
     <ul
       v-if="chosen"

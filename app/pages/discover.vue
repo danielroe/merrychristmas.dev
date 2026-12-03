@@ -664,6 +664,7 @@ function formatTime(iso: string | null) {
         <template v-else>
           <p
             role="status"
+            aria-label="Scan progress"
             class="status frame"
           >
             {{ message }}

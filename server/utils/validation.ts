@@ -1,5 +1,5 @@
 import { createError } from 'nuxt/server'
-import { isGiftId, isGitHubLogin, MAX_PRESENTS_PER_REQUEST, MAX_REPO_PAGES } from '../../shared/utils/account/validation'
+import { isGiftId, isGitHubLogin, isPersonSearchTerm, MAX_PRESENTS_PER_REQUEST, MAX_REPO_PAGES } from '../../shared/utils/account/validation'
 import { isEcosystem, isEcosystemPackageName } from '../../shared/utils/discovery/ecosystems'
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
@@ -61,7 +61,7 @@ export function parseRepoSearchQuery(query: Record<string, unknown>): string {
 /** Validates the query of `GET /api/account/people/search`, dropping a leading `@`. */
 export function parsePersonSearchQuery(query: Record<string, unknown>): string {
   const q = single(query.q)?.trim().replace(/^@/, '') ?? ''
-  if (q.length > 39 || !/^[a-z\d-]*$/i.test(q)) {
+  if (!isPersonSearchTerm(q)) {
     invalid('`q` must be part of a GitHub username.')
   }
   return q
