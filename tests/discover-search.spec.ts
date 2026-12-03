@@ -63,7 +63,7 @@ test('filters the repositories as the visitor types', async ({ page }) => {
   const { input } = await choose(page)
   await input.fill('docs')
   await expect(optionNames(page)).toHaveText(['dave/docs'])
-  await expect(page.getByText('1 of your 5 repositories matches. 0 other public repositories found.')).toBeVisible()
+  await expect(input).toHaveAccessibleDescription('1 of your 5 repositories matches. 0 other public repositories found.')
   await expect(input).toHaveAttribute('aria-expanded', 'true')
 
   await input.fill('dave')
@@ -98,7 +98,7 @@ test('scans a repository typed in full without choosing a result', async ({ page
 test('says when no repository matches', async ({ page }) => {
   const { input } = await choose(page)
   await input.fill('nothing-like-it')
-  await expect(page.getByText('0 of your 5 repositories match. 0 other public repositories found.')).toBeVisible()
+  await expect(input).toHaveAccessibleDescription('0 of your 5 repositories match. 0 other public repositories found.')
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await expect(input).toHaveAttribute('aria-expanded', 'false')
   await page.getByRole('button', { name: 'Scan this repository' }).click()
@@ -111,12 +111,12 @@ test('validates the repository on submit and scans a single partial match', asyn
   await expect(page.getByRole('alert')).toHaveText('Choose a repository first.')
 
   await input.fill('dave')
-  await expect(page.getByText('4 of your 5 repositories match. 0 other public repositories found.')).toBeVisible()
+  await expect(input).toHaveAccessibleDescription('4 of your 5 repositories match. 0 other public repositories found.')
   await page.getByRole('button', { name: 'Scan this repository' }).click()
   await expect(page.getByRole('alert')).toHaveText('Choose one of the matching repositories, or type a full owner/name.')
 
   await input.fill('docs')
-  await expect(page.getByText('1 of your 5 repositories matches. 0 other public repositories found.')).toBeVisible()
+  await expect(input).toHaveAccessibleDescription('1 of your 5 repositories matches. 0 other public repositories found.')
   await input.press('Enter')
   await expect(status(page)).toHaveText('Scan finished: 5 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
   expect(new URL(page.url()).searchParams.get('repo')).toBe('dave/docs')
@@ -125,8 +125,55 @@ test('validates the repository on submit and scans a single partial match', asyn
 test('does not offer a private repository, even to a search that names it', async ({ page }) => {
   const { input } = await choose(page)
   await input.fill('secret/repo')
-  await expect(page.getByText('0 of your 5 repositories match. 0 other public repositories found.')).toBeVisible()
+  await expect(input).toHaveAccessibleDescription('0 of your 5 repositories match. 0 other public repositories found.')
   await expect(page.getByRole('option', { name: /secret/ })).toHaveCount(0)
+})
+
+test('announces the result count once a search settles, and a failed search', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => release = resolve)
+  let fail = false
+  await page.route('**/api/account/repos/search?*', async (route) => {
+    await held
+    if (fail) await route.fulfill({ status: 502, contentType: 'application/json', body: '{}' })
+    else await route.continue()
+  })
+  const { input } = await choose(page)
+  const announcement = page.getByRole('search', { name: 'Search repositories' }).getByRole('status')
+  await input.fill('alice')
+  await expect(input).toHaveAccessibleDescription('0 of your 5 repositories match. Searching all of GitHub…')
+  await expect(announcement).toHaveText('')
+  release()
+  await expect(announcement).toHaveText(/^0 of your 5 repositories match\. [1-9]\d* other public repositor(y|ies) found\.$/)
+
+  fail = true
+  await input.fill('alic')
+  await expect(announcement).toHaveText('0 of your 5 repositories match. GitHub could not search its repositories.')
+  await expect(input).toHaveAccessibleDescription('0 of your 5 repositories match. GitHub could not search its repositories.')
+})
+
+test('keeps the repository input still while the visitor types at 320 pixels', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const { input } = await choose(page)
+  await page.evaluate(() => {
+    const field = document.querySelector('[role="combobox"]')!
+    const tops: number[] = []
+    Object.assign(window, { __tops__: tops })
+    const sample = () => {
+      tops.push(Math.round(field.getBoundingClientRect().top + window.scrollY))
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
+  await input.pressSequentially('alice', { delay: 100 })
+  await expect(input).toHaveAccessibleDescription(/found\.$/)
+  await input.press('Backspace')
+  await input.press('Backspace')
+  await input.press('Backspace')
+  await input.press('Backspace')
+  await expect(input).toHaveAccessibleDescription(/Type one more character to search all of GitHub\.$/)
+  const tops = await page.evaluate(() => [...new Set((window as unknown as { __tops__: number[] }).__tops__)])
+  expect(tops).toHaveLength(1)
 })
 
 test('selects a repository with the keyboard', async ({ page }) => {

@@ -27,6 +27,7 @@ const remote = shallowRef<AccountRepo[]>([])
 const remoteLoading = ref(false)
 const remoteError = ref('')
 const error = ref('')
+const announcement = ref('')
 let controller: AbortController | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 let searchSequence = 0
@@ -130,6 +131,7 @@ async function search(value: string) {
   finally {
     if (sequence === searchSequence) {
       remoteLoading.value = false
+      announcement.value = status.value
     }
   }
 }
@@ -137,6 +139,7 @@ async function search(value: string) {
 watch(normalized, (value) => {
   cancelSearch()
   error.value = ''
+  announcement.value = ''
   remoteError.value = ''
   remote.value = []
   remoteLoading.value = false
@@ -292,20 +295,6 @@ function submit() {
     @focusout="onFocusOut"
   >
     <label :for="inputId">Repository</label>
-    <p
-      :id="statusId"
-      class="hint"
-    >
-      {{ status }}
-    </p>
-    <p
-      v-if="error"
-      :id="errorId"
-      class="error"
-      role="alert"
-    >
-      {{ error }}
-    </p>
     <div class="picker__field">
       <input
         :id="inputId"
@@ -356,6 +345,26 @@ function submit() {
         </li>
       </ul>
     </div>
+    <p
+      :id="statusId"
+      class="hint"
+    >
+      {{ status }}
+    </p>
+    <p
+      class="visually-hidden"
+      role="status"
+    >
+      {{ announcement }}
+    </p>
+    <p
+      v-if="error"
+      :id="errorId"
+      class="error"
+      role="alert"
+    >
+      {{ error }}
+    </p>
     <p
       v-if="typedRepo"
       class="hint"
