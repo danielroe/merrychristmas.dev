@@ -49,7 +49,11 @@ export default defineNuxtConfig({
     giftIdSecret: onVercel ? z.string() : z.string().default(''),
     /** GitHub account IDs, separated by commas, that may read the sponsorship totals. */
     totalsAccountIds: z.string().default(''),
+    /** GitHub account IDs, separated by commas, that may review and hide ornament messages. */
+    adminAccountIds: z.string().default(''),
     public: {
+      /** Whether senders may write an ornament message of their own, and the tree shows them. */
+      customMessages: z.boolean().default(false),
       /** Base URL of the gift API that the tree, list and gift pages read. */
       giftsApiBase: z.string().default('/api'),
       /** Where removal requests go, shown on the privacy page. */
@@ -61,6 +65,8 @@ export default defineNuxtConfig({
   routeRules: {
     // The session holds the signed-in account, so no cache may keep it.
     '/api/_auth/session': { headers: { 'cache-control': 'private, no-store' } },
+    // The admin page is a 404 for anyone not on the allowlist, so it is rendered for each request.
+    '/admin': { prerender: false },
     // Gift share images are checked against the gift on every request, so shared caches must revalidate.
     '/_og/d/**': { headers: { 'cache-control': 'public, no-cache' } },
     '/_og/s/**': { headers: { 'cache-control': 'public, no-cache' } },

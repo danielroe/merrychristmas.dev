@@ -82,6 +82,7 @@ function optimisticGift(sponsorship: AccountSponsorship, request: PlaceRequest):
     placedAt: new Date().toISOString(),
     since: sponsorship.since,
     message: null,
+    customMessage: null,
     pending: anonymous,
     publishAt: null,
   }
@@ -260,6 +261,12 @@ watch(sponsorshipsLoading, (loading) => {
         v-if="totals"
         :totals="totals"
       />
+
+      <p v-if="user?.moderates">
+        <NuxtLink to="/admin">
+          Review ornament messages
+        </NuxtLink>
+      </p>
 
       <section
         aria-labelledby="received-heading"

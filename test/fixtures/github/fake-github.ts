@@ -1,6 +1,7 @@
 /**
- * An in-memory GitHub and npm registry that responds in the shapes their documentation gives,
- * used as `fetch` in unit tests and patched over `globalThis.fetch` in the browser test server.
+ * An in-memory GitHub, npm registry and AI Gateway decisions endpoint that respond in the shapes
+ * their documentation gives, used as `fetch` in unit tests and patched over `globalThis.fetch` in
+ * the browser test server.
  */
 
 export interface FakeAccount {
@@ -15,6 +16,8 @@ export interface FakeAccount {
   twitterUsername?: string | null
   /** The profile's social accounts. GitHub lists them for users only. */
   socialAccounts?: { provider: string, url: string }[]
+  /** When `GET /user` says the account was created, in place of the date its activity implies. */
+  createdAt?: string
 }
 
 export interface FakeSponsorship {
@@ -79,7 +82,17 @@ export interface FakeWorld {
   rateLimitRemaining?: Record<string, number>
   /** The OAuth scopes each login's token was granted. Defaults to `read:user`, all the site asks for. */
   scopes?: Record<string, string[]>
+  /** How the fake decision model answers. */
+  decisions?: {
+    /** Words that make a message unkind. Defaults to `useless` and `hate`. */
+    unkind?: string[]
+    /** A status the endpoint responds with for every request. */
+    status?: number
+  }
 }
+
+/** The AI Gateway key the fake decisions endpoint accepts. */
+export const FAKE_GATEWAY_KEY = 'test-gateway-key'
 
 /**
  * GraphQL fields that need an OAuth scope, as GitHub enforces them: the field, a pattern that finds
@@ -118,6 +131,12 @@ export interface FakeRequest {
   method: string
   url: string
   authorization: string | null
+}
+
+interface FakeDecisionRequest {
+  model: string
+  input: unknown
+  questions: { type: string, name?: string, instructions: string }[]
 }
 
 export interface FakeFetchOptions {
@@ -175,7 +194,7 @@ function activityFor(account: FakeAccount, nowSeconds: number) {
 
 function restAccount(account: FakeAccount, nowSeconds = 0) {
   return {
-    created_at: isoAt(activityFor(account, nowSeconds).createdAt),
+    created_at: account.createdAt ?? isoAt(activityFor(account, nowSeconds).createdAt),
     public_repos: 30,
     followers: 50,
     following: 10,
@@ -218,6 +237,21 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
   }
 
   const scopesOf = (login: string) => world.scopes?.[login] ?? ['read:user']
+
+  /** Kind unless the message holds an unkind word, whatever the questions' wording. */
+  function decide(body: FakeDecisionRequest) {
+    const text = JSON.stringify(body.input).toLowerCase()
+    const unkind = (world.decisions?.unkind ?? ['useless', 'hate']).some(word => text.includes(word))
+    return {
+      model: body.model,
+      answers: body.questions.map(question => ({
+        type: 'predicate',
+        name: question.name ?? null,
+        probability: (question.name === 'kind') === unkind ? 0.03 : 0.97,
+      })),
+      usage: { input_tokens: 120, output_tokens: 0, total_tokens: 120 },
+    }
+  }
 
   function rateHeaders(login: string, resource: string) {
     const remaining = world.rateLimitRemaining?.[login] ?? 5000
@@ -476,6 +510,16 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
       }
       const repository = world.packages[name]
       return json({ name, version: '1.0.0', ...(repository === undefined || repository === null ? {} : { repository }) })
+    }
+
+    if (url.origin === 'https://ai-gateway.vercel.sh' && url.pathname === '/v1/decisions' && request.method === 'POST') {
+      if (authorization !== `Bearer ${FAKE_GATEWAY_KEY}`) {
+        return json({ error: { message: 'Invalid API key.', type: 'authentication_error' } }, { status: 401 })
+      }
+      if (world.decisions?.status) {
+        return json({ error: { message: 'Failure', type: 'internal_server_error' } }, { status: world.decisions.status })
+      }
+      return json(decide(await request.json() as FakeDecisionRequest))
     }
 
     if (url.origin === 'https://api.github.com') {

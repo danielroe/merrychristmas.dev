@@ -41,6 +41,8 @@ export interface AccountGift {
   placedAt: string
   since: number | null
   message: OrnamentMessageKey | null
+  /** The ornament's own message, while the tree shows it in place of the preset. */
+  customMessage: string | null
   /** Whether the gift is anonymous and not yet public. */
   pending: boolean
   /** When a pending gift becomes public. */
@@ -98,4 +100,27 @@ export interface SponsorshipTotals {
   christmas: { monthly: TotalsBucket, oneTime: TotalsBucket }
   /** Every sponsorship under the tree, new ones included. */
   all: { monthly: TotalsBucket, oneTime: TotalsBucket }
+}
+
+/** An ornament with a message of its sender's own, as `GET /api/admin/messages` returns it. */
+export interface ModeratedMessage {
+  /** The ornament's current ID. */
+  id: string
+  text: string
+  /** How sure the decision model was that the message is kind, from 0 to 1. */
+  score: number
+  hidden: boolean
+  anonymous: boolean
+  /** Whether the ornament is public at its current ID. */
+  published: boolean
+  placedAt: string
+  from: GiftParty & { id: number, banned: boolean }
+  to: GiftParty
+}
+
+/** Response of `GET /api/admin/messages`, newest first. */
+export interface ModeratedMessages {
+  /** Whether the site accepts and shows messages of a sender's own. */
+  enabled: boolean
+  messages: ModeratedMessage[]
 }

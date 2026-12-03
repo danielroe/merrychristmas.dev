@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, check, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { bigint, boolean, check, index, integer, jsonb, pgTable, real, text, timestamp } from 'drizzle-orm/pg-core'
 import type { FundingLink, RepoStatus } from '../../shared/utils/discovery/types'
 import type { CachedContributor } from '../utils/discovery/contributors'
 
@@ -22,6 +22,12 @@ export const gifts = pgTable('gifts', {
   sinceYear: integer(),
   isNew: boolean().notNull().default(false),
   message: text(),
+  /** An open ornament's message of its sender's own, shown in place of `message` unless it is hidden. */
+  customMessage: text(),
+  /** How sure the decision model was that `customMessage` is kind, from 0 to 1. */
+  customMessageScore: real(),
+  /** Hidden by an admin, so `message` shows instead. */
+  customMessageHidden: boolean().notNull().default(false),
   placedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   /** A keyed hash of kind and source key: one gift per sponsorship, or per sender and recipient, in either mode. */
   sourceHash: text().notNull().unique(),
@@ -33,6 +39,7 @@ export const gifts = pgTable('gifts', {
   check('gifts_kind_fields', sql`(${table.kind} = 'present' and ${table.sinceYear} is not null and ${table.message} is null) or (${table.kind} = 'ornament' and ${table.message} is not null and ${table.sinceYear} is null)`),
   check('gifts_locked_anonymous', sql`not ${table.lockedAnonymous} or ${table.anonymous}`),
   check('gifts_anonymous_nonce', sql`${table.anonymousNonce} is null or ${table.anonymous}`),
+  check('gifts_custom_message', sql`${table.customMessage} is null or (${table.kind} = 'ornament' and not ${table.anonymous} and ${table.customMessageScore} is not null)`),
   check('gifts_party_types', sql`${table.senderType} in ('User', 'Organization') and ${table.recipientType} in ('User', 'Organization')`),
 ])
 
@@ -56,6 +63,13 @@ export const declinedSources = pgTable('declined_sources', {
 export const giftOptOuts = pgTable('gift_opt_outs', {
   /** GitHub account ID. */
   accountId: bigint({ mode: 'number' }).primaryKey(),
+})
+
+/** Accounts an admin barred from writing messages of their own. */
+export const customMessageBans = pgTable('custom_message_bans', {
+  /** GitHub account ID. */
+  accountId: bigint({ mode: 'number' }).primaryKey(),
+  bannedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 })
 
 /** A recipient's Bluesky and X handles, from their public GitHub profile, for mentions in share drafts. */

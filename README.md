@@ -26,9 +26,23 @@ The development server starts on `http://localhost:3000`. If you want to sign-in
 | `NUXT_OAUTH_GITHUB_CLIENT_SECRET` | For sign-in | The GitHub OAuth app's client secret. |
 | `DATABASE_URL` | On Vercel | Postgres (Neon). When unset, an in-process PGlite database is used, which is empty on every start. |
 | `NUXT_TOTALS_ACCOUNT_IDS` | No | GitHub account IDs, separated by commas, that may read the sponsorship totals at `/api/account/totals` and on `/me`. |
+| `NUXT_PUBLIC_CUSTOM_MESSAGES` | No | Set to `true` to let senders write their own ornament message. Turning it off hides every one of them again, and the tree shows each ornament's preset instead. |
+| `NUXT_ADMIN_ACCOUNT_IDS` | No | GitHub account IDs, separated by commas, that may review, hide and ban ornament messages at `/admin`. |
+| `AI_GATEWAY_API_KEY` | No | Authenticates the [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) decision model that checks each message. On Vercel, the deployment's OIDC token is used when this is unset. |
 | `DISCOVER_MAX_SCANS` | No | How many dependency scans the site runs at once, across every instance. Defaults to 20. |
 | `NUXT_PUBLIC_REMOVAL_CONTACT` | No | The address for removal requests on the privacy page. Defaults to `daniel@roe.dev`. |
 | `NUXT_PUBLIC_GIFTS_API_BASE` | No | Development only: points the tree at a fixture dataset instead of `/api`. |
+
+## Ornament messages
+
+With `NUXT_PUBLIC_CUSTOM_MESSAGES=true`, a sender can write an ornament message of their own, of up to 100 characters. It is only accepted when:
+
+- the ornament is not anonymous
+- the message has no links or mentions
+- the sender's GitHub account is at least 30 days old and not banned
+- `baseten/elephant-1` is at least 90% sure the message is a sincere, kind thank-you
+
+If the model can't be reached, the message is refused. Admins can hide any message, or ban its sender, at `/admin`. Banning a sender hides every message they wrote.
 
 The OAuth app requests the `read:user` scope. Its callback URL is `<site>/auth/github`, and GitHub accepts a localhost callback on any port.
 

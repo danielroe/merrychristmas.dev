@@ -24,7 +24,7 @@ const PRICES = ['104729', '130363', '271828']
 describe('what the database stores', () => {
   it('dumps every table in the schema', () => {
     expect(TABLES.map(getTableName).sort()).toEqual([
-      'account_identities', 'counted_sponsorships', 'declined_sources', 'discover_gate', 'gift_opt_outs', 'gifts', 'named_accounts', 'owner_funding', 'package_repos',
+      'account_identities', 'counted_sponsorships', 'custom_message_bans', 'declined_sources', 'discover_gate', 'gift_opt_outs', 'gifts', 'named_accounts', 'owner_funding', 'package_repos',
       'rate_limits', 'recipient_handles', 'repo_aliases', 'repo_cache', 'sponsor_profiles', 'sponsorship_totals',
     ])
   })

@@ -13,7 +13,7 @@ const ANONYMOUS_PRESENT = 'd4d4d4d4d4d4d4d4d4d4'
 const party = { login: 'snow-angel', type: 'User' as const, avatarUrl: '/s.png' }
 
 function accountGift(id: string): AccountGift {
-  return { id, kind: 'present', to: party, anonymous: false, lockedAnonymous: false, placedAt: '2026-12-04T00:00:00.000Z', since: 2026, message: null, pending: false, publishAt: null }
+  return { id, kind: 'present', to: party, anonymous: false, lockedAnonymous: false, placedAt: '2026-12-04T00:00:00.000Z', since: 2026, message: null, customMessage: null, pending: false, publishAt: null }
 }
 
 function sponsorship(giftId: string, isNew: boolean): AccountSponsorship {

@@ -20,6 +20,7 @@ function ornament(id: string, login: string): AccountGift {
     placedAt: '2026-12-04T00:00:00.000Z',
     since: null,
     message: 'thanks',
+    customMessage: null,
     pending: false,
     publishAt: null,
   }

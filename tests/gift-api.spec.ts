@@ -259,6 +259,14 @@ test('refuses ornaments with an unknown message, recipient or a bot, and for you
   expect((await api(page, 'POST', '/api/account/ornaments', { to: '../users', message: 'thanks', anonymous: false })).status).toBe(400)
 })
 
+test('refuses a message of the sender\'s own while the site does not take them', async ({ page }) => {
+  await signIn(page, 'bob')
+  const refused = await api(page, 'POST', '/api/account/ornaments', { to: 'helper', customMessage: 'Thank you!', anonymous: false })
+  expect(refused.status).toBe(403)
+  expect(refused.json.message).toBe('Ornaments use one of the preset messages for now.')
+  expect(server.requests().some(request => request.url.startsWith('https://ai-gateway.vercel.sh'))).toBe(false)
+})
+
 test('the gift list pages through public gifts by ID cursor, and never finds a pending gift', async ({ page }) => {
   await signIn(page, 'carol')
   await api(page, 'POST', '/api/account/ornaments', { to: 'helper', message: 'merry', anonymous: false })

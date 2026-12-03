@@ -23,6 +23,7 @@ const contact = useRuntimeConfig().public.removalContact
       </p>
       <p>
         For each present or ornament, the site stores the GitHub account of the sender and of the recipient, whether it is public or anonymous, when it was placed, and either the year the sponsorship started or the ornament's message.
+        If you write your own message, it is sent to a model on Vercel AI Gateway, run by Baseten, which checks that it is kind before it is hung. The site keeps how sure the model was, and the site's admins can read and hide it.
         When a sponsorship is placed, its amount is added to a running total. No amount is kept with a gift or an account.
       </p>
       <p>

@@ -1,5 +1,6 @@
 import type { Gift, GiftKind } from '#shared/types/gift'
 import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
+import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
 
 /** Wording for gifts, shared by the canvas tags, the list and the gift page. */
 export function useGiftText() {
@@ -12,18 +13,23 @@ export function useGiftText() {
     return gift.anonymous ? 'Santa' : gift.from.login
   }
 
+  /** An ornament's message: its sender's own when shown, or the preset. */
+  function message(gift: { message: OrnamentMessageKey, customMessage?: string | null }): string {
+    return gift.customMessage || ORNAMENT_MESSAGES[gift.message]
+  }
+
   /** One sentence that carries everything a tag shows. */
   function summary(gift: Gift): string {
     if (gift.kind === 'present') {
       const since = gift.anonymous ? '' : `, sponsoring since ${gift.since}${gift.isNew ? ', new this Christmas' : ''}`
       return `Present for ${gift.to.login} from ${sender(gift)}${since}.`
     }
-    return `Ornament for ${gift.to.login} from ${sender(gift)}: “${ORNAMENT_MESSAGES[gift.message]}”`
+    return `Ornament for ${gift.to.login} from ${sender(gift)}: “${message(gift)}”`
   }
 
   /** The line under a gift tag's names. Nothing an anonymous gift withholds. */
   function tagLine(gift: Gift): string {
-    if (gift.kind === 'ornament') return `“${ORNAMENT_MESSAGES[gift.message]}”`
+    if (gift.kind === 'ornament') return `“${message(gift)}”`
     if (gift.anonymous) return 'A sponsorship'
     return gift.isNew ? `Sponsoring since ${gift.since}, new this Christmas` : `Sponsoring since ${gift.since}`
   }
@@ -41,5 +47,5 @@ export function useGiftText() {
     return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(gift.placedAt))
   }
 
-  return { kindName, sender, summary, tagLine, title, pageTitle, placedOn, message: (key: keyof typeof ORNAMENT_MESSAGES) => ORNAMENT_MESSAGES[key] }
+  return { kindName, sender, message, summary, tagLine, title, pageTitle, placedOn }
 }

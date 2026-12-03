@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
+import { CUSTOM_MESSAGE_MAX_LENGTH, customMessageProblem, normaliseCustomMessage, ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
 
 const props = defineProps<{
@@ -12,14 +12,26 @@ const emit = defineEmits<{
 
 const id = useId()
 const hang = useAccountOrnament()
-const message = ref<OrnamentMessageKey | ''>('')
+const customAllowed = useRuntimeConfig().public.customMessages
+const message = ref<OrnamentMessageKey | 'custom' | ''>('')
+const customText = ref('')
+const customInput = useTemplateRef('customInput')
 const anonymous = ref(false)
+const custom = computed(() => message.value === 'custom')
 const submitting = ref(false)
 const error = ref('')
 const existingId = ref<string | null>(null)
 const errorText = useTemplateRef('errorText')
 
 const options = Object.entries(ORNAMENT_MESSAGES) as [OrnamentMessageKey, string][]
+const customLength = computed(() => [...customText.value].length)
+
+watch(custom, async (chosen) => {
+  if (!chosen) return
+  anonymous.value = false
+  await nextTick()
+  customInput.value?.focus()
+})
 
 async function submit() {
   error.value = ''
@@ -29,9 +41,20 @@ async function submit() {
     document.getElementById(`${id}-${options[0]![0]}`)?.focus()
     return
   }
+  const text = normaliseCustomMessage(customText.value)
+  if (custom.value) {
+    const problem = customMessageProblem(text)
+    if (problem) {
+      error.value = problem
+      customInput.value?.focus()
+      return
+    }
+  }
   submitting.value = true
   try {
-    const result = await hang({ to: props.to, message: message.value, anonymous: anonymous.value })
+    const result = await hang(message.value === 'custom'
+      ? { to: props.to, customMessage: text, anonymous: false }
+      : { to: props.to, message: message.value, anonymous: anonymous.value })
     emit('hung', result.id, anonymous.value)
   }
   catch (failure) {
@@ -75,12 +98,51 @@ async function submit() {
         >
         <label :for="`${id}-${key}`">{{ text }}</label>
       </p>
+      <template v-if="customAllowed">
+        <p class="choice">
+          <input
+            :id="`${id}-custom`"
+            v-model="message"
+            type="radio"
+            :name="`${id}-message`"
+            value="custom"
+            required
+            :aria-invalid="error && !message ? 'true' : undefined"
+          >
+          <label :for="`${id}-custom`">Write your own</label>
+        </p>
+        <p
+          v-if="custom"
+          class="custom"
+        >
+          <label
+            :for="`${id}-custom-text`"
+            class="visually-hidden"
+          >Your message</label>
+          <textarea
+            :id="`${id}-custom-text`"
+            ref="customInput"
+            v-model="customText"
+            rows="3"
+            :maxlength="CUSTOM_MESSAGE_MAX_LENGTH * 2"
+            :aria-describedby="error && !existingId ? `${id}-custom-hint ${id}-error` : `${id}-custom-hint`"
+            :aria-invalid="error && custom ? 'true' : undefined"
+          />
+          <span
+            :id="`${id}-custom-hint`"
+            class="hint"
+          >
+            {{ customLength }} of {{ CUSTOM_MESSAGE_MAX_LENGTH }} characters. It shows with your name, once a model checks that it is a kind thank-you. No links or mentions.
+          </span>
+        </p>
+      </template>
     </fieldset>
     <p class="choice">
       <input
         :id="`${id}-anonymous`"
         v-model="anonymous"
         type="checkbox"
+        :disabled="custom"
         :aria-describedby="`${id}-anonymous-hint`"
       >
       <label :for="`${id}-anonymous`">Hang it anonymously</label>
@@ -89,7 +151,12 @@ async function submit() {
       :id="`${id}-anonymous-hint`"
       class="hint"
     >
-      An anonymous ornament shows their name and not yours. You can change this later on your page.
+      <template v-if="custom">
+        An ornament with your own message carries your name. Choose one of ours to hang it anonymously.
+      </template>
+      <template v-else>
+        An anonymous ornament shows their name and not yours. You can change this later on your page.
+      </template>
     </p>
     <p
       v-if="error"
@@ -144,6 +211,30 @@ legend {
   gap: 0.5rem;
   align-items: center;
   min-height: 2.25rem;
+}
+
+.custom {
+  display: grid;
+  gap: 0.25rem;
+  margin-inline-start: 1.75rem;
+}
+
+textarea {
+  inline-size: 100%;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.75rem;
+  border: 2px solid var(--color-text-muted);
+  border-radius: 0;
+  background: var(--color-page);
+  color: var(--color-text);
+  font: inherit;
+  font-size: max(1rem, 1em);
+  resize: vertical;
+}
+
+textarea:focus-visible {
+  outline-offset: 0;
+  border-color: var(--color-accent-strong);
 }
 
 input[type='radio'],

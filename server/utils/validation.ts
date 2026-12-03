@@ -2,7 +2,7 @@ import { createError } from 'nuxt/server'
 import { isGiftId, isGitHubLogin, isPackageName, MAX_PRESENTS_PER_REQUEST } from '../../shared/utils/account/validation'
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
-import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
+import { CUSTOM_MESSAGE_FALLBACK, customMessageProblem, isOrnamentMessageKey, normaliseCustomMessage } from '../../shared/utils/ornament-messages'
 import type { GiftQuery } from './gifts'
 import type { HangOrnamentRequest } from './ornaments'
 import type { PlacePresentRequest } from './presents'
@@ -96,11 +96,25 @@ export function parseOrnamentBody(body: unknown): HangOrnamentRequest {
   if (!isGitHubLogin(body.to)) {
     invalid('`to` must be a GitHub login.')
   }
-  if (typeof body.message !== 'string' || !isOrnamentMessageKey(body.message)) {
-    invalid('`message` must be one of the preset messages.')
-  }
   if (typeof body.anonymous !== 'boolean') {
     invalid('`anonymous` must be true or false.')
+  }
+  if (body.customMessage !== undefined) {
+    if (typeof body.customMessage !== 'string' || body.message !== undefined) {
+      invalid('Send either `message` or `customMessage`.')
+    }
+    if (body.anonymous) {
+      invalid('Anonymous ornaments use one of the preset messages.')
+    }
+    const customMessage = normaliseCustomMessage(body.customMessage)
+    const problem = customMessageProblem(customMessage)
+    if (problem) {
+      invalid(problem)
+    }
+    return { to: body.to, message: CUSTOM_MESSAGE_FALLBACK, customMessage, anonymous: false }
+  }
+  if (typeof body.message !== 'string' || !isOrnamentMessageKey(body.message)) {
+    invalid('`message` must be one of the preset messages.')
   }
   return { to: body.to, message: body.message, anonymous: body.anonymous }
 }
@@ -111,6 +125,30 @@ export function parseAnonymousBody(body: unknown): boolean {
     invalid('`anonymous` must be true or false.')
   }
   return body.anonymous
+}
+
+/** Validates the body of `PATCH /api/admin/messages/:id`. */
+export function parseHiddenBody(body: unknown): boolean {
+  if (!isRecord(body) || typeof body.hidden !== 'boolean') {
+    invalid('`hidden` must be true or false.')
+  }
+  return body.hidden
+}
+
+/** Validates the body of `PUT /api/admin/bans/:accountId`. */
+export function parseBannedBody(body: unknown): boolean {
+  if (!isRecord(body) || typeof body.banned !== 'boolean') {
+    invalid('`banned` must be true or false.')
+  }
+  return body.banned
+}
+
+/** Validates a GitHub account ID route parameter. */
+export function parseAccountIdParam(id: string | undefined): number {
+  if (!id || !/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id))) {
+    throw createError({ status: 404, message: 'Account not found.' })
+  }
+  return Number(id)
 }
 
 /** Validates the body of `PUT /api/account/opt-out`. */

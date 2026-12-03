@@ -95,8 +95,8 @@ export interface GiftCard {
   gift: { image: GiftImage, x: number, y: number, scale: number }
   /** The string an ornament hangs from, down from the top edge. */
   hanger: { x: number, height: number } | null
-  /** The tag's box, centred on `middle`, and its padding at the notched end and the other. */
-  tag: { x: number, width: number, middle: number, padStart: number, padEnd: number }
+  /** The tag's box, centred on `middle` with an estimated `height`, and its padding at the notched end and the other. */
+  tag: { x: number, width: number, middle: number, height: number, padStart: number, padEnd: number }
   /** The string from behind the gift to the tag's hole. */
   string: { x: number, y: number, width: number }
   /** Type sizes in CSS pixels. */
@@ -113,6 +113,8 @@ const GIFT_CENTRE = 300
 const TAG = { x: 580, width: 580, top: 96, bottom: SHARE_CARD.height - 24 }
 const LABEL = 44
 const LINE = 30
+/** The smallest size a long ornament message is set at to fit the tag. */
+const MIN_LINE = 22
 const GAP = 24
 
 /** Where everything on a gift's share image goes. The same gift always gives the same image. */
@@ -132,11 +134,13 @@ export function giftCard(gift: Gift, tagLine: string): GiftCard {
   const content = TAG.width - padStart - padEnd
   const to = fitLogin(gift.to.login, content, 64, 44, 25)
   const from = gift.anonymous ? null : fitLogin(gift.from.login, content, 44, 34, 25)
-  const lineRows = Math.ceil((tagLine.length * PROSE_ADVANCE * LINE) / content)
-  const tagHeight = UNIT * 11 + LABEL * 2 + 12 + GAP * 2
+  const names = UNIT * 11 + LABEL * 2 + 12 + GAP * 2
     + to.lines.length * to.size * LINE_HEIGHT
     + (from ? from.lines.length * from.size * LINE_HEIGHT : LABEL * LINE_HEIGHT)
-    + lineRows * LINE * 1.3
+  const lineHeight = (size: number) => Math.ceil((tagLine.length * PROSE_ADVANCE * size) / content) * size * 1.3
+  let line = LINE
+  while (line > MIN_LINE && names + lineHeight(line) > TAG.bottom - TAG.top) line -= 2
+  const tagHeight = names + lineHeight(line)
   const centre = y + height / 2
   const middle = Math.round(Math.min(TAG.bottom - tagHeight / 2, Math.max(TAG.top + tagHeight / 2, centre)) / UNIT) * UNIT
   const tucked = x + width - scale * 2
@@ -146,10 +150,10 @@ export function giftCard(gift: Gift, tagLine: string): GiftCard {
     night: nightImage(hashString(gift.id)),
     gift: { image, x, y, scale },
     hanger: gift.kind === 'ornament' ? { x: x + Math.round(width / 2 - UNIT / 2), height: y + scale } : null,
-    tag: { x: TAG.x, width: TAG.width, middle, padStart, padEnd },
+    tag: { x: TAG.x, width: TAG.width, middle, height: tagHeight, padStart, padEnd },
     string: { x: tucked, y: middle - UNIT / 2, width: TAG.x + notch + UNIT * 4 - tucked },
     label: LABEL,
-    line: LINE,
+    line,
     to,
     from,
     santaScale: 4,
