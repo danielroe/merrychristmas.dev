@@ -26,6 +26,13 @@ body {
   min-height: 100dvh;
 }
 
+/* Keeps the Nuxt DevTools glow from extending the page in dev. */
+devframes-onboard {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+}
+
 ::selection {
   background: var(--color-accent);
   color: var(--color-ink);
