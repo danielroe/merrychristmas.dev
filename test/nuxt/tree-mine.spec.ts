@@ -8,7 +8,7 @@ import { trackTreeChange, useTreeMine } from '~/composables/useTreeMine'
 
 const OPEN_ID = 'f6f6f6f6f6f6f6f6f6f6'
 const party = { login: 'snow-angel', type: 'User' as const, avatarUrl: '/s.png' }
-const gift: AccountGift = { id: OPEN_ID, kind: 'present', to: party, anonymous: false, lockedAnonymous: false, placedAt: '2026-12-04T00:00:00.000Z', since: 2026, message: null, pending: false, publishAt: null }
+const gift: AccountGift = { id: OPEN_ID, kind: 'present', to: party, anonymous: false, lockedAnonymous: false, placedAt: '2026-12-04T00:00:00.000Z', since: 2026, message: null, customMessage: null, pending: false, publishAt: null }
 
 registerEndpoint('/api/account/gifts', () => [gift])
 

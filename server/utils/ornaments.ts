@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm'
 import { createError } from 'nuxt/server'
 import type { OrnamentMessageKey } from '../../shared/utils/ornament-messages'
 import { gifts } from '../database/schema'
+import { assertAccountAge, decideMessage, isBanned } from './custom-messages'
+import type { DecideMessage } from './custom-messages'
 import type { Database } from './database'
 import { createGiftId, createSourceHash, ornamentSourceKey } from './gift-id'
 import type { GitHubClient } from './github'
@@ -14,7 +16,15 @@ import type { Account } from './sponsorships'
 export interface HangOrnamentRequest {
   to: string
   message: OrnamentMessageKey
+  /** A normalised message of the sender's own, for an open ornament only. */
+  customMessage?: string
   anonymous: boolean
+}
+
+/** How messages of a sender's own are checked. Without it, they are refused. */
+export interface CustomMessageChecks {
+  /** Null when the decision model cannot be reached. */
+  decide: DecideMessage | null
 }
 
 interface RestAccount {
@@ -40,7 +50,10 @@ export async function fetchRecipient(github: GitHubClient, login: string): Promi
   return { id: account.id, login: account.login, type: account.type, avatarUrl: account.avatar_url }
 }
 
-/** Hangs the signed-in user's one ornament for a recipient. An anonymous one becomes public after a random delay. */
+/**
+ * Hangs the signed-in user's one ornament for a recipient. An anonymous one becomes public after a
+ * random delay. A message of the sender's own is hung only once the decision model accepts it.
+ */
 export async function hangOrnament(
   db: Database,
   github: GitHubClient,
@@ -48,7 +61,11 @@ export async function hangOrnament(
   sender: Account,
   request: HangOrnamentRequest,
   context: PublishContext = defaultPublishContext,
+  checks?: CustomMessageChecks,
 ): Promise<{ id: string }> {
+  if (request.customMessage !== undefined && !checks) {
+    throw createError({ status: 403, message: 'Ornaments use one of the preset messages for now.', data: { reason: 'custom-off' } })
+  }
   const recipient = await fetchRecipient(github, request.to)
   if (recipient.id === sender.id) {
     throw createError({ status: 422, message: 'Ornaments are for thanking someone else.' })
@@ -66,6 +83,14 @@ export async function hangOrnament(
   }
   if ((await optedOutAmong(db, [recipient.id])).size > 0) {
     throw refuse('opted-out')
+  }
+  let customMessageScore: number | null = null
+  if (request.customMessage !== undefined && checks) {
+    if (await isBanned(db, sender.id)) {
+      throw createError({ status: 403, message: 'You cannot write your own messages. Choose one of ours instead.', data: { reason: 'banned' } })
+    }
+    await assertAccountAge(github, context.now())
+    customMessageScore = (await decideMessage(checks.decide, request.customMessage)).score
   }
   const nonce = request.anonymous ? anonymousNonce(context) : null
   const id = await createGiftId(secret, 'ornament', sourceHash, nonce)
@@ -86,6 +111,8 @@ export async function hangOrnament(
     recipientAvatarUrl: recipient.avatarUrl,
     anonymous: request.anonymous,
     message: request.message,
+    customMessage: customMessageScore === null ? null : request.customMessage,
+    customMessageScore,
   }).onConflictDoNothing().returning({ id: gifts.id })
   if (inserted.length === 0) {
     const [existing] = await db.select({ id: gifts.id, publishAt: gifts.publishAt }).from(gifts).where(eq(gifts.sourceHash, sourceHash)).limit(1)

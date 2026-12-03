@@ -56,6 +56,8 @@ export interface OpenOrnament extends GiftBase {
   to: GiftParty
   from: GiftParty
   message: OrnamentMessageKey
+  /** A message of the sender's own, shown in place of `message`. */
+  customMessage?: string
 }
 
 export type Gift = AnonymousGift | OpenPresent | OpenOrnament

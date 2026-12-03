@@ -1,0 +1,139 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from '@nuxt/test-utils/playwright'
+import { FAKE_GATEWAY_KEY } from '../test/fixtures/github/fake-github'
+import { api, fakeGitHubServer, signIn } from './support/fake-github'
+
+const server = fakeGitHubServer('custom-messages', {
+  NUXT_PUBLIC_CUSTOM_MESSAGES: 'true',
+  NUXT_ADMIN_ACCOUNT_IDS: '1001',
+  AI_GATEWAY_API_KEY: FAKE_GATEWAY_KEY,
+})
+server.updateWorld((world) => {
+  world.accounts.find(a => a.login === 'erin')!.createdAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
+})
+test.use({ nuxt: server.nuxt })
+test.describe.configure({ mode: 'serial' })
+
+const FIRST_LOAD_TIMEOUT = 30_000
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/^https:\/\/(avatars\.githubusercontent\.com|github\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }))
+})
+
+test('a sender writes their own message, which the tree shows with their name', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await signIn(page, 'bob')
+  await page.goto('/discover')
+  const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
+  await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
+  await page.getByRole('button', { name: 'Scan the file' }).click()
+  await expect(page.getByRole('main').getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
+  const person = page.getByRole('list', { name: 'People and organisations' }).getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: 'maintainer-two', exact: true }) }).first()
+  await person.getByRole('button', { name: 'Hang an ornament for maintainer-two' }).click()
+
+  const anonymous = person.getByLabel('Hang it anonymously')
+  await anonymous.check()
+  await person.getByLabel('Write your own').check()
+  const text = person.getByRole('textbox', { name: 'Your message' })
+  await expect(text).toBeFocused()
+  await expect(anonymous).not.toBeChecked()
+  await expect(anonymous).toBeDisabled()
+
+  await text.fill('Your library is useless.')
+  await person.getByRole('button', { name: 'Hang the ornament' }).click()
+  await expect(person.getByRole('alert')).toHaveText('That message cannot be used. Ornament messages need to be a kind thank-you.')
+
+  await text.fill('Thanks! More at www.example.test')
+  await person.getByRole('button', { name: 'Hang the ornament' }).click()
+  await expect(person.getByRole('alert')).toHaveText('Messages cannot include links.')
+  await expect(text).toBeFocused()
+
+  await text.fill('Your\u200B docs got me through my first job.')
+  await person.getByRole('button', { name: 'Hang the ornament' }).click()
+  const view = person.getByRole('link', { name: 'View your ornament for maintainer-two' })
+  await expect(view).toBeFocused()
+  await view.click()
+  await expect(page.getByText('\u201cYour docs got me through my first job.\u201d')).toBeVisible()
+
+  const gifts = await api(page, 'GET', '/api/gifts?kind=ornament')
+  expect(gifts.json.items).toEqual([expect.objectContaining({ anonymous: false, from: expect.objectContaining({ login: 'bob' }), message: 'thanks', customMessage: 'Your docs got me through my first job.' })])
+})
+
+test('refuses an anonymous message of the sender\'s own, and one from a new account', async ({ page }) => {
+  await signIn(page, 'carol')
+  const anonymous = await api(page, 'POST', '/api/account/ornaments', { to: 'helper', customMessage: 'Thank you!', anonymous: true })
+  expect(anonymous.status).toBe(400)
+  expect(anonymous.json.message).toBe('Anonymous ornaments use one of the preset messages.')
+  expect((await api(page, 'POST', '/api/account/ornaments', { to: 'helper', message: 'thanks', customMessage: 'Thank you!', anonymous: false })).status).toBe(400)
+
+  await signIn(page, 'erin')
+  const young = await api(page, 'POST', '/api/account/ornaments', { to: 'helper', customMessage: 'Thank you!', anonymous: false })
+  expect(young.status).toBe(403)
+  expect(young.json.message).toMatch(/30 days old/)
+  expect((await api(page, 'POST', '/api/account/ornaments', { to: 'helper', message: 'thanks', anonymous: false })).status).toBe(201)
+})
+
+test('refuses a message while the decision model cannot be reached', async ({ page }) => {
+  server.updateWorld(world => world.decisions = { status: 500 })
+  try {
+    await signIn(page, 'dave')
+    const refused = await api(page, 'POST', '/api/account/ornaments', { to: 'helper', customMessage: 'Thank you!', anonymous: false })
+    expect(refused.status).toBe(503)
+    expect((await api(page, 'GET', '/api/account/gifts')).json).toEqual([])
+  }
+  finally {
+    server.updateWorld(world => delete world.decisions)
+  }
+})
+
+test('the admin page is a 404 for anyone not on the allowlist', async ({ page }) => {
+  const [ornament] = (await api(page, 'GET', '/api/gifts?kind=ornament')).json.items
+  expect((await api(page, 'GET', '/api/admin/messages')).status).toBe(404)
+  expect((await page.goto('/admin'))!.status()).toBe(404)
+  await signIn(page, 'carol')
+  expect((await api(page, 'GET', '/api/admin/messages')).status).toBe(404)
+  expect((await api(page, 'PATCH', `/api/admin/messages/${ornament.id}`, { hidden: true })).status).toBe(404)
+  expect((await api(page, 'PUT', '/api/admin/bans/1002', { banned: true })).status).toBe(404)
+  expect((await api(page, 'GET', '/api/gifts?kind=ornament')).json.items[0].customMessage).toBe('Your docs got me through my first job.')
+  expect((await page.goto('/admin'))!.status()).toBe(404)
+  await page.goto('/me')
+  await expect(page.getByRole('link', { name: 'Review ornament messages' })).toHaveCount(0)
+})
+
+test('an admin hides a message, and bans its sender', async ({ page }) => {
+  await signIn(page, 'alice')
+  await page.getByRole('link', { name: 'Review ornament messages' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+  const response = await api(page, 'GET', '/api/admin/messages')
+  expect(response.headers['cache-control']).toBe('private, no-store')
+  expect(response.json).toEqual({
+    enabled: true,
+    messages: [expect.objectContaining({ text: 'Your docs got me through my first job.', hidden: false, published: true, from: expect.objectContaining({ login: 'bob', id: 1002, banned: false }), to: expect.objectContaining({ login: 'maintainer-two' }) })],
+  })
+  const item = page.getByRole('listitem').filter({ hasText: 'Your docs got me through my first job.' })
+  const status = page.getByRole('main').getByRole('status')
+  await expect(item).toContainText('From bob to maintainer-two')
+
+  await item.getByRole('button', { name: 'Hide it' }).click()
+  await expect(status).toHaveText('Hid the message from bob.')
+  await expect(item.getByText('Hidden', { exact: true })).toBeVisible()
+  const [hidden] = (await api(page, 'GET', '/api/gifts?kind=ornament')).json.items
+  expect(hidden.message).toBe('thanks')
+  expect(hidden).not.toHaveProperty('customMessage')
+
+  await item.getByRole('button', { name: 'Show it' }).click()
+  await expect(status).toHaveText('Showing the message from bob again.')
+  expect((await api(page, 'GET', '/api/gifts?kind=ornament')).json.items[0].customMessage).toBe('Your docs got me through my first job.')
+
+  await item.getByRole('button', { name: 'Ban bob' }).click()
+  await expect(status).toHaveText('Banned bob and hid their messages.')
+  await expect(item.getByText('Sender banned')).toBeVisible()
+  await expect(item.getByRole('button', { name: 'Lift the ban on bob' })).toBeVisible()
+  expect((await api(page, 'GET', '/api/gifts?kind=ornament')).json.items[0]).not.toHaveProperty('customMessage')
+
+  await signIn(page, 'bob')
+  const banned = await api(page, 'POST', '/api/account/ornaments', { to: 'old-timer', customMessage: 'Thank you!', anonymous: false })
+  expect(banned.status).toBe(403)
+})

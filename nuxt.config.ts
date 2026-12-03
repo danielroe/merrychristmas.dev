@@ -49,7 +49,11 @@ export default defineNuxtConfig({
     giftIdSecret: onVercel ? z.string() : z.string().default(''),
     /** GitHub account IDs, separated by commas, that may read the sponsorship totals. */
     totalsAccountIds: z.string().default(''),
+    /** GitHub account IDs, separated by commas, that may review and hide ornament messages. */
+    adminAccountIds: z.string().default(''),
     public: {
+      /** Whether senders may write an ornament message of their own, and the tree shows them. */
+      customMessages: z.boolean().default(false),
       /** Base URL of the gift API that the tree, list and gift pages read. */
       giftsApiBase: z.string().default('/api'),
       /** Where removal requests go, shown on the privacy page. */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AccountGift, AccountSponsorship } from '#shared/utils/account/types'
 import { parcelImage } from '#shared/utils/art/parcel'
-import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
+import { CUSTOM_MESSAGE_FALLBACK, ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 
 const PARCEL = parcelImage({ width: 16, height: 16 })
 const SCALE = 3
@@ -92,7 +92,7 @@ watch(() => props.busy, async (busy) => {
     </template>
     <template #meta>
       <template v-if="gift.message">
-        “{{ ORNAMENT_MESSAGES[gift.message] }}”
+        “{{ gift.customMessage || ORNAMENT_MESSAGES[gift.message] }}”
       </template>
       <template v-else-if="gift.since">
         Sponsoring since {{ gift.since }}
@@ -135,6 +135,9 @@ watch(() => props.busy, async (busy) => {
         </template>
         <template v-else>
           It gets a new link and a new look, with their name on it and not yours. The old link stops working, and images already shared elsewhere stay as they are.
+          <template v-if="gift.customMessage">
+            Your own message is replaced by “{{ ORNAMENT_MESSAGES[CUSTOM_MESSAGE_FALLBACK] }}”
+          </template>
         </template>
       </p>
       <p class="actions">

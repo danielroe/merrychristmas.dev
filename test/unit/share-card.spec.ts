@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
 import { boldWidth, fitLogin, giftCard, homeCard, SHARE_CARD } from '../../shared/utils/art/share-card'
-import { ORNAMENT_MESSAGES } from '../../shared/utils/ornament-messages'
+import { CUSTOM_MESSAGE_MAX_LENGTH, ORNAMENT_MESSAGES } from '../../shared/utils/ornament-messages'
 
 const LONGEST_MESSAGE = `“${Object.values(ORNAMENT_MESSAGES).sort((a, b) => b.length - a.length)[0]}”`
 const LONG = 'a-maintainer-with-a-very-long-login-nam'
@@ -85,6 +85,17 @@ describe('giftCard', () => {
       expect(string.y).toBeGreaterThan(drawn.y)
       expect(string.y).toBeLessThan(drawn.y + drawn.image.height * drawn.scale)
     }
+  })
+
+  it('sets a long message of the sender\'s own smaller, so the tag stays clear of the wordmark and the bottom edge', () => {
+    const own = `“${'Thank you, '.repeat(10).slice(0, CUSTOM_MESSAGE_MAX_LENGTH)}”`
+    for (const g of [gift(ids[0]!, 'ornament', LONG, 'a-sender-whose-login-is-also-very-lon'), gift(ids[1]!, 'ornament', 'z', 'x1')]) {
+      const card = giftCard(g, own)
+      expect(card.tag.middle - card.tag.height / 2).toBeGreaterThanOrEqual(96 - card.unit / 2)
+      expect(card.tag.middle + card.tag.height / 2).toBeLessThanOrEqual(SHARE_CARD.height - 24 + card.unit / 2)
+    }
+    expect(giftCard(gift(ids[0]!, 'ornament', LONG, 'a-sender-whose-login-is-also-very-lon'), own).line).toBeLessThan(30)
+    expect(giftCard(gift(ids[0]!, 'ornament', LONG, 'a-sender-whose-login-is-also-very-lon'), LONGEST_MESSAGE).line).toBe(30)
   })
 
   it('leaves the sender out of a gift from Santa', () => {
