@@ -351,16 +351,25 @@ watch(() => scan.state.value, (state) => {
   }
 })
 
-function onHung(login: string, _id: string, anonymous: boolean) {
-  const text = anonymous
+function hungMessage(login: string, anonymous: boolean) {
+  return anonymous
     ? `Your anonymous ornament for ${login} will appear on the tree within a few hours.`
     : `Your ornament for ${login} is on the tree.`
+}
+
+function onHung(login: string, _id: string, anonymous: boolean) {
+  const text = hungMessage(login, anonymous)
   if (steady.value) {
     announce(text)
   }
   else {
     message.value = text
   }
+}
+
+/** An ornament hung from the username search, which sits outside the scan's status message. */
+function announceHung(login: string, _id: string, anonymous: boolean) {
+  announce(hungMessage(login, anonymous))
 }
 
 function formatTime(iso: string | null) {
@@ -398,7 +407,7 @@ function formatTime(iso: string | null) {
             icon="tree"
             :scale="3"
           />
-          <span>Pick one of your repositories, or paste a lockfile.</span>
+          <span>Pick one of your repositories, paste a lockfile, or look someone up by username.</span>
         </li>
         <li>
           <TreeStatIcon
@@ -586,6 +595,19 @@ function formatTime(iso: string | null) {
               </button>
             </p>
           </form>
+
+          <section
+            class="source source--wide frame"
+            aria-labelledby="person-heading"
+          >
+            <h3 id="person-heading">
+              A person
+            </h3>
+            <p class="hint">
+              Already know who you want to thank? Find them by their GitHub username.
+            </p>
+            <DiscoverPersonSearch @hung="announceHung" />
+          </section>
         </div>
       </section>
 
@@ -1030,6 +1052,10 @@ h3 {
   gap: 0.875rem;
   min-width: 0;
   padding: 1rem 1.25rem 1.25rem;
+}
+
+.source--wide {
+  grid-column: 1 / -1;
 }
 
 .hint {

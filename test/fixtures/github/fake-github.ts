@@ -102,6 +102,8 @@ const SCOPED_FIELDS: { field: string, pattern: RegExp, scopes: string[] }[] = [
   { field: 'platform', pattern: /\bfundingLinks\s*\{[^}]*\bplatform\b/, scopes: ['public_repo'] },
   { field: 'url', pattern: /\bfundingLinks\s*\{[^}]*\burl\b/, scopes: ['public_repo'] },
   { field: 'sponsorshipsAsSponsor', pattern: /\bviewer\b[\s\S]*\bsponsorshipsAsSponsor\b/, scopes: ['read:user'] },
+  // GitHub reads an organisation in user search results only with `read:org`, even its login.
+  { field: 'login', pattern: /\bsearch\s*\([^)]*type:\s*USER[\s\S]*\.\.\.\s*on\s+Organization\b/, scopes: ['read:org'] },
 ]
 const SCOPE_IMPLIES: Record<string, string[]> = {
   repo: ['public_repo', 'repo:status', 'repo_deployment', 'repo:invite', 'security_events'],
@@ -336,6 +338,15 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
       }
       return json(errors.length > 0 ? { data, errors } : { data }, { headers })
     }
+    if (query.includes('exact: repositoryOwner(')) {
+      const sponsorable = (account: FakeAccount | undefined) => account && account.type !== 'Bot'
+        ? { ...graphqlAccount(account), hasSponsorsListing: account.hasSponsorsListing ?? false, sponsors: { totalCount: account.sponsorsCount ?? 0 } }
+        : null
+      const exact = sponsorable(byLogin(String(variables.login ?? '')))
+      const nodes = (variables.ids as string[]).map(id => sponsorable(world.accounts.find(a => nodeIdFor(a) === id)))
+      const errors = exact ? [] : [{ type: 'NOT_FOUND', path: ['exact'], message: 'Could not resolve to a RepositoryOwner.' }]
+      return json({ data: { exact, nodes }, ...(errors.length > 0 ? { errors } : {}) }, { headers })
+    }
     if (query.includes('repositoryOwner(')) {
       const data: Record<string, unknown> = {}
       for (const key of Object.keys(variables).filter(k => k.startsWith('l'))) {
@@ -402,6 +413,15 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
         })
         .slice(0, Math.min(100, Number(url.searchParams.get('per_page')) || 30))
         .map(r => ({ name: r.name, full_name: `${r.owner}/${r.name}`, owner: { login: r.owner }, private: false, pushed_at: r.pushedAt ?? null }))
+      return json({ total_count: items.length, incomplete_results: false, items }, { headers: { ...headers, 'x-ratelimit-resource': 'search' } })
+    }
+    if (method === 'GET' && segments[0] === 'search' && segments[1] === 'users') {
+      const term = (url.searchParams.get('q') ?? '').replace(/(?:^|\s)in:login\b/g, '').trim().toLowerCase()
+      const items = world.accounts
+        .filter(account => term !== '' && account.login.toLowerCase().includes(term))
+        .sort((a, b) => Number(b.login.toLowerCase() === term) - Number(a.login.toLowerCase() === term))
+        .slice(0, Math.min(100, Number(url.searchParams.get('per_page')) || 30))
+        .map(account => restAccount(account))
       return json({ total_count: items.length, incomplete_results: false, items }, { headers: { ...headers, 'x-ratelimit-resource': 'search' } })
     }
     if (method === 'GET' && segments[0] === 'users' && segments.length === 2) {

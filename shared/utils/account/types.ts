@@ -68,6 +68,18 @@ export interface AccountRepo {
   pushedAt: string | null
 }
 
+/** A GitHub account found by its username, as `GET /api/account/people/search` returns it. */
+export interface FoundPerson {
+  id: number
+  login: string
+  type: 'User' | 'Organization'
+  avatarUrl: string
+  hasSponsorsListing: boolean
+  sponsorsCount: number | null
+  /** False when the account has turned gifts off. */
+  acceptsGifts?: false
+}
+
 /** A file read from a repository, as `GET /api/account/repos/:owner/:name/manifests` returns it. */
 export interface RepoManifest {
   name: string

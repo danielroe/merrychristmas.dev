@@ -40,6 +40,15 @@ export function parseRepoSearchQuery(query: Record<string, unknown>): string {
   return q
 }
 
+/** Validates the query of `GET /api/account/people/search`, dropping a leading `@`. */
+export function parsePersonSearchQuery(query: Record<string, unknown>): string {
+  const q = single(query.q)?.trim().replace(/^@/, '') ?? ''
+  if (q.length > 39 || !/^[a-z\d-]*$/i.test(q)) {
+    invalid('`q` must be part of a GitHub username.')
+  }
+  return q
+}
+
 /** Validates the query of `GET /api/gifts`. */
 export function parseGiftQuery(query: Record<string, unknown>): GiftQuery {
   const kind = single(query.kind)
