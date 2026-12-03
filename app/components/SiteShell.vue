@@ -41,9 +41,7 @@ const links = [
         class="site__corner"
         aria-label="Account"
       >
-        <div class="site__account site__account--surface frame">
-          <AccountControls />
-        </div>
+        <AccountControls />
       </nav>
     </template>
     <header
@@ -103,7 +101,6 @@ const links = [
 .site--tree {
   --panel-top: 1rem;
   --intro-inline: min(24rem, calc(100% - 2rem));
-  --account-block: calc(2.75rem + var(--unit) * 8);
 
   position: relative;
   grid-template-rows: 1fr auto;
@@ -120,10 +117,9 @@ const links = [
 @media (width < 48rem) {
   .site--tree {
     --intro-inline: min(36rem, calc(100% - 2rem));
-    --account-pad: calc(var(--unit) + 2px);
-    --account-block: calc(2.75rem + var(--account-pad) * 2);
-    /* The account menu's toggle on its surface, which the home panel's heading leaves room for. */
-    --account-inline: calc(2.25rem + var(--unit) * 4 + var(--account-pad) * 2);
+    /* The account menu's toggle, which the home panel's heading leaves room for. */
+    --account-inline: 3rem;
+    --account-block: 2.75rem;
   }
 }
 
@@ -216,24 +212,12 @@ const links = [
   z-index: 4;
   top: var(--panel-top);
   right: 1rem;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.site__account--surface {
-  height: var(--account-block);
-  padding: calc(var(--unit) * 2);
 }
 
 @media (width < 48rem) {
   .site__corner {
     top: calc(var(--panel-top) + var(--unit) * 2);
     right: calc(100% - 1rem - var(--intro-inline) + var(--unit) * 2);
-  }
-
-  .site__account--surface {
-    border: 0;
-    padding: var(--account-pad);
   }
 }
 

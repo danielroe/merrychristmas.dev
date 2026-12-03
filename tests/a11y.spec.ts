@@ -35,7 +35,7 @@ function contrast(a: string, b: string) {
   return (light! + 0.05) / (dark! + 0.05)
 }
 
-/** Text contrast in the account controls, which axe must be able to work out from their own surface. */
+/** Text contrast in the account controls, which axe must be able to work out from their own background. */
 async function accountContrast(page: Page) {
   const results = await new AxeBuilder({ page }).include('#account-controls').withRules(['color-contrast']).analyze()
   return {
@@ -45,8 +45,8 @@ async function accountContrast(page: Page) {
 }
 
 /**
- * The focused element's ring and the nearest surface under it with a solid background: the ring
- * must sit inside that surface's padding box, and the surface must belong to the account controls.
+ * The focused element's ring, and the solid background behind it: the nearest ancestor with one,
+ * which for the toggle over the tree is the page.
  */
 async function focusRing(page: Page) {
   return await page.evaluate(() => {
@@ -118,14 +118,15 @@ for (const viewport of VIEWPORTS) {
       expect(found).toEqual([])
     })
 
-    test('the account controls on the tree have a surface of their own, with contrast for their text and focus ring, signed in, with the menu open', async ({ page }) => {
+    test('the account controls on the tree have contrast for their text and focus ring, signed in, with the menu open', async ({ page }) => {
       await signIn(page, 'maintainer-one')
       await settle(page, '/')
       await page.waitForFunction(() => document.fonts.status === 'loaded')
       await page.keyboard.press('Tab')
       await page.locator('#account-controls summary').focus()
       const ring = await focusRing(page)
-      expect(ring).toMatchObject({ visible: true, inside: true, own: true })
+      expect(ring.visible).toBe(true)
+      expect(ring.background, 'the ring over the page itself').toBe(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor))
       expect(contrast(ring.ring, ring.background), `${ring.ring} on ${ring.background}`).toBeGreaterThanOrEqual(3)
       const canvas = (await page.locator('.tree-view__canvas').boundingBox())!
       const box = (await page.locator('#account-controls').boundingBox())!

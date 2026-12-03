@@ -363,10 +363,7 @@ function formatTime(iso: string | null) {
 
 <template>
   <div class="page discover">
-    <header
-      class="hero"
-      :class="{ 'hero--compact': step === 'people' }"
-    >
+    <header class="hero">
       <DiscoverLights
         class="hero__lights"
         :bulbs="BULBS"
@@ -857,18 +854,6 @@ section > * {
   display: grid;
   gap: 1rem;
   padding-top: 0.5rem;
-}
-
-.hero--compact {
-  gap: 0.5rem;
-}
-
-.hero--compact .hero__lead {
-  display: none;
-}
-
-.hero--compact .hero__lights {
-  margin-bottom: 0;
 }
 
 .hero__lights {
