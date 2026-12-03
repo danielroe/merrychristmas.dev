@@ -368,8 +368,8 @@ test('puts the footer below the tree where the panels need the bottom of the vie
   }
 })
 
-test('moves focus to the new page and announces it on client-side navigation', async ({ page }) => {
-  await page.goto('/gifts')
+test('moves focus to the new page and announces it on client-side navigation', async ({ page, goto }) => {
+  await goto('/gifts', { waitUntil: 'hydration' })
   await page.getByRole('banner').getByRole('link', { name: 'merrychristmas.dev, home', exact: true }).click()
   const home = page.getByRole('heading', { level: 1, name: 'Merry Christmas to everyone who makes open source' })
   await expect(home).toBeFocused()
@@ -384,19 +384,19 @@ test('moves focus to the new page and announces it on client-side navigation', a
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true })
 
-  test('draws the new heading\'s ring only when the keyboard navigated', async ({ page }) => {
+  test('draws the new heading\'s ring only when the keyboard navigated', async ({ page, goto }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     const discover = page.getByRole('banner').getByRole('link', { name: 'Discover', exact: true })
     const heading = page.getByRole('heading', { level: 1 })
     const marked = () => heading.evaluate(el => el.matches(':focus-visible'))
 
-    await page.goto('/gifts')
+    await goto('/gifts', { waitUntil: 'hydration' })
     await discover.tap()
     await expect(page).toHaveURL(/\/discover$/)
     await expect(heading).toBeFocused()
     expect(await marked()).toBe(false)
 
-    await page.goto('/gifts')
+    await goto('/gifts', { waitUntil: 'hydration' })
     await discover.focus()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/discover$/)
