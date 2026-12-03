@@ -19,8 +19,10 @@ export function fakeGitHubServer(name: string, env: Record<string, string> = {})
   mkdirSync(dir, { recursive: true })
   const worldPath = join(dir, 'world.json')
   const logPath = join(dir, 'requests.ndjson')
+  const statePath = join(dir, 'oauth.json')
   writeFileSync(worldPath, JSON.stringify(createWorld()))
   writeFileSync(logPath, '')
+  writeFileSync(statePath, '')
 
   return {
     nuxt: serverOptions({
@@ -30,6 +32,7 @@ export function fakeGitHubServer(name: string, env: Record<string, string> = {})
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preload}`,
       FAKE_GITHUB_WORLD: worldPath,
       FAKE_GITHUB_LOG: logPath,
+      FAKE_GITHUB_STATE: statePath,
       ...env,
     }),
     updateWorld(change: (world: FakeWorld) => void) {
