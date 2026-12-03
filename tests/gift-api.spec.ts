@@ -137,7 +137,7 @@ test('the tree\'s stats alone match the tree\'s and are cached the same way', as
   expect(stats.headers['cache-control']).toBe('public, max-age=0, must-revalidate, s-maxage=15')
 })
 
-test('the home page keeps its early tree request, fetches the tree once on load and reads only the stats for its counts', async ({ page }) => {
+test('the home page keeps its early tree request, fetches the tree once on load and reads only the stats for its counts', async ({ page, goto }) => {
   const paths: string[] = []
   page.on('request', (request) => {
     const { pathname } = new URL(request.url())
@@ -149,7 +149,7 @@ test('the home page keeps its early tree request, fetches the tree once on load 
   await page.waitForLoadState('networkidle')
   expect(paths).toEqual(['/api/tree'])
 
-  await page.goto('/privacy')
+  await goto('/privacy', { waitUntil: 'hydration' })
   paths.length = 0
   await page.getByRole('link', { name: 'merrychristmas.dev, home' }).click()
   await expect(page.getByRole('application', { name: /^Christmas tree with/ })).toHaveAccessibleName(/presents and/)

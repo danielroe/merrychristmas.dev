@@ -153,9 +153,9 @@ test('places a present and finds it on the tree, in the list and on its page', a
   }
 })
 
-test('hangs an ornament and finds it on the tree, in the list and on its page', async ({ page }) => {
+test('hangs an ornament and finds it on the tree, in the list and on its page', async ({ page, goto }) => {
   await signIn(page, 'bob')
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   await page.getByRole('button', { name: 'Scan the file' }).click()

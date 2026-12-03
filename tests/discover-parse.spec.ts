@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { fakeGitHubServer, holdScans, signIn } from './support/fake-github'
+import { fakeGitHubServer, holdScans, signIn, waitForHydration } from './support/fake-github'
 
 const server = fakeGitHubServer('discover-parse')
 test.use({ nuxt: server.nuxt })
@@ -59,6 +59,7 @@ async function longTasks(page: Page) {
 
 async function readLargeLockfile(page: Page) {
   await page.goto('/discover')
+  await waitForHydration(page)
   await page.getByLabel('Or choose files').setInputFiles({ name: 'pnpm-lock.yaml', mimeType: 'text/yaml', buffer: readFileSync(lockfile.path) })
   await page.waitForTimeout(500)
   const release = await holdScans(page)
@@ -91,14 +92,14 @@ test('parses a 5 MB pnpm-lock.yaml without a long task on the main thread, and s
   expect(bodies.some(text => text.includes(MARKER) || text.includes('resolution') || text.includes('lockfileVersion'))).toBe(false)
 })
 
-test('parses on the main thread when a worker cannot start', async ({ page }) => {
+test('parses on the main thread when a worker cannot start', async ({ page, goto }) => {
   await page.addInitScript(() => {
     window.Worker = function () {
       throw new Error('Workers are not allowed here.')
     } as unknown as typeof Worker
   })
   await signIn(page, 'dave')
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   const release = await holdScans(page)
@@ -134,7 +135,7 @@ const CARGO_LOCK = [
 ].join('\n')
 
 for (const where of ['in a worker', 'on the main thread'] as const) {
-  test(`scans a pasted Cargo.lock, reading it ${where}`, async ({ page }) => {
+  test(`scans a pasted Cargo.lock, reading it ${where}`, async ({ page, goto }) => {
     if (where === 'on the main thread') {
       await page.addInitScript(() => {
         window.Worker = function () {
@@ -143,7 +144,7 @@ for (const where of ['in a worker', 'on the main thread'] as const) {
       })
     }
     await signIn(page, 'dave')
-    await page.goto('/discover')
+    await goto('/discover', { waitUntil: 'hydration' })
     await page.getByLabel('Or choose files').setInputFiles({ name: 'Cargo.lock', mimeType: 'text/plain', buffer: Buffer.from(CARGO_LOCK) })
     const scan = page.waitForRequest('**/api/discover', { timeout: FIRST_LOAD_TIMEOUT })
     await page.getByRole('button', { name: 'Scan the file' }).click()
@@ -157,9 +158,9 @@ for (const where of ['in a worker', 'on the main thread'] as const) {
   })
 }
 
-test('names the file that is not a lockfile', async ({ page }) => {
+test('names the file that is not a lockfile', async ({ page, goto }) => {
   await signIn(page, 'dave')
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   await page.getByLabel('Or choose files').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
   await page.getByRole('button', { name: 'Scan the file' }).click()
   await expect(page.getByRole('alert')).toHaveText('notes.txt: This is not a supported file. These work: pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock, package.json, Cargo.lock, uv.lock, poetry.lock, pyproject.toml, requirements.txt, Gemfile.lock, go.mod, composer.lock, composer.json.')

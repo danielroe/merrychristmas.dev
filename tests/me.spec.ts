@@ -455,10 +455,10 @@ test('restores the scroll position on /gifts after going back', async ({ page })
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(y)
 })
 
-test('keeps the scan and restores the scroll position on /discover after going back', async ({ page }) => {
+test('keeps the scan and restores the scroll position on /discover after going back', async ({ page, goto }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await signIn(page, 'bob')
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   await page.getByRole('button', { name: 'Scan the file' }).click()

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { api, fakeGitHubServer, scanRepo, signIn } from './support/fake-github'
+import { api, fakeGitHubServer, scanRepo, signIn, waitForHydration } from './support/fake-github'
 
 const server = fakeGitHubServer('discover-person')
 test.use({ nuxt: server.nuxt })
@@ -17,6 +17,7 @@ test.beforeEach(async ({ page, context }) => {
 async function search(page: Page, login: string, username: string) {
   await signIn(page, login)
   await page.goto('/discover')
+  await waitForHydration(page)
   const input = page.getByRole('combobox', { name: 'GitHub username' })
   await input.fill(username)
   return input
@@ -93,14 +94,14 @@ test('offers only an ornament to someone without a Sponsors listing, and hangs i
   expect(results.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`)).toEqual([])
 })
 
-test('still links to the ornament on a later visit, in search results and in a scan', async ({ page }) => {
+test('still links to the ornament on a later visit, in search results and in a scan', async ({ page, goto }) => {
   const input = await search(page, 'dave', 'helper')
   await options(page).click()
   await expect(chosen(page).getByRole('link', { name: 'View your ornament for helper' })).toBeVisible()
   await expect(input).toHaveValue('helper')
 
   await page.goto('/')
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   const again = page.getByRole('combobox', { name: 'GitHub username' })
   await again.fill('helper')
   await options(page).click()

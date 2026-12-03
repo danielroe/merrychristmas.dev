@@ -188,9 +188,9 @@ test('the discover page explains sign-in when signed out', async ({ page }) => {
   await expectNoAxeViolations(page)
 })
 
-test('scans a pasted lockfile and hangs an ornament from the results', async ({ page }) => {
+test('scans a pasted lockfile and hangs an ornament from the results', async ({ page, goto }) => {
   await signIn(page, 'bob')
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   const lockfile = world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'] as string
   await page.getByLabel('Paste the file').fill(lockfile)
@@ -240,9 +240,9 @@ test('leaves the accounts the visitor sponsors out of their scan, without saying
   await expect(page.getByRole('main')).not.toContainText(/maintainer-one|maintainer-two|tiny-org|sponsor already|already sponsor/i)
 })
 
-test('leaves the account that runs the scan out of it', async ({ page }) => {
+test('leaves the account that runs the scan out of it', async ({ page, goto }) => {
   await signIn(page, 'maintainer-one')
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   await page.getByRole('button', { name: 'Scan the file' }).click()
@@ -316,7 +316,7 @@ test('reflows at 320 CSS pixels without horizontal scrolling', async ({ page }) 
   }
 })
 
-test('offers no ornament for someone who has turned gifts off, in the list a scan ends with', async ({ page }) => {
+test('offers no ornament for someone who has turned gifts off, in the list a scan ends with', async ({ page, goto }) => {
   await signIn(page, 'maintainer-one')
   expect((await api(page, 'PUT', '/api/account/opt-out', { optedOut: true })).status).toBe(200)
   await signIn(page, 'dave')
@@ -324,7 +324,7 @@ test('offers no ornament for someone who has turned gifts off, in the list a sca
     world.packages['opt-out-slow'] = 'slow/opt-out'
     world.repos.push({ owner: 'slow', name: 'opt-out', delayMs: 2000, contributors: [{ login: 'helper', weeklyCommits: [1, 1] }] })
   })
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   await page.getByLabel('Paste the file').fill(JSON.stringify({ name: 'streamed', dependencies: { 'one-core': '1.0.0', 'opt-out-slow': '1.0.0' } }))
   const watched = page.evaluate(() => new Promise<{ checks: number, streaming: number, shown: number, offeredToOthers: boolean }>((resolve) => {
     const seen = { checks: 0, streaming: 0, shown: 0, offeredToOthers: false }

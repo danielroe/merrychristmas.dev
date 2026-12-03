@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { fakeGitHubServer, signIn } from './support/fake-github'
+import { fakeGitHubServer, signIn, waitForHydration } from './support/fake-github'
 
 const server = fakeGitHubServer('discover-search')
 test.use({ nuxt: server.nuxt })
@@ -27,6 +27,7 @@ test.beforeEach(() => {
 async function choose(page: Page) {
   await signIn(page, 'dave')
   await page.goto('/discover')
+  await waitForHydration(page)
   const input = page.getByRole('combobox', { name: 'Repository' })
   await input.click()
   return { input }

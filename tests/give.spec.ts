@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Locator, Page, Request } from '@playwright/test'
 import { WATCH_DELAYS_MS } from '../app/utils/sponsorship-watch'
-import { api, fakeGitHubServer, scanRepo, signIn } from './support/fake-github'
+import { api, fakeGitHubServer, scanRepo, signIn, waitForHydration } from './support/fake-github'
 
 const server = fakeGitHubServer('give')
 test.use({ nuxt: server.nuxt })
@@ -33,6 +33,7 @@ async function scanned(page: Page) {
 async function pasted(page: Page, login: string) {
   await signIn(page, login)
   await page.goto('/discover')
+  await waitForHydration(page)
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   await page.getByRole('button', { name: 'Scan the file' }).click()

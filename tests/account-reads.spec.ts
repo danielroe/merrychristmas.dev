@@ -92,10 +92,10 @@ function visit(page: Page, path: string) {
   return page.evaluate(path => (window as unknown as { useNuxtApp: () => { $router: { push: (to: string) => Promise<void> } } }).useNuxtApp().$router.push(path), path)
 }
 
-test('reads the account gifts again on a later visit once the last read is a while old', async ({ page }) => {
+test('reads the account gifts again on a later visit once the last read is a while old', async ({ page, goto }) => {
   await signIn(page, 'read-stale')
   const reads = giftReads(page)
-  await page.goto('/me')
+  await goto('/me', { waitUntil: 'hydration' })
   await ageTheRead(page)
   await page.getByRole('link', { name: 'All gifts' }).first().click()
   await expect(page.getByRole('heading', { level: 1, name: 'Every gift on the tree' })).toBeVisible()

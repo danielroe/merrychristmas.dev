@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { fakeGitHubServer, signIn } from './support/fake-github'
+import { fakeGitHubServer, signIn, waitForHydration } from './support/fake-github'
 
 const server = fakeGitHubServer('discover-stream')
 test.use({ nuxt: server.nuxt })
@@ -51,6 +51,7 @@ async function startScan(page: Page, login: string) {
   await signIn(page, login)
   await page.route(/^https:\/\/(avatars\.githubusercontent\.com|github\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }).catch(() => {}))
   await page.goto('/discover')
+  await waitForHydration(page)
   await page.getByLabel('Paste the file').fill(streamingPackages())
   const response = page.waitForResponse('**/api/discover')
   await page.getByRole('button', { name: 'Scan the file' }).click()

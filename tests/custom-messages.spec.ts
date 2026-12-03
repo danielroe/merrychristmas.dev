@@ -22,10 +22,10 @@ test.beforeEach(async ({ page }) => {
   await page.route(/^https:\/\/(avatars\.githubusercontent\.com|github\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }))
 })
 
-test('a sender writes their own message, which the tree shows with their name', async ({ page }) => {
+test('a sender writes their own message, which the tree shows with their name', async ({ page, goto }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await signIn(page, 'bob')
-  await page.goto('/discover')
+  await goto('/discover', { waitUntil: 'hydration' })
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   await page.getByRole('button', { name: 'Scan the file' }).click()
