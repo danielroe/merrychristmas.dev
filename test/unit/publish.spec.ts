@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { gifts } from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { getGift, getTreeSnapshot, getTreeStats, listAccountGifts, listGifts, removeGift, setGiftAnonymous } from '../../server/utils/gifts'
 import { createSourceHash, ornamentSourceKey } from '../../server/utils/gift-id'
@@ -10,6 +9,7 @@ import { hangOrnament } from '../../server/utils/ornaments'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
 import { ANONYMOUS_PUBLISH_DELAY_MAX, ANONYMOUS_PUBLISH_DELAY_MIN, cryptoRandom, publishAt } from '../../server/utils/publish'
 import type { PublishContext } from '../../server/utils/publish'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -73,7 +73,7 @@ describe('the publication delay', () => {
   })
 
   it('keeps each anonymous gift of a mixed batch out of every public route until its own time', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context, at } = clock([0.1, 0.8])
     const { open, chosen, forced } = await placeAliceBatch(db, context)
     expect(chosen.anonymous && forced.anonymous).toBe(true)
@@ -111,7 +111,7 @@ describe('the publication delay', () => {
   })
 
   it('shows a published anonymous gift\'s recipient on every public route, and never its sender, start year or newness', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context, at } = clock([0.1, 0.8])
     const { open, chosen, forced } = await placeAliceBatch(db, context)
     await hangOrnament(db, github(), SECRET, ALICE, { to: 'helper', message: 'unstuck', anonymous: true }, context)
@@ -135,7 +135,7 @@ describe('the publication delay', () => {
   })
 
   it('matches an anonymous gift in search by its recipient only, never by its sender', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context, at } = clock([0.1, 0.8])
     const { open, chosen, forced } = await placeAliceBatch(db, context)
     const later = at(7 * HOUR)
@@ -147,7 +147,7 @@ describe('the publication delay', () => {
   })
 
   it('gives a gift a new ID when it turns anonymous, hides the old one at once and shows the new one after the delay', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context, at, advance } = clock([0.5])
     const { open } = await placeAliceBatch(db, context)
     expect(await getGift(db, open.id, at(0))).toMatchObject({ anonymous: false })
@@ -187,7 +187,7 @@ describe('the publication delay', () => {
   })
 
   it('gives a gift a fresh anonymous ID every time it becomes anonymous, and always the same public ID', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     const { open, chosen } = await placeAliceBatch(db, context)
     const ornament = await hangOrnament(db, github(), SECRET, ALICE, { to: 'helper', message: 'thanks', anonymous: true }, context)
@@ -217,7 +217,7 @@ describe('the publication delay', () => {
   })
 
   it('names a sponsorship\'s anonymous present only once it is public', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context, at } = clock([0])
     const sponsorship = (await listAccountSponsorships(db, github(), SECRET, ALICE)).find(s => s.to.login === 'maintainer-one')!
     await placePresents(db, github(), SECRET, ALICE, [{ id: sponsorship.id, anonymous: true }], context)
@@ -228,7 +228,7 @@ describe('the publication delay', () => {
   })
 
   it('gives a present placed anonymously again after a removal a fresh ID', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     const sponsorship = (await listAccountSponsorships(db, github(), SECRET, ALICE)).find(s => s.to.login === 'maintainer-one')!
     await placePresents(db, github(), SECRET, ALICE, [{ id: sponsorship.id, anonymous: true }], context)
@@ -241,7 +241,7 @@ describe('the publication delay', () => {
   })
 
   it('gives an ornament hung anonymously again after a removal a fresh ID', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     const first = await hangOrnament(db, github(), SECRET, ALICE, { to: 'helper', message: 'thanks', anonymous: true }, context)
     expect(await removeGift(db, ALICE.id, first.id)).toBe(true)
@@ -250,7 +250,7 @@ describe('the publication delay', () => {
   })
 
   it('does not link to a pending ornament when one is hung twice', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     await hangOrnament(db, github(), SECRET, ALICE, { to: 'helper', message: 'thanks', anonymous: true }, context)
     await expect(hangOrnament(db, github(), SECRET, ALICE, { to: 'helper', message: 'merry', anonymous: false }, context))
@@ -258,7 +258,7 @@ describe('the publication delay', () => {
   })
 
   it('counts the tree\'s stats as the snapshot does, leaving out a pending anonymous gift until it is public', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context, at } = clock([])
     expect(await getTreeStats(db, at(0))).toEqual((await getTreeSnapshot(db, at(0))).stats)
     await placeAliceBatch(db, context)
@@ -274,7 +274,7 @@ describe('the publication delay', () => {
   })
 
   it('orders the tree and the list by ID, not by placement', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context, at } = clock([])
     const dave = { id: 1004, login: 'dave', type: 'User' as const, avatarUrl: 'https://avatars.githubusercontent.com/u/1004?v=4' }
     const daveGitHub = createGitHubClient('gho_dave', { fetch: createFakeFetch(createWorld()) })
@@ -291,14 +291,14 @@ describe('the publication delay', () => {
   })
 
   it('keeps a private sponsorship anonymous', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     const { forced } = await placeAliceBatch(db, context)
     expect(await setGiftAnonymous(db, SECRET, ALICE.id, forced.id, false, context)).toEqual({ ok: false, reason: 'locked' })
   })
 
   it('allows one gift per source whatever its mode', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     const sponsorships = await listAccountSponsorships(db, github(), SECRET, ALICE)
     const ref = sponsorships.find(s => s.to.login === 'maintainer-one')!.id
@@ -314,7 +314,7 @@ describe('the publication delay', () => {
   })
 
   it('removes a pending gift at once', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context, at } = clock([])
     await hangOrnament(db, github(), SECRET, ALICE, { to: 'helper', message: 'merry', anonymous: true }, context)
     const [pending] = await listAccountGifts(db, ALICE.id, at(0))
@@ -331,7 +331,7 @@ describe('who an ornament may thank', () => {
   }
 
   it('hangs one for an account whose activity reads as automation, without reading its activity', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     const requests: FakeRequest[] = []
     const client = createGitHubClient('gho_alice', { fetch: createFakeFetch(createWorld(), { onRequest: request => requests.push(request) }) })
@@ -341,7 +341,7 @@ describe('who an ornament may thank', () => {
   })
 
   it('refuses an ai agent and a bot login', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     const world = createWorld()
     world.accounts.push({ id: 81847, login: 'claude', type: 'User' })
@@ -352,7 +352,7 @@ describe('who an ornament may thank', () => {
   })
 
   it('reports the ornament it already hung before refusing an automated recipient', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { context } = clock([])
     const sourceHash = await createSourceHash(SECRET, 'ornament', ornamentSourceKey(ALICE.id, 4002))
     await db.insert(gifts).values({

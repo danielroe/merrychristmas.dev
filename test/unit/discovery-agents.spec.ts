@@ -2,13 +2,13 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { repoCache } from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { AGENT_ACCOUNTS, withoutAgents } from '../../server/utils/discovery/agents'
 import { discover } from '../../server/utils/discovery/pipeline'
 import { createGitHubClient } from '../../server/utils/github'
 import { rankDiscovery } from '../../shared/utils/discovery/rank'
 import type { DiscoverEvent, ScannedRepo } from '../../shared/utils/discovery/types'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest, FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -76,7 +76,7 @@ describe('AI agent accounts', () => {
   })
 
   it('never shows an agent whose commits lead a repository, in any list or count', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { repos, events, ranking } = await scan(db, agentWorld())
     expectNoAgent(repos, events, ranking)
     expect(ranking.people.find(p => p.login === 'helper')!.listed).toBe(true)
@@ -84,7 +84,7 @@ describe('AI agent accounts', () => {
   })
 
   it('leaves an agent out of a repository already in the shared cache', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = agentWorld()
     await scan(db, world)
     const [cached] = await db.select().from(repoCache).where(eq(repoCache.repo, 'agents/lib'))
@@ -96,7 +96,7 @@ describe('AI agent accounts', () => {
   })
 
   it('reports a repository with only agent commits as having none', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = agentWorld()
     world.repos.find(r => r.name === 'lib' && r.owner === 'agents')!.contributors = [{ login: 'claude', weeklyCommits: [5] }]
     const { repos } = await scan(db, world)

@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { sponsorProfiles } from '../../server/database/schema'
 import type { DiscoverEvent, ScannedRepo } from '../../shared/utils/discovery/types'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { discover } from '../../server/utils/discovery/pipeline'
 import { lookupState } from '../../server/utils/discovery/graphql'
 import { createGitHubClient } from '../../server/utils/github'
 import type { GraphQLError } from '../../server/utils/github'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest, FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -38,7 +38,7 @@ async function scanAs(db: Database, world: FakeWorld, login: string, now = NOW) 
 
 describe('the shared discovery cache', () => {
   it.each(['FORBIDDEN', 'NULL'] as const)('shows the contributors of a repository whose name lookup GitHub failed with %s, and shares nothing about it', async (failure) => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.repos.find(r => r.name === 'utils')!.failFor = { alice: { name: failure } }
 
@@ -55,7 +55,7 @@ describe('the shared discovery cache', () => {
   })
 
   it.each([401, 403, 500, 502, 'throw'] as const)('shows contributors when every funding lookup fails with %s, and does not share the failure', async (failure) => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     for (const r of world.repos) {
       r.failFor = { alice: { funding: failure } }
@@ -74,7 +74,7 @@ describe('the shared discovery cache', () => {
   })
 
   it('shows contributors already read when the scan runs out of time during the funding lookups', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const fake = createFakeFetch(createWorld())
     const hanging: typeof globalThis.fetch = (input, init) => new Request(input, init).url.includes('/contents')
       ? new Promise((_, reject) => {
@@ -92,7 +92,7 @@ describe('the shared discovery cache', () => {
   })
 
   it('shows contributors when GitHub refuses the funding file as rate limited', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const fake = createFakeFetch(createWorld())
     const limited: typeof globalThis.fetch = (input, init) => new Request(input, init).url.includes('/contents')
       ? Promise.resolve(new Response('{"message":"API rate limit exceeded"}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(NOW.getTime() / 1000 + 3600) } }))
@@ -107,7 +107,7 @@ describe('the shared discovery cache', () => {
   })
 
   it.each([403, 500, 502, 'throw'] as const)('does not share contributors GitHub failed with %s', async (failure) => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.repos.find(r => r.name === 'lib')!.failFor = { alice: { stats: failure } }
 
@@ -122,7 +122,7 @@ describe('the shared discovery cache', () => {
   })
 
   it('keeps a genuine missing repository for one day at most', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.repos = world.repos.filter(r => r.name !== 'lib')
 
@@ -139,7 +139,7 @@ describe('the shared discovery cache', () => {
   })
 
   it('keeps a repository whose statistics GitHub reports as missing for one day at most', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.repos.find(r => r.name === 'lib')!.failFor = { alice: { stats: 404 } }
     expect((await scanAs(db, world, 'alice')).repos.get('four/lib')).toMatchObject({ status: 'not-found' })
@@ -153,7 +153,7 @@ describe('the shared discovery cache', () => {
   })
 
   it('keeps a missing funding file for one day at most, and a found one for the season', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     const lib = world.repos.find(r => r.owner === 'four' && r.name === 'lib')!
     const ownerRepo = world.repos.find(r => r.owner === 'two-org' && r.name === '.github')!
@@ -182,7 +182,7 @@ describe('the shared discovery cache', () => {
   })
 
   it('does not overwrite cached contributors with a later failure', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     await scanAs(db, world, 'alice')
     world.repos.find(r => r.name === 'lib')!.failFor = { bob: { stats: 500 } }
@@ -226,7 +226,7 @@ describe('the shared profile and named account cache', () => {
   }
 
   it('does not share a profile or account lookup that failed for another reason', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { fetch, state } = failingAccounts('INTERNAL')
     const first = await scan(db, 'alice', fetch)
     expect(first.some(e => e.type === 'sponsors' || e.type === 'accounts')).toBe(false)
@@ -240,7 +240,7 @@ describe('the shared profile and named account cache', () => {
   })
 
   it('shares a profile or account GitHub reports as NOT_FOUND', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { fetch, state } = failingAccounts('NOT_FOUND')
     const first = await scan(db, 'alice', fetch)
     expect(first.some(e => e.type === 'sponsors' && e.profiles.every(p => !p.hasSponsorsListing))).toBe(true)
@@ -268,7 +268,7 @@ describe('the scanning account', () => {
     ['a contributor', 'maintainer-two', 2002, 250, undefined],
     ['named in a funding file', 'maintainer-one', 2001, 3, 'github: [tiny-org, maintainer-one]\n'],
   ])('is left out of its own scan, and nothing read about it is shared, when the scanning account is %s', async (_, login, id, count, funding) => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.codes[login] = login
     if (funding) {
@@ -329,7 +329,7 @@ describe('field errors inside a profile or account', () => {
   }
 
   it('treats a node with a field error as a failed lookup and retries it on the next scan', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { fetch, state } = partialFailures()
     const events: DiscoverEvent[] = []
     for await (const event of discover([{ ecosystem: 'npm', name: 'four-lib', direct: true }], { db, github: createGitHubClient('gho_alice', { fetch }), fetch, now: () => NOW, sleep: async () => {} })) {
@@ -377,7 +377,7 @@ describe('the shared package cache', () => {
   }
 
   it('keeps a package missing from the registry for one day, and one without a repository for a week', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     const first = await scanPackages(db, world, NOW)
     expect(first.events[0]).toEqual({ type: 'resolved', repos: 0, unresolved: ['not-on-npm', 'no-repo'] })
@@ -393,7 +393,7 @@ describe('the shared package cache', () => {
   })
 
   it('keeps packages of the same name in different ecosystems apart', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.ecosystemPackages = { 'pypi:no-repo': 'https://github.com/four/lib' }
     async function scan() {

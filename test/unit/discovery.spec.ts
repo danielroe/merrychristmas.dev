@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import type { DiscoverEvent, ScannedRepo } from '../../shared/utils/discovery/types'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { activeContributors, isBot } from '../../server/utils/discovery/contributors'
 import { discover } from '../../server/utils/discovery/pipeline'
 import { rankDiscovery } from '../../shared/utils/discovery/rank'
 import { parseGitHubRepository } from '../../server/utils/discovery/repository'
 import { createGitHubClient, GitHubError, GitHubRateLimitError } from '../../server/utils/github'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -98,7 +98,7 @@ function setup(login = 'alice') {
     world,
     requests,
     sleeps,
-    async run(db: Awaited<ReturnType<typeof createPgliteDatabase>>, packages: ParsedPackage[]) {
+    async run(db: Awaited<ReturnType<typeof createTestDatabase>>, packages: ParsedPackage[]) {
       const github = createGitHubClient(`gho_${login}`, { fetch })
       return await collect(discover(packages, {
         db,
@@ -141,7 +141,7 @@ function repos(events: DiscoverEvent[]): Map<string, ScannedRepo> {
 
 describe('discover', () => {
   it('resolves packages to repositories, contributors and Sponsors listings', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { run, requests, sleeps } = setup()
     const events = await run(db, PACKAGES)
 
@@ -195,7 +195,7 @@ describe('discover', () => {
   })
 
   it('resolves packages from other ecosystems through ecosyste.ms, and Go modules on GitHub from their path', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { world, run, requests } = setup()
     world.ecosystemPackages = {
       'pypi:one-core': 'https://github.com/one/core',
@@ -231,7 +231,7 @@ describe('discover', () => {
   })
 
   it('returns every active contributor whatever the funding configuration names', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const events = await setup().run(db, [{ ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }])
     const byName = repos(events)
     expect(byName.get('two-org/utils')!.funding).toEqual([{ platform: 'OPEN_COLLECTIVE', url: 'https://opencollective.com/two' }])
@@ -248,7 +248,7 @@ describe('discover', () => {
   })
 
   it('sends every repository with its contributors before any funding, and finds each funding file in any case', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { run, requests } = setup()
     const events = await run(db, PACKAGES)
     const lastRepo = events.findLastIndex(e => e.type === 'repo')
@@ -274,7 +274,7 @@ describe('discover', () => {
   })
 
   it('reads the owner\'s default funding file once for all of its repositories', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { world, run, requests } = setup()
     world.repos.push(
       { owner: 'two-org', name: 'more', contributors: [{ login: 'helper', weeklyCommits: [1, 1] }] },
@@ -290,7 +290,7 @@ describe('discover', () => {
   })
 
   it('serves a second scan from the shared cache without calling GitHub or npm', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await setup('alice').run(db, PACKAGES)
     const second = setup('bob')
     const events = await second.run(db, PACKAGES)
@@ -300,7 +300,7 @@ describe('discover', () => {
   })
 
   it('stops and says so when the rate limit is low, without retrying', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { run, requests } = setup('carol')
     const events = await run(db, PACKAGES)
     expect(events).toContainEqual({ type: 'stopped', reason: 'rate-limit', resetAt: new Date((NOW.getTime() / 1000 + 3600) * 1000).toISOString() })
@@ -309,7 +309,7 @@ describe('discover', () => {
   })
 
   it('starts no request at all once the deadline has passed', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const requests: FakeRequest[] = []
     const fetch = createFakeFetch(createWorld(), { onRequest: request => requests.push(request) })
     const events = await collect(discover(PACKAGES, {
@@ -324,7 +324,7 @@ describe('discover', () => {
   })
 
   it('makes no retry once the deadline passes during the statistics backoff', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     let clock = 0
     const requestTimes: number[] = []
     const fetch = createFakeFetch(createWorld(), { onRequest: () => requestTimes.push(clock) })
@@ -345,7 +345,7 @@ describe('discover', () => {
   })
 
   it.each(['registry.npmjs.org', '/stats/contributors'])('aborts a request to %s still in flight at the deadline', async (hangOn) => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const fake = createFakeFetch(createWorld())
     const hanging: typeof globalThis.fetch = (input, init) => new Request(input, init).url.includes(hangOn)
       ? new Promise((_, reject) => {
@@ -366,7 +366,7 @@ describe('discover', () => {
   })
 
   it('cuts a statistics backoff short at the deadline', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const started = Date.now()
     const fetch = createFakeFetch(createWorld())
     const events = await collect(discover([{ ecosystem: 'npm', name: 'one-core', direct: true }], {

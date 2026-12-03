@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import type { DiscoverEvent } from '../../shared/utils/discovery/types'
 import { discoverGate } from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { discover } from '../../server/utils/discovery/pipeline'
 import { claimScanSlot, holdsScanSlot, maxScans, releaseScanSlot, SCAN_SLOT_MS, scansAreFull } from '../../server/utils/discovery/slots'
 import { createGitHubClient } from '../../server/utils/github'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
 const T = NOW.getTime()
 
-async function running(db: Awaited<ReturnType<typeof createPgliteDatabase>>) {
+async function running(db: Awaited<ReturnType<typeof createTestDatabase>>) {
   const [row] = await db.select().from(discoverGate)
   return row!.scans
 }
@@ -26,7 +26,7 @@ describe('scan slots', () => {
   })
 
   it('lets a newer scan from the same account take over its slot', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     expect(await claimScanSlot(db, 1001, 'first', { now: T, cap: 1 })).toBe(true)
     expect(await claimScanSlot(db, 1001, 'second', { now: T + 1000, cap: 1 })).toBe(true)
     expect(await holdsScanSlot(db, 1001, 'first', T + 1000)).toBe(false)
@@ -38,7 +38,7 @@ describe('scan slots', () => {
   })
 
   it('leaves exactly one scan running after a burst of starts from one account', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const ids = Array.from({ length: 25 }, (_, i) => `scan-${i}`)
     const claimed = await Promise.all(ids.map(id => claimScanSlot(db, 1001, id, { now: T, cap: 3 })))
     expect(claimed.every(Boolean)).toBe(true)
@@ -48,7 +48,7 @@ describe('scan slots', () => {
   })
 
   it('holds the site-wide cap under a burst from many accounts, and a takeover does not count twice', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const accounts = Array.from({ length: 40 }, (_, i) => 5000 + i)
     const claimed = await Promise.all(accounts.map(id => claimScanSlot(db, id, `scan-${id}`, { now: T, cap: 5 })))
     expect(claimed.filter(Boolean)).toHaveLength(5)
@@ -64,7 +64,7 @@ describe('scan slots', () => {
   })
 
   it('frees a slot nobody released once its deadline passes', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     expect(await claimScanSlot(db, 1001, 'crashed', { now: T, cap: 1 })).toBe(true)
     expect(await claimScanSlot(db, 1002, 'waiting', { now: T + SCAN_SLOT_MS - 1, cap: 1 })).toBe(false)
     expect(await holdsScanSlot(db, 1001, 'crashed', T + SCAN_SLOT_MS)).toBe(false)
@@ -74,7 +74,7 @@ describe('scan slots', () => {
   })
 
   it('stops a scan that was taken over within the check interval', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.repos = world.repos.map(repo => ({ ...repo, pendingResponses: 0 }))
     const fake = createFakeFetch(world)

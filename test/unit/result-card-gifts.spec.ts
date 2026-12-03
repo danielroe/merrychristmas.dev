@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import type { SignedResultCard } from '../../shared/utils/result-card'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { publicGiftLogins, removeGift, setGiftAnonymous } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
 import { hangOrnament } from '../../server/utils/ornaments'
 import type { PublishContext } from '../../server/utils/publish'
 import { currentResultCard } from '../../server/utils/result-card'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
@@ -28,7 +28,7 @@ function context() {
 
 /** A database of alice's gifts, and a way to hang one for a login. */
 async function prepare() {
-  const db = await createPgliteDatabase()
+  const db = await createTestDatabase()
   const github = createGitHubClient('gho_alice', { fetch: createFakeFetch(createWorld()) })
   const ctx = context()
   const hang = async (to: string, anonymous: boolean) => (await hangOrnament(db, github, SECRET, ALICE, { to, message: 'thanks', anonymous }, ctx)).id

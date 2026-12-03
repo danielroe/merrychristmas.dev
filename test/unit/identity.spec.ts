@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import type { DiscoverEvent } from '../../shared/utils/discovery/types'
 import { rankDiscovery } from '../../shared/utils/discovery/rank'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { checkIdentities } from '../../server/utils/discovery/identity'
 import { discover } from '../../server/utils/discovery/pipeline'
 import { createGitHubClient } from '../../server/utils/github'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -26,14 +26,14 @@ async function collect(events: AsyncIterable<DiscoverEvent>) {
 
 describe('checkIdentities', () => {
   it('unlists automation, drops breadth for mixed, and leaves organic and insufficient data alone', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const adjustments = await checkIdentities(db, client(), ['maintainer-two', 'helper', 'patchy-dev', 'busy-script'], options)
     expect([...adjustments.unlisted]).toEqual(['busy-script'])
     expect([...adjustments.noBreadth]).toEqual(['patchy-dev'])
   })
 
   it('caches each classification for every user', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await checkIdentities(db, client('alice'), ['patchy-dev', 'busy-script'], options)
     const requests: FakeRequest[] = []
     const adjustments = await checkIdentities(db, client('bob', createFakeFetch(createWorld(), { onRequest: r => requests.push(r) })), ['patchy-dev', 'busy-script'], options)
@@ -42,7 +42,7 @@ describe('checkIdentities', () => {
   })
 
   it('skips an account whose activity cannot be read', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.accounts.find(a => a.login === 'busy-script')!.activity = 'error'
     const adjustments = await checkIdentities(db, client('alice', createFakeFetch(world)), ['busy-script', 'patchy-dev'], options)
@@ -51,7 +51,7 @@ describe('checkIdentities', () => {
   })
 
   it('skips the check when the rate limit is low', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const requests: FakeRequest[] = []
     const adjustments = await checkIdentities(db, client('carol', createFakeFetch(createWorld(), { onRequest: r => requests.push(r) })), ['busy-script', 'patchy-dev', 'helper', 'maintainer-two', 'maintainer-one'], options)
     expect(adjustments.unlisted.size + adjustments.noBreadth.size).toBeLessThanOrEqual(1)
@@ -63,7 +63,7 @@ describe('discover with the automation check', () => {
   const packages = [{ ecosystem: 'npm', name: 'one-core', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }]
 
   it('ranks automated accounts as unlisted without telling the client why', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const requests: FakeRequest[] = []
     const fetch = createFakeFetch(createWorld(), { onRequest: r => requests.push(r) })
     const events = await collect(discover(packages, { db, github: createGitHubClient('gho_alice', { fetch }), fetch, now: () => NOW, sleep: async () => {} }))
@@ -88,7 +88,7 @@ describe('discover with the automation check', () => {
   })
 
   it('ranks without the check when it fails', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     const fake = createFakeFetch(world)
     const failing: typeof globalThis.fetch = async (input, init) => {

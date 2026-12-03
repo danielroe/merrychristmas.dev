@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { rateLimits } from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { getSenderPresents, listAccountGifts } from '../../server/utils/gifts'
 import { createGiftId, createSourceHash, presentSourceKey } from '../../server/utils/gift-id'
@@ -12,6 +11,7 @@ import type { PlacePresentRecipient } from '../../server/utils/presents'
 import type { PublishContext } from '../../server/utils/publish'
 import { removeReceivedGift, setGiftOptOut } from '../../server/utils/recipients'
 import { readTotals } from '../../server/utils/totals'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -27,7 +27,7 @@ const TINY: PlacePresentRecipient = { id: 3001, login: 'tiny-org', type: 'Organi
 const HELPER: PlacePresentRecipient = { id: 2003, login: 'helper', type: 'User' }
 
 async function setup(change: (world: FakeWorld) => void = () => {}) {
-  const db = await createPgliteDatabase()
+  const db = await createTestDatabase()
   const world = createWorld()
   change(world)
   const queries: string[] = []

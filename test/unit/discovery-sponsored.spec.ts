@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import type { DiscoverEvent, DiscoveryRanking } from '../../shared/utils/discovery/types'
 import * as schema from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { discover } from '../../server/utils/discovery/pipeline'
 import { createGitHubClient } from '../../server/utils/github'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest, FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -50,7 +50,7 @@ async function cacheRows(db: Database) {
 
 describe('leaving out the scanning account', () => {
   it('leaves the scanning account out of every event, where it contributed and where a funding file names it', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     const own = await scanAs(db, world, 'maintainer-one')
     const { ids, text } = mentioned(own.events)
@@ -90,7 +90,7 @@ const failSponsorships = (response: () => Response | Promise<Response>) => (fetc
 
 describe('leaving out accounts the viewer sponsors', () => {
   it('leaves every account alice sponsors out of every event, the collapsed contributors included', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const alice = await scanAs(db, createWorld(), 'alice')
     const { ids, text } = mentioned(alice.events)
     for (const id of ALICE_SPONSORS) {
@@ -105,13 +105,13 @@ describe('leaving out accounts the viewer sponsors', () => {
   })
 
   it('still shows someone whose sponsorship has ended', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const alice = await scanAs(db, createWorld(), 'alice')
     expect(alice.ranking.people.find(p => p.login === 'helper')).toMatchObject({ id: 2003, listed: true })
   })
 
   it('reads the sponsorships once per scan', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     let reads = 0
     await scanAs(db, createWorld(), 'alice', {
       wrap: fetch => async (input, init) => {
@@ -126,7 +126,7 @@ describe('leaving out accounts the viewer sponsors', () => {
   })
 
   it('sends nothing about a person before the sponsorships are known', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     let known = false
     const world = createWorld()
     const fake = createFakeFetch(world)
@@ -148,10 +148,10 @@ describe('leaving out accounts the viewer sponsors', () => {
   })
 
   it('does not spend the automated-account check on accounts it leaves out', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     const alice = await scanAs(db, world, 'alice')
-    const bob = await scanAs(await createPgliteDatabase(), world, 'bob')
+    const bob = await scanAs(await createTestDatabase(), world, 'bob')
     const checked = (requests: FakeRequest[]) => requests.flatMap(r => /\/users\/([^/]+)\/events/.exec(r.url)?.[1] ?? []).sort()
     expect(checked(bob.requests)).toContain('maintainer-two')
     expect(checked(alice.requests)).not.toContain('maintainer-two')
@@ -160,8 +160,8 @@ describe('leaving out accounts the viewer sponsors', () => {
 
   it('gives two users different results from identical cache rows', async () => {
     const world = createWorld()
-    const first = await createPgliteDatabase()
-    const second = await createPgliteDatabase()
+    const first = await createTestDatabase()
+    const second = await createTestDatabase()
     const alice = await scanAs(first, world, 'alice')
     const bob = await scanAs(second, world, 'bob')
     expect(people(alice.ranking)).not.toEqual(people(bob.ranking))
@@ -169,7 +169,7 @@ describe('leaving out accounts the viewer sponsors', () => {
     expect(await cacheRows(first)).toEqual(await cacheRows(second))
     expect(await identityRows(first)).toEqual((await identityRows(second)).filter(row => row.login !== 'maintainer-two'))
 
-    const unhidden = await createPgliteDatabase()
+    const unhidden = await createTestDatabase()
     await scanAs(unhidden, world, 'alice', { hideSponsored: false })
     expect(await cacheRows(unhidden)).toEqual(await cacheRows(first))
 
@@ -180,7 +180,7 @@ describe('leaving out accounts the viewer sponsors', () => {
   })
 
   it('matches on account ID, so a renamed account is still left out', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     await scanAs(db, world, 'bob')
     world.accounts.find(a => a.id === 2002)!.login = 'maintainer-2'
@@ -198,7 +198,7 @@ describe('leaving out accounts the viewer sponsors', () => {
     }],
     ['never responds', () => new Promise<Response>(() => {})],
   ] as const)('shows everyone and finishes the scan when the sponsorship lookup %s', async (_, response) => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const alice = await scanAs(db, createWorld(), 'alice', { sponsoredWaitMs: 200, wrap: failSponsorships(response) })
     expect(people(alice.ranking)).toEqual(['busy-script', 'helper', 'maintainer-one', 'maintainer-two', 'patchy-dev', 'tiny-org'])
     expect(alice.events.some(e => e.type === 'stopped')).toBe(false)
@@ -206,13 +206,13 @@ describe('leaving out accounts the viewer sponsors', () => {
   })
 
   it('ends a scan for a user with a low rate limit as it would without the lookup', async () => {
-    const { events } = await scanAs(await createPgliteDatabase(), createWorld(), 'carol')
+    const { events } = await scanAs(await createTestDatabase(), createWorld(), 'carol')
     expect(events.filter(e => e.type === 'stopped')).toEqual([{ type: 'stopped', reason: 'rate-limit', resetAt: expect.any(String) }])
     expect(events.slice(-2).map(e => e.type)).toEqual(['ranked', 'done'])
   })
 
   it('shows everyone rather than hiding anyone after people were sent', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     let release: () => void = () => {}
     const late = new Promise<void>((resolve) => {
       release = resolve

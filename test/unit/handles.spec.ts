@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { recipientHandles } from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { getGift, listAccountGifts, listGifts } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
 import { handlesFor, refreshRecipientHandles } from '../../server/utils/handles'
 import { hangOrnament } from '../../server/utils/ornaments'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
@@ -32,7 +32,7 @@ function socialQueries(fetch: typeof globalThis.fetch, log: string[], fail?: (qu
 
 describe('recipient handles', () => {
   it('are looked up when presents are placed, validated, and returned with the public gift only', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const log: string[] = []
     const github = createGitHubClient('gho_alice', { fetch: socialQueries(createFakeFetch(createWorld()), log) })
     const listed = await listAccountSponsorships(db, github, SECRET, ALICE)
@@ -53,7 +53,7 @@ describe('recipient handles', () => {
   })
 
   it('are looked up when an ornament is hung, and again only once they are a week old', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const log: string[] = []
     const github = createGitHubClient('gho_alice', { fetch: socialQueries(createFakeFetch(createWorld()), log) })
     const { id } = await hangOrnament(db, github, SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', anonymous: false }, at(NOW))
@@ -72,7 +72,7 @@ describe('recipient handles', () => {
   })
 
   it('are not used once they are too old to trust', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const github = createGitHubClient('gho_alice', { fetch: createFakeFetch(createWorld()) })
     await refreshRecipientHandles(db, github, [{ id: 2001, login: 'maintainer-one' }], NOW)
     expect((await handlesFor(db, [2001], new Date(NOW.getTime() + 29 * DAY))).get(2001)).toEqual({ bluesky: 'maintainer-one.bsky.social', x: 'maintainer_one', hasSponsorsListing: true })
@@ -80,7 +80,7 @@ describe('recipient handles', () => {
   })
 
   it('are not stored for an account whose login now belongs to someone else', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const github = createGitHubClient('gho_alice', { fetch: createFakeFetch(createWorld()) })
     await refreshRecipientHandles(db, github, [{ id: 9999, login: 'maintainer-one' }], NOW)
     expect(await db.select().from(recipientHandles)).toEqual([])
@@ -93,7 +93,7 @@ describe('recipient handles', () => {
     ['a network failure', () => Promise.reject(new TypeError('fetch failed'))],
     ['a malformed body', () => new Response('{"data":{"a0":{"databaseId":2001,"twitterUsername":{"evil":1},"socialAccounts":"x"}}}', { headers: { 'content-type': 'application/json' } })],
   ])('never stop a gift being placed when the lookup fails with %s', async (_, failure) => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const log: string[] = []
     const github = createGitHubClient('gho_alice', { fetch: socialQueries(createFakeFetch(createWorld()), log, failure as () => Response) })
     const listed = await listAccountSponsorships(db, github, SECRET, ALICE)

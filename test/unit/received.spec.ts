@@ -2,12 +2,12 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { gifts } from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { listAccountGifts, listReceivedGifts, removeGift, setGiftAnonymous } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
 import { hangOrnament } from '../../server/utils/ornaments'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
 import type { PublishContext } from '../../server/utils/publish'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { anonymousGiftsAfterDelay } from '../fixtures/received'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -33,7 +33,7 @@ function context(): PublishContext & { advance: (ms: number) => void, at: (ms: n
 
 const github = (login: string) => createGitHubClient(`gho_${login}`, { fetch: createFakeFetch(createWorld()) })
 
-async function placeAlicePresentForOne(db: Awaited<ReturnType<typeof createPgliteDatabase>>, anonymous: boolean, ctx: PublishContext) {
+async function placeAlicePresentForOne(db: Awaited<ReturnType<typeof createTestDatabase>>, anonymous: boolean, ctx: PublishContext) {
   const ref = (await listAccountSponsorships(db, github('alice'), SECRET, ALICE)).find(s => s.to.login === 'maintainer-one')!.id
   await placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, anonymous }], ctx)
   return (await listAccountGifts(db, ALICE.id, ctx.now())).find(g => g.to.login === 'maintainer-one')!
@@ -41,7 +41,7 @@ async function placeAlicePresentForOne(db: Awaited<ReturnType<typeof createPglit
 
 describe('gifts received by an account', () => {
   it('returns open gifts in full and summarises only what it returns', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const ctx = context()
     const present = await placeAlicePresentForOne(db, false, ctx)
     await hangOrnament(db, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'thanks', anonymous: false }, ctx)
@@ -63,7 +63,7 @@ describe('gifts received by an account', () => {
   })
 
   it('leaves a pending anonymous gift out and uncounted, then returns it without anything about the sender', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const ctx = context()
     const present = await placeAlicePresentForOne(db, true, ctx)
     await hangOrnament(db, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'unstuck', anonymous: true }, ctx)
@@ -86,7 +86,7 @@ describe('gifts received by an account', () => {
   })
 
   it('matches on the account ID, not the stored login', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const ctx = context()
     const present = await placeAlicePresentForOne(db, false, ctx)
     await db.update(gifts).set({ recipientLogin: 'maintainer-one-renamed' }).where(eq(gifts.id, present.id))
@@ -98,7 +98,7 @@ describe('gifts received by an account', () => {
   })
 
   it('drops a gift the sender removes', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const ctx = context()
     const present = await placeAlicePresentForOne(db, false, ctx)
     expect(await removeGift(db, ALICE.id, present.id)).toBe(true)
@@ -106,7 +106,7 @@ describe('gifts received by an account', () => {
   })
 
   it('hides a gift switched to anonymous until its new delay passes, then returns it without the sender', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const ctx = context()
     const present = await placeAlicePresentForOne(db, false, ctx)
     ctx.advance(HOUR)

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import type { DiscoverEvent, DiscoveryRanking } from '../../shared/utils/discovery/types'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { discover } from '../../server/utils/discovery/pipeline'
 import { createGitHubClient } from '../../server/utils/github'
 import { readOptedOutAccounts, setGiftOptOut } from '../../server/utils/recipients'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
@@ -38,7 +38,7 @@ function ranking(events: DiscoverEvent[]): DiscoveryRanking {
 
 describe('accounts that take no gifts in a scan', () => {
   it('marks an opted-out account from the first event that names it to the final ranking, and no one else', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await setGiftOptOut(db, MAINTAINER_ONE, true)
     let reads = 0
     const events = await scan(db, () => {
@@ -55,13 +55,13 @@ describe('accounts that take no gifts in a scan', () => {
   })
 
   it('marks no one when nobody has opted out, and leaves the field off the events', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const events = await scan(db, () => readOptedOutAccounts(db))
     expect(JSON.stringify(events)).not.toContain('acceptsGifts')
   })
 
   it('marks everyone, so no ornament is offered, when the opt-outs cannot be read', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const events = await scan(db, () => Promise.reject(new Error('database down')))
     const people = ranking(events).people
     expect(people.length).toBeGreaterThan(0)
@@ -72,7 +72,7 @@ describe('accounts that take no gifts in a scan', () => {
   })
 
   it('reads the opt-outs afresh for every scan', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     expect(marks(await scan(db, () => readOptedOutAccounts(db)), MAINTAINER_ONE)).not.toContain(false)
     await setGiftOptOut(db, MAINTAINER_ONE, true)
     expect(new Set(marks(await scan(db, () => readOptedOutAccounts(db)), MAINTAINER_ONE))).toEqual(new Set([false]))

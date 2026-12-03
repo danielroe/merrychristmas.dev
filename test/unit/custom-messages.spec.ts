@@ -4,12 +4,12 @@ import { customMessageProblem, normaliseCustomMessage } from '../../shared/utils
 import { customMessageRefusals, gifts } from '../../server/database/schema'
 import { createMessageDecider, DECISION_MODEL, DECISIONS_URL, gatewayToken, listMessageRefusals, listModeratedMessages, setBanned, setMessageHidden } from '../../server/utils/custom-messages'
 import type { DecideMessage } from '../../server/utils/custom-messages'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { getGift, listAccountGifts, listGifts, listReceivedGifts, setGiftAnonymous } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
 import { hangOrnament } from '../../server/utils/ornaments'
 import type { PublishContext } from '../../server/utils/publish'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch, FAKE_GATEWAY_KEY } from '../fixtures/github/fake-github'
 import type { FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -156,7 +156,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('hangs a kind message with the sender\'s name, and shows it only while the site shows them', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, checks } = setup()
     const { id } = await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', customMessage: 'Your router saved my launch.', anonymous: false }, context, checks)
 
@@ -170,7 +170,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('refuses an unkind message, and stores nothing', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, checks } = setup()
     expect(await failure(hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', customMessage: 'Your library is useless.', anonymous: false }, context, checks)))
       .toEqual({ status: 422, reason: 'unkind' })
@@ -178,7 +178,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('refuses a message for a recipient the sender already thanked without asking the model', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, checks, decide } = setup()
     const { id } = await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'merry', anonymous: false }, context, checks)
     for (const customMessage of ['Your library is useless.', 'Thank you!']) {
@@ -190,7 +190,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('counts refusals per sender without keeping the messages, and limits how many messages a sender checks', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, checks, decide } = setup()
     const unkind = (login: string, sender: typeof ALICE) => failure(hangOrnament(db, github(login), SECRET, sender, { to: 'maintainer-one', message: 'thanks', customMessage: 'Your library is useless.', anonymous: false }, context, checks))
     for (let i = 0; i < 10; i++) {
@@ -214,7 +214,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('refuses a message when the model cannot be reached, or the site does not take them', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, checks } = setup(world => world.decisions = { status: 500 })
     const request = { to: 'maintainer-one', message: 'thanks' as const, customMessage: 'Thank you!', anonymous: false }
     expect((await failure(hangOrnament(db, github('alice'), SECRET, ALICE, request, context, checks))).status).toBe(503)
@@ -225,7 +225,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('refuses a message from an account younger than 30 days', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, checks } = setup(world => world.accounts.find(a => a.login === 'alice')!.createdAt = new Date(NOW.getTime() - 29 * 24 * 60 * 60 * 1000).toISOString())
     expect(await failure(hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', customMessage: 'Thank you!', anonymous: false }, context, checks)))
       .toEqual({ status: 403, reason: 'account-age' })
@@ -233,7 +233,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('drops the message for its preset when the ornament becomes anonymous', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, checks } = setup()
     const { id } = await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', customMessage: 'Thank you!', anonymous: false }, context, checks)
     const hidden = await setGiftAnonymous(db, SECRET, ALICE.id, id, true, context, SHOWN)
@@ -244,7 +244,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('lets an admin hide a message, and ban its sender from writing more', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, checks } = setup()
     const alice = await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', customMessage: 'Thank you, truly.', anonymous: false }, context, checks)
     await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-two', message: 'thanks', customMessage: 'Merry Christmas!', anonymous: false }, context, checks)
@@ -281,7 +281,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('hides a message from a sender banned while the model was deciding', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { github, decide } = setup()
     let release!: () => void
     const held = new Promise<void>(resolve => release = resolve)
@@ -303,7 +303,7 @@ describe('messages of a sender\'s own', () => {
   })
 
   it('cannot store a message on an anonymous ornament or a present', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const base = { kind: 'ornament' as const, senderId: 1, senderLogin: 'a', senderType: 'User' as const, senderAvatarUrl: '', recipientId: 2, recipientLogin: 'b', recipientType: 'User' as const, recipientAvatarUrl: '', message: 'thanks', customMessage: 'Hi there', customMessageScore: 0.95 }
     await expect(db.insert(gifts).values({ ...base, id: 'a'.repeat(20), sourceHash: 'a', anonymous: true })).rejects.toThrow()
     await expect(db.insert(gifts).values({ ...base, id: 'b'.repeat(20), sourceHash: 'b', anonymous: false, customMessageScore: null })).rejects.toThrow()

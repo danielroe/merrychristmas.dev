@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { declinedSources, giftOptOuts, gifts } from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { listAccountGifts, listReceivedGifts, setGiftAnonymous } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
@@ -11,6 +10,7 @@ import { listAccountSponsorships, placePresents } from '../../server/utils/prese
 import type { PublishContext } from '../../server/utils/publish'
 import { listDeclinedOrnaments, removeReceivedGift, setGiftOptOut } from '../../server/utils/recipients'
 import { readTotals } from '../../server/utils/totals'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
@@ -69,7 +69,7 @@ async function placeAliceForOne(db: Database, anonymous = false) {
 
 describe('a recipient removing a gift', () => {
   it('is allowed only to the account the gift is for, matched on its account ID', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await placeAliceForOne(db)
     const [gift] = await listAccountGifts(db, ALICE.id, NOW)
     expect(await removeReceivedGift(db, SECRET, BOB.id, gift!.id, NOW)).toBe(false)
@@ -81,7 +81,7 @@ describe('a recipient removing a gift', () => {
   })
 
   it('cannot reach a pending anonymous gift, so its existence is not revealed', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await placeAliceForOne(db, true)
     const [gift] = await listAccountGifts(db, ALICE.id, NOW)
     expect(await removeReceivedGift(db, SECRET, ONE, gift!.id, NOW)).toBe(false)
@@ -90,7 +90,7 @@ describe('a recipient removing a gift', () => {
   })
 
   it('stops the same sender placing the present again, in either mode, and tells them', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await placeAliceForOne(db)
     const [gift] = await listAccountGifts(db, ALICE.id, NOW)
     expect(await removeReceivedGift(db, SECRET, ONE, gift!.id, NOW)).toBe(true)
@@ -108,7 +108,7 @@ describe('a recipient removing a gift', () => {
   })
 
   it('stops the same sender hanging the ornament again, in either mode, and keeps it on their page', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const { id } = await hangOrnament(db, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'thanks', anonymous: true }, ctx)
     const anonymous = await setGiftAnonymous(db, SECRET, BOB.id, id, false, ctx)
     expect(await removeReceivedGift(db, SECRET, ONE, anonymous.ok ? anonymous.gift.id : '', NOW)).toBe(true)
@@ -122,7 +122,7 @@ describe('a recipient removing a gift', () => {
   })
 
   it('keeps nothing that names an anonymous sender, and shows the recipient nothing about them', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await hangOrnament(db, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'thanks', anonymous: true }, ctx)
     const received = await listReceivedGifts(db, ONE, later)
     expect(JSON.stringify(received)).not.toMatch(/bob|1002/)
@@ -136,7 +136,7 @@ describe('a recipient removing a gift', () => {
 
 describe('a recipient removing a gift while its sender switches its mode', () => {
   it('removes it under its new ID', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await placeAliceForOne(db)
     const [gift] = await listAccountGifts(db, ALICE.id, NOW)
     const racing = beforeGiftInsert(db, () => setGiftAnonymous(db, SECRET, ALICE.id, gift!.id, true, ctx), 'delete')
@@ -147,7 +147,7 @@ describe('a recipient removing a gift while its sender switches its mode', () =>
 
 describe('no gifts for me', () => {
   it('removes every gift for the account, pending ones included, refuses new ones, and allows them again when turned off', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await placeAliceForOne(db)
     await hangOrnament(db, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'thanks', anonymous: true }, ctx)
     await hangOrnament(db, github('bob'), SECRET, BOB, { to: 'helper', message: 'thanks', anonymous: false }, ctx)
@@ -170,7 +170,7 @@ describe('no gifts for me', () => {
   })
 
   it('leaves no gift behind when gifts are turned off between the check and the insert', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const ref = (await aliceSponsorship(db)).id
     const racing = beforeGiftInsert(db, () => setGiftOptOut(db, ONE, true))
     expect(await placePresents(racing, github('alice'), SECRET, ALICE, [{ id: ref, anonymous: false }], ctx)).toMatchObject({ placed: [], optedOut: [ref] })
@@ -185,7 +185,7 @@ describe('no gifts for me', () => {
   })
 
   it('leaves no gift behind when the recipient removes it between the check and the insert', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await placeAliceForOne(db)
     const [gift] = await listAccountGifts(db, ALICE.id, NOW)
     const ref = (await aliceSponsorship(db)).id
@@ -197,7 +197,7 @@ describe('no gifts for me', () => {
 
   it('leaves no gift behind when placing races turning gifts off', async () => {
     for (let round = 0; round < 8; round++) {
-      const db = await createPgliteDatabase()
+      const db = await createTestDatabase()
       const ref = (await aliceSponsorship(db)).id
       const steps: Promise<unknown>[] = [
         placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, anonymous: false }], ctx),
@@ -212,7 +212,7 @@ describe('no gifts for me', () => {
 
   it('leaves no gift behind when placing again races the recipient removing it', async () => {
     for (let round = 0; round < 6; round++) {
-      const db = await createPgliteDatabase()
+      const db = await createTestDatabase()
       await placeAliceForOne(db)
       const [gift] = await listAccountGifts(db, ALICE.id, NOW)
       const ref = (await aliceSponsorship(db)).id

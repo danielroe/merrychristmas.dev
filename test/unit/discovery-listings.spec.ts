@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import type { DiscoverEvent } from '../../shared/utils/discovery/types'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { discover, MAX_PARTIAL_PROFILE_BATCHES } from '../../server/utils/discovery/pipeline'
 import { createGitHubClient } from '../../server/utils/github'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -38,7 +38,7 @@ async function scan(count: number, delayMs: number, profileIdleMs: number) {
   }
   const events: { at: number, event: DiscoverEvent }[] = []
   const started = performance.now()
-  const db = await createPgliteDatabase()
+  const db = await createTestDatabase()
   for await (const event of discover(packages, { db, github: createGitHubClient('gho_dave', { fetch }), fetch, now: () => NOW, sleep: async () => {}, profileIdleMs })) {
     events.push({ at: performance.now() - started, event })
   }

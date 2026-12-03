@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { automatedAccountIds } from '../../server/utils/automated'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { createGitHubClient } from '../../server/utils/github'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
@@ -15,7 +15,7 @@ const ACCOUNT = { id: 4003, login: 'busy-script' }
 
 describe('automatedAccountIds', () => {
   it('leaves out an ai agent, a bot login and an account read as automation, and keeps people and organisations', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const accounts = [
       { id: 81847, login: 'claude' },
       { id: 4002, login: 'renovate-bot' },
@@ -27,7 +27,7 @@ describe('automatedAccountIds', () => {
   })
 
   it('reads each account once, and shares what it finds with every caller', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await automatedAccountIds(db, client('alice'), [ACCOUNT], { now: NOW })
     const requests: FakeRequest[] = []
     const again = await automatedAccountIds(db, client('bob', createFakeFetch(createWorld(), { onRequest: request => requests.push(request) })), [ACCOUNT], { now: NOW })
@@ -36,14 +36,14 @@ describe('automatedAccountIds', () => {
   })
 
   it('keeps an account whose activity cannot be read', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     world.accounts.find(account => account.login === 'busy-script')!.activity = 'error'
     expect([...(await automatedAccountIds(db, client('alice', createFakeFetch(world)), [ACCOUNT], { now: NOW }))]).toEqual([])
   })
 
   it('reads the activity of at most four accounts that are not cached yet', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const requests: FakeRequest[] = []
     const accounts = createWorld().accounts
       .filter(account => account.login.startsWith('maint-'))
@@ -58,7 +58,7 @@ describe('automatedAccountIds', () => {
   })
 
   it('reads no activity once GitHub has little of the budget left', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const requests: FakeRequest[] = []
     const world = createWorld()
     world.rateLimitRemaining = { alice: 20 }

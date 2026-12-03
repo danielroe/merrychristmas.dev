@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { countedSponsorships, gifts } from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { listAccountGifts, removeGift, setGiftAnonymous } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
 import { parseTotalsAllowlist, readTotals } from '../../server/utils/totals'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld } from '../fixtures/github/world'
@@ -17,7 +17,7 @@ const CAROL = { id: 1003 }
 const EMPTY = { count: 0, cents: 0, unpriced: 0 }
 
 async function setup(change: (world: FakeWorld) => void = () => {}) {
-  const db = await createPgliteDatabase()
+  const db = await createTestDatabase()
   const world = createWorld()
   change(world)
   const queries: string[] = []

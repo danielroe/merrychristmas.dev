@@ -3,7 +3,6 @@ import { PgTable } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import * as schema from '../../server/database/schema'
-import { createPgliteDatabase } from '../../server/utils/database'
 import { discover } from '../../server/utils/discovery/pipeline'
 import { listAccountGifts, setGiftAnonymous } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
@@ -12,6 +11,7 @@ import { listAccountSponsorships, placePresents } from '../../server/utils/prese
 import { claimScanSlot } from '../../server/utils/discovery/slots'
 import { consumeRateLimit } from '../../server/utils/rate-limit'
 import { readOptedOutAccounts, removeReceivedGift, setGiftOptOut } from '../../server/utils/recipients'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
@@ -30,7 +30,7 @@ describe('what the database stores', () => {
   })
 
   it('holds no token, no sponsorship node ID, and no amount outside the totals, in any row or key', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     const fetch = createFakeFetch(world)
     const github = createGitHubClient('gho_alice', { fetch })
@@ -87,7 +87,7 @@ describe('what the database stores', () => {
 
 describe('privacy changing between listing and placing', () => {
   it('places a sponsorship made private since it was listed anonymously and locked', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     const github = createGitHubClient('gho_alice', { fetch: createFakeFetch(world) })
     const listed = await listAccountSponsorships(db, github, SECRET, ALICE)
@@ -103,7 +103,7 @@ describe('privacy changing between listing and placing', () => {
   })
 
   it('places a sponsorship made public since it was listed as the sender chose', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const world = createWorld()
     const github = createGitHubClient('gho_alice', { fetch: createFakeFetch(world) })
     const listed = await listAccountSponsorships(db, github, SECRET, ALICE)
@@ -118,7 +118,7 @@ describe('privacy changing between listing and placing', () => {
 
 describe('the mutation rate limit under concurrency', () => {
   it('counts every request when many arrive at once', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const results = await Promise.all(Array.from({ length: 40 }, () => consumeRateLimit(db, 'mutation', ALICE.id, NOW)))
     expect(results.filter(r => r.allowed)).toHaveLength(30)
   })

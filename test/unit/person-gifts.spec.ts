@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
-import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
 import { listPersonGifts, personGiftsDigest, removeGift } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
@@ -8,6 +7,7 @@ import { hangOrnament } from '../../server/utils/ornaments'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
 import type { PublishContext } from '../../server/utils/publish'
 import { setGiftOptOut } from '../../server/utils/recipients'
+import { createTestDatabase } from '../fixtures/database'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
@@ -32,7 +32,7 @@ async function hang(db: Database, sender: typeof BOB, anonymous = false, to = 'm
 
 describe('a recipient\'s page', () => {
   it('lists every public gift a recipient received, including Santa\'s, with the counts and their canonical login', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const present = await placeAlicePresent(db)
     const ornament = await hang(db, BOB)
     const santa = await hang(db, CAROL, true)
@@ -57,7 +57,7 @@ describe('a recipient\'s page', () => {
   })
 
   it('finds no page for an unknown login, or for a recipient who has turned gifts off', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await placeAlicePresent(db)
     await setGiftOptOut(db, MAINTAINER_ONE, true)
     expect(await listPersonGifts(db, 'maintainer-one', { limit: 10 }, ctx.now())).toBeNull()
@@ -65,7 +65,7 @@ describe('a recipient\'s page', () => {
   })
 
   it('pages by cursor without repeating a gift, and keeps the counts for every page', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     await hang(db, BOB)
     await hang(db, CAROL)
     await hang(db, BOB, false, 'maintainer-two')
@@ -81,7 +81,7 @@ describe('a recipient\'s page', () => {
   })
 
   it('drops a gift as soon as its sender removes it, and a pending anonymous gift is not listed', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     const open = await hang(db, BOB)
     await hang(db, CAROL, true)
     expect((await listPersonGifts(db, 'maintainer-one', { limit: 10 }, ctx.now()))!.summary.ornaments).toBe(1)
@@ -93,7 +93,7 @@ describe('a recipient\'s page', () => {
 
 describe('a recipient\'s image key', () => {
   it('keys a recipient\'s image on the gifts they have, whatever the case of the login', async () => {
-    const db = await createPgliteDatabase()
+    const db = await createTestDatabase()
     expect(await personGiftsDigest(db, 'maintainer-one', later)).toBeNull()
 
     await placeAlicePresent(db)
