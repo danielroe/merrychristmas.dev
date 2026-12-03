@@ -192,9 +192,11 @@ test('keeps the step in the address, and follows the back and forward buttons', 
   await input.fill('dave/app')
   await input.press('Enter')
   const heading = page.getByRole('heading', { name: 'The people behind it' })
+  const lead = page.getByText('Find who looked after your dependencies this year, and thank them with a present or an ornament.')
   await expect(heading).toBeFocused()
   await expect(page.getByRole('navigation', { name: 'Progress' }).locator('[aria-current="step"]')).toContainText('The people behind it')
   expect(new URL(page.url()).searchParams.get('step')).toBe('people')
+  await expect(lead).toBeVisible()
   await expect(status(page)).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
 
   const progress = page.getByRole('navigation', { name: 'Progress' })
@@ -202,10 +204,12 @@ test('keeps the step in the address, and follows the back and forward buttons', 
   const chooseHeading = page.getByRole('heading', { name: 'Choose what to scan' })
   await expect(chooseHeading).toBeFocused()
   expect(new URL(page.url()).searchParams.get('step')).toBeNull()
+  await expect(lead).toBeVisible()
 
   await page.goBack()
   await expect(heading).toBeVisible()
   expect(new URL(page.url()).searchParams.get('step')).toBe('people')
+  await expect(lead).toBeVisible()
 
   await page.goForward()
   await expect(chooseHeading).toBeFocused()
