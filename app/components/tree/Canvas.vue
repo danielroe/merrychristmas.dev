@@ -707,7 +707,8 @@ const label = computed(() => {
 }
 
 .tree-view__tag-actions a:hover {
-  box-shadow: inset 0 0 0 var(--unit) var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-paper);
 }
 
 .tree-view__tag-close {

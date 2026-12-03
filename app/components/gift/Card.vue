@@ -132,7 +132,6 @@ const size = computed(() => artRenderer.giftSize(giftDescription(gift.id, gift.k
 }
 
 .gift-card__link {
-  flex: 1 1 auto;
   padding-inline: 0.75rem;
 }
 

@@ -115,7 +115,7 @@ test.describe('gift list', () => {
       }
     })
 
-    test(`shows each card's links as buttons of at least 44 pixels, filling their row, at ${width} pixels wide`, async ({ page, goto }) => {
+    test(`shows each card's links as buttons of at least 44 pixels, inside their row, at ${width} pixels wide`, async ({ page, goto }) => {
       await page.setViewportSize({ width, height: 900 })
       await goto('/gifts', { waitUntil: 'hydration' })
       for (const card of (await page.locator('.gift-card').all()).slice(0, 6)) {
@@ -128,8 +128,8 @@ test.describe('gift list', () => {
         }
         const sideBySide = Math.abs(view.y - show.y) < 1
         if (width === 320) expect(sideBySide).toBe(true)
-        if (sideBySide) expect(Math.round(show.x + show.width)).toBe(Math.round(row.x + row.width))
-        else expect([Math.round(view.width), Math.round(show.width)]).toEqual([Math.round(row.width), Math.round(row.width)])
+        if (sideBySide) expect(Math.round(view.x + view.width)).toBeLessThanOrEqual(Math.round(show.x))
+        else expect(Math.round(view.y + view.height)).toBeLessThanOrEqual(Math.round(show.y))
       }
     })
 

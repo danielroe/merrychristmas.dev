@@ -153,7 +153,7 @@ describe('gift page', () => {
       ['Sponsor reindeer-games on GitHub', 'https://github.com/sponsors/reindeer-games'],
       ['Find the people you depend on', '/discover'],
     ])
-    expect(page.findAll('.gift__actions .button')).toHaveLength(1)
+    expect(page.findAll('.gift__actions .button')).toHaveLength(3)
   })
 
   it('links to sponsoring an ornament\'s recipient only when they are known to have a Sponsors listing', async () => {

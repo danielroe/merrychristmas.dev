@@ -78,7 +78,9 @@ defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appea
             <a
               class="button"
               :href="sponsorsUrl(current.to.login)"
-            >Sponsor {{ current.to.login }} on GitHub</a>
+            >
+              Sponsor {{ current.to.login }} on GitHub
+            </a>
           </li>
           <li>
             <NuxtLink
