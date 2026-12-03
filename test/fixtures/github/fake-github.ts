@@ -40,7 +40,7 @@ export interface FakeSponsorship {
   tier?: { monthlyPriceInCents: number } | null
 }
 
-export interface FakeContributor {
+interface FakeContributor {
   login: string
   /** Commits per week, newest week last. */
   weeklyCommits: number[]
@@ -223,7 +223,7 @@ interface FakeDecisionRequest {
   questions: { type: string, name?: string, instructions: string }[]
 }
 
-export interface FakeFetchOptions {
+interface FakeFetchOptions {
   onRequest?: (request: FakeRequest) => void
 }
 
@@ -248,7 +248,7 @@ function avatarUrl(id: number) {
   return `https://avatars.githubusercontent.com/u/${id}?v=4`
 }
 
-export function nodeIdFor(account: FakeAccount): string {
+function nodeIdFor(account: FakeAccount): string {
   return `${account.type === 'Organization' ? 'O' : 'U'}_fake${account.id}`
 }
 

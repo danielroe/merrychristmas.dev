@@ -4,7 +4,7 @@ import { isGitHubLogin } from '../../shared/utils/account/validation'
 import type { GitHubClient } from './github'
 
 /** The most accounts a username search returns. */
-export const MAX_PERSON_SEARCH_RESULTS = 8
+const MAX_PERSON_SEARCH_RESULTS = 8
 
 const SPONSORABLE = 'databaseId login avatarUrl hasSponsorsListing sponsors(first: 1) { totalCount }'
 const OWNER = `__typename ... on User { ${SPONSORABLE} } ... on Organization { ${SPONSORABLE} }`

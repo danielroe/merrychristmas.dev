@@ -13,7 +13,7 @@ import { giftRandom } from './random'
  * place on the tree and relative to every other gift while its absolute pixel
  * coordinates scale with the tree.
  */
-export interface GiftPosition {
+interface GiftPosition {
   u: number
   v: number
 }
@@ -34,7 +34,7 @@ export const PILE_MAX_WIDTH = 1.3
 export const PILE_MAX_DEPTH = 0.4
 
 /** Presents per square world pixel of a pile, on the ground and in the heap. */
-export function pileDensity(presentCount: number): number {
+function pileDensity(presentCount: number): number {
   return 1 / (16 * 12 ** pileSpread(presentCount))
 }
 
@@ -79,7 +79,7 @@ export interface TreeLayout {
 }
 
 /** One art pixel is one centimetre of tree. */
-export const CENTIMETRES_PER_PIXEL = 1
+const CENTIMETRES_PER_PIXEL = 1
 
 const TIER_COUNT = 9
 
@@ -176,7 +176,7 @@ export function branchHalfWidth(layout: TreeLayout, y: number): number {
   return best
 }
 
-export interface WorldPoint {
+interface WorldPoint {
   x: number
   y: number
 }

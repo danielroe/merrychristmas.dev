@@ -1,6 +1,6 @@
 import type { ComputedRef, Ref, ShallowRef } from 'vue'
 
-export interface SettledSearch<T> {
+interface SettledSearch<T> {
   /** What was searched. */
   value: string
   results: T[]
@@ -8,7 +8,7 @@ export interface SettledSearch<T> {
   error: string
 }
 
-export interface ComboboxSearchOptions<T> {
+interface ComboboxSearchOptions<T> {
   /** The element the field and its list sit in: a press outside it closes the list. */
   root: Readonly<ShallowRef<HTMLElement | null>>
   /** The text to search, as the field holds it. */

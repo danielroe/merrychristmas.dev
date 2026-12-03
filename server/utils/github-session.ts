@@ -29,7 +29,7 @@ const FAILED_LIMIT = 200
 /** How long a refresh that failed is left alone before GitHub is asked again. */
 const FAILED_TTL_MS = GITHUB_TOKEN_REFRESH_RETRY_MS
 
-export interface GitHubSignIn {
+interface GitHubSignIn {
   /** A token GitHub accepts: refreshed first when the session's own is about to stop working. */
   token: string
   /**
@@ -40,7 +40,7 @@ export interface GitHubSignIn {
 }
 
 /** What a refresh of the session's token did. */
-export type SessionRefresh
+type SessionRefresh
   /** GitHub granted new tokens, which the response carries. */
   = | { type: 'refreshed', expiresIn?: number }
   /** The token does not need refreshing, or cannot be refreshed, so nothing was asked of GitHub. */

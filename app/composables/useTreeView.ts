@@ -629,9 +629,8 @@ class TreeEngine {
   private resizeFrom: { width: number, height: number } | null = null
 
   /**
-   * Resizes a tree already on screen without a blank frame: the canvas is drawn again at once
-   * from what is cached, with the top of the view where it was and the centre kept across. The
-   * snow, the backdrop and any refit wait until the resizing stops.
+   * Redraws from cache at once on resize, keeping the top and horizontal centre, so no frame is
+   * blank. Snow, backdrop and refit wait until resizing stops.
    */
   private resizeDrawn(w: number, h: number) {
     const s = this.scale
@@ -698,13 +697,11 @@ class TreeEngine {
   }
 
   /**
-   * Shows the whole tree as large as the view allows: the star, the trunk
-   * and the pile inside the view with a small margin. The rectangles
-   * `callbacks.keepClear` returns may cover the tree's outer parts, but not
-   * the star or the foot of the trunk, and at most a quarter of the pile.
-   * Those `callbacks.keepOut` returns cover no part of it. When the scale
-   * that fits is in the far view, those `callbacks.keepClearThinned` returns
-   * are kept clear too.
+   * Fits the star, trunk and pile in the view with a small margin.
+   * `callbacks.keepClear` rectangles may cover the outer branches, never the
+   * star, the trunk's foot or more than a quarter of the pile;
+   * `callbacks.keepOut` ones cover none of it, and in the far view
+   * `callbacks.keepClearThinned` ones are kept clear too.
    */
   fit(backdrop = true) {
     const layout = this.layout
@@ -1129,10 +1126,8 @@ class TreeEngine {
   }
 
   /**
-   * Scrolling over the tree zooms it, a notched wheel by a step of the
-   * buttons' ladder per notch, and a sideways scroll pans. While the page
-   * itself scrolls, a plain scroll is left to the page and only a pinch
-   * zooms the tree.
+   * Scrolling zooms (one button step per wheel notch) and a sideways scroll
+   * pans. While the page itself scrolls, only a pinch zooms the tree.
    */
   private wheel(e: WheelEvent) {
     if (this.gestureScale) {

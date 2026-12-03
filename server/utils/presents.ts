@@ -22,7 +22,7 @@ const LOOKUP_CONCURRENCY = 4
 /** The most single-sponsorship lookups one placement makes before it reads the list once instead. */
 const MAX_DIRECT_LOOKUPS = 10
 
-export interface SessionAccount {
+interface SessionAccount {
   id: number
 }
 

@@ -54,8 +54,6 @@ export const INK = {
   white: '#ffffff',
 } as const
 
-export type InkName = keyof typeof INK
-
 export interface GiftPalette {
   name: string
   /** Shadow, base and light shades of the wrapping or glass. */

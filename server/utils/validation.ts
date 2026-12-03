@@ -11,8 +11,8 @@ import type { HangOrnamentRequest } from './ornaments'
 import type { PlacePresentRecipient, PlacePresentRequest } from './presents'
 import type { Sponsorable } from './sponsorships'
 
-export const MAX_GIFT_PAGE_SIZE = 100
-export const DEFAULT_GIFT_PAGE_SIZE = 50
+const MAX_GIFT_PAGE_SIZE = 100
+const DEFAULT_GIFT_PAGE_SIZE = 50
 
 function invalid(message: string): never {
   throw createError({ status: 400, message })

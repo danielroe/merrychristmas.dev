@@ -7,7 +7,7 @@ import type { Sprite } from './sprite'
  * A plain parcel in brown paper tied with string, filling `width` by `height` art pixels so it
  * can stand in for a present of that size. It has no generated wrapping, pattern or bow.
  */
-export function pixelParcelSprite(width: number, height: number): Sprite {
+function pixelParcelSprite(width: number, height: number): Sprite {
   const w = Math.max(7, width)
   const h = Math.max(7, height)
   const c = new SpriteCanvas(w, h)

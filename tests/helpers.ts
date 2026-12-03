@@ -1,9 +1,8 @@
 import type { APIRequestContext } from '@playwright/test'
 import type { Gift, GiftPage, TreeSnapshot } from '../shared/types/gift'
-import { rootDir, serverOptions } from './support/server'
+import { serverOptions } from './support/server'
 
 export { expect, test } from '@nuxt/test-utils/playwright'
-export { rootDir }
 
 /** A server whose gift API is the fixture dataset of the given size. */
 export function fixtureServer(size = 'small') {

@@ -3,7 +3,7 @@ import { treeHeightMetres, treeLayout } from './layout'
 import type { StatIcon } from './renderer'
 import { DEFAULT_LOCALE, formatTreeHeight } from './units'
 
-export interface StatRow {
+interface StatRow {
   icon: StatIcon
   /** The number, formatted, or an ellipsis while the stats are loading. */
   value: string

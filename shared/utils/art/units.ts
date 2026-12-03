@@ -1,4 +1,4 @@
-export type HeightUnit = 'foot' | 'meter'
+type HeightUnit = 'foot' | 'meter'
 
 /** Regions that customarily measure height in feet. */
 const FEET_REGIONS = new Set(['US', 'LR', 'MM'])

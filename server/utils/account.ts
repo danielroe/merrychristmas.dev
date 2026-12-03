@@ -5,7 +5,7 @@ import type { GitHubClient } from './github'
 import { githubSignIn, SIGN_IN_OVER } from './github-session'
 import type { Account } from './sponsorships'
 
-export interface SignedInAccount {
+interface SignedInAccount {
   account: Account
   github: GitHubClient
 }
@@ -26,7 +26,7 @@ export async function requireAccount(event: RequestEvent): Promise<SignedInAccou
 }
 
 /** Maps GitHub failures to errors that name no account, repository or node ID. */
-export function toClientError(error: unknown): unknown {
+function toClientError(error: unknown): unknown {
   if (isNuxtError(error)) {
     return error
   }

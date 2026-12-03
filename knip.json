@@ -1,0 +1,7 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignore": ["server/types/**/*.d.ts", "shared/utils/account/session.d.ts"],
+  "ignoreDependencies": ["nitro", "html-validate", "vitest-environment-nuxt"],
+  "ignoreUnresolved": ["#beasties/plans"],
+  "drizzle": { "config": "server/database/drizzle.config.ts" }
+}

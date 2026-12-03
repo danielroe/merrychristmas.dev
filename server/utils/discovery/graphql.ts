@@ -15,11 +15,11 @@ export const ACCOUNT_BATCH_SIZE = 50
  * - `private`: it exists but is not public, so nothing about it is shared.
  * - `unknown`: GitHub gave no authoritative answer, so nothing about it is cached.
  */
-export type RepositoryResult
+type RepositoryResult
   = | { kind: 'found', canonicalName: string }
     | { kind: 'missing' | 'private' | 'unknown' }
 
-export type LookupState = 'ok' | 'missing' | 'failed'
+type LookupState = 'ok' | 'missing' | 'failed'
 
 /**
  * How the field at `path` came back. Any error at, above or inside it means the lookup failed,
@@ -77,7 +77,7 @@ const PROFILES_QUERY = `query($ids: [ID!]!) {
   }
 }`
 
-export interface ProfilesResult {
+interface ProfilesResult {
   profiles: SponsorProfile[]
   /** Node IDs GitHub reports as `NOT_FOUND`. */
   notFound: string[]
@@ -110,7 +110,7 @@ export interface FetchedAccount extends NamedAccount {
   profile: SponsorProfile
 }
 
-export interface NamedAccountsResult {
+interface NamedAccountsResult {
   accounts: FetchedAccount[]
   /** Logins GitHub reports as `NOT_FOUND`. */
   notFound: string[]

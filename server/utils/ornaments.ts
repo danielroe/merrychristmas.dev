@@ -23,7 +23,7 @@ export interface HangOrnamentRequest {
 }
 
 /** How messages of a sender's own are checked. Without it, they are refused. */
-export interface CustomMessageChecks {
+interface CustomMessageChecks {
   /** Null when the decision model cannot be reached. */
   decide: DecideMessage | null
 }
@@ -36,7 +36,7 @@ interface RestAccount {
 }
 
 /** A GitHub user or organisation, read with the signed-in user's token. */
-export async function fetchRecipient(github: GitHubClient, login: string): Promise<Account> {
+async function fetchRecipient(github: GitHubClient, login: string): Promise<Account> {
   const response = await github.rest(['users', login])
   if (response.status === 404) {
     throw createError({ status: 404, message: 'There is no GitHub user or organisation with that name.' })

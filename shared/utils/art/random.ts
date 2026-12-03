@@ -24,7 +24,7 @@ export function mix32(value: number): number {
   return h >>> 0
 }
 
-export interface Random {
+interface Random {
   /** Float in [0, 1). */
   next: () => number
   /** Integer in [min, max], inclusive. */
@@ -34,7 +34,7 @@ export interface Random {
 }
 
 /** Seeded PRNG (sfc32), stable across platforms. */
-export function createRandom(seed: number): Random {
+function createRandom(seed: number): Random {
   let a = seed >>> 0
   let b = mix32(seed ^ 0x9E3779B9)
   let c = mix32(seed ^ 0x7F4A7C15)

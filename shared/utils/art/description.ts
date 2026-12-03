@@ -9,11 +9,11 @@ import { giftRandom } from './random'
  */
 
 export const PRESENT_SHAPES = ['cube', 'tall', 'wide', 'flat', 'tiny', 'hatbox'] as const
-export const PAPER_PATTERNS = ['plain', 'stripes', 'bands', 'diagonal', 'dots', 'checks', 'zigzag', 'stars'] as const
+const PAPER_PATTERNS = ['plain', 'stripes', 'bands', 'diagonal', 'dots', 'checks', 'zigzag', 'stars'] as const
 /** Wrapping paper printed with small code glyphs. About one present in six gets one. */
 export const CODE_PATTERNS = ['braces', 'brackets', 'semicolons', 'arrows', 'angles', 'hashes', 'asterisks'] as const
 export const PRESENT_PATTERNS = [...PAPER_PATTERNS, ...CODE_PATTERNS] as const
-export const CODE_PATTERN_SHARE = 1 / 6
+const CODE_PATTERN_SHARE = 1 / 6
 export const PRESENT_RIBBONS = ['cross', 'vertical', 'horizontal', 'none'] as const
 export const PRESENT_BOWS = ['loops', 'rosette', 'star', 'tails', 'sprig', 'none'] as const
 
@@ -36,7 +36,7 @@ export type PresentBow = typeof PRESENT_BOWS[number]
 export type OrnamentShape = typeof ORNAMENT_SHAPES[number]
 export type OrnamentPattern = typeof ORNAMENT_PATTERNS[number]
 export type OrnamentCap = typeof ORNAMENT_CAPS[number]
-export type PaletteSlot = typeof PRESENT_PALETTE_SLOTS[number] | typeof ORNAMENT_PALETTE_SLOTS[number]
+type PaletteSlot = typeof PRESENT_PALETTE_SLOTS[number] | typeof ORNAMENT_PALETTE_SLOTS[number]
 export type SizeClass = 'small' | 'medium' | 'large'
 
 export interface PresentDescription {
@@ -74,7 +74,7 @@ const SHAPE_SIZE: Record<PresentShape, SizeClass> = {
   hatbox: 'medium',
 }
 
-export function describePresent(id: string): PresentDescription {
+function describePresent(id: string): PresentDescription {
   const random = giftRandom(id, 'present', 'traits')
   const shape = random.pick(PRESENT_SHAPES)
   const pattern = random.chance(CODE_PATTERN_SHARE) ? random.pick(CODE_PATTERNS) : random.pick(PAPER_PATTERNS)
@@ -97,7 +97,7 @@ export function describePresent(id: string): PresentDescription {
   }
 }
 
-export function describeOrnament(id: string): OrnamentDescription {
+function describeOrnament(id: string): OrnamentDescription {
   const random = giftRandom(id, 'ornament', 'traits')
   const shape = random.pick(ORNAMENT_SHAPES)
   return {

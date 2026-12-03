@@ -67,7 +67,7 @@ export class SpriteCanvas {
   }
 }
 
-export interface SpriteRun {
+interface SpriteRun {
   x: number
   y: number
   width: number
@@ -75,7 +75,7 @@ export interface SpriteRun {
 }
 
 /** Horizontal runs of same-coloured pixels, for rendering a sprite as rectangles. */
-export function spriteRuns(sprite: Sprite): SpriteRun[] {
+function spriteRuns(sprite: Sprite): SpriteRun[] {
   const runs: SpriteRun[] = []
   for (let y = 0; y < sprite.height; y++) {
     let x = 0

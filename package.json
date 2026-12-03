@@ -26,7 +26,8 @@
     "test:nuxt": "vitest --project nuxt",
     "test:browser": "playwright test",
     "test:browser:ui": "playwright test --ui",
-    "test:browser:update": "docker run --rm -e CI=1 --network host -v $(pwd):/work/ -v /tmp/playwright-node-modules:/work/node_modules -w /work/ mcr.microsoft.com/playwright:v1.65.1-noble bash -c 'npm i -g pnpm@12.23.0 && pnpm i && pnpm playwright test --update-snapshots'"
+    "test:browser:update": "docker run --rm -e CI=1 --network host -v $(pwd):/work/ -v /tmp/playwright-node-modules:/work/node_modules -w /work/ mcr.microsoft.com/playwright:v1.65.1-noble bash -c 'npm i -g pnpm@12.23.0 && pnpm i && pnpm playwright test --update-snapshots'",
+    "knip": "knip"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.1",
@@ -40,7 +41,6 @@
     "@unveil/identity": "3.3.0",
     "beasties": "^0.5.7",
     "drizzle-orm": "0.45.4",
-    "lru-cache": "^11.5.4",
     "nuxt": "npm:nuxt-nightly@5x",
     "nuxt-auth-utils": "0.6.2",
     "nuxt-og-image": "^7.3.0",
@@ -60,6 +60,7 @@
     "drizzle-kit": "0.31.11",
     "eslint": "10.16.0",
     "happy-dom": "21.0.4",
+    "knip": "^5.88.1",
     "nano-staged": "1.0.2",
     "playwright-core": "1.65.2",
     "sharp": "0.35.6",

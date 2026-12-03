@@ -150,7 +150,7 @@ function priceOf(tier: { monthlyPriceInCents?: unknown } | null | undefined): nu
   return typeof price === 'number' && Number.isSafeInteger(price) && price >= 0 && price <= MAX_PRICE_IN_CENTS ? price : null
 }
 
-export interface CheckedSponsorship {
+interface CheckedSponsorship {
   /** The node ID, or null when it is missing, empty or too long to be one. */
   nodeId: string | null
   /** The sponsorship when it has a node ID, is active, and its recipient is a user or organisation with an ID, login and avatar. */
@@ -162,14 +162,14 @@ export interface CheckedSponsorship {
  * has one the viewer does not sponsor, and `found` when a sponsorship node came back, which the
  * node checks may still refuse.
  */
-export interface SponsorshipLookup {
+interface SponsorshipLookup {
   viewer: Account
   state: 'found' | 'none' | 'missing'
   sponsorship: CheckedSponsorship | null
 }
 
 /** Checks one sponsorship node GitHub gave, read with its recipient. */
-export function toViewerSponsorship(node: SponsorshipNode, sponsorable: SponsorableNode | null, { withPrice = false } = {}): CheckedSponsorship {
+function toViewerSponsorship(node: SponsorshipNode, sponsorable: SponsorableNode | null, { withPrice = false } = {}): CheckedSponsorship {
   const nodeId = typeof node.id === 'string' && node.id && node.id.length <= MAX_NODE_ID_LENGTH ? node.id : null
   const to = toAccount(sponsorable)
   if (!nodeId || node.isActive !== true || !to) {

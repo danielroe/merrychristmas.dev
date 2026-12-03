@@ -13,7 +13,7 @@ import { anonymousNonce, defaultPublishContext, publishAt } from './publish'
 import type { PublishContext } from './publish'
 import { resolveSenderAccount } from './sender-logins'
 
-export type GiftRow = typeof gifts.$inferSelect
+type GiftRow = typeof gifts.$inferSelect
 
 export function recipientOf(row: GiftRow): GiftParty {
   return { login: row.recipientLogin, type: row.recipientType, avatarUrl: row.recipientAvatarUrl }
@@ -29,14 +29,14 @@ export interface GiftView {
   customMessages: boolean
 }
 
-export const PRESETS_ONLY: GiftView = { customMessages: false }
+const PRESETS_ONLY: GiftView = { customMessages: false }
 
 function shownCustomMessage(row: GiftRow, view: GiftView): string | null {
   return view.customMessages && !row.customMessageHidden ? row.customMessage : null
 }
 
 /** The start of the UTC day, so public times cannot link gifts that appeared together. */
-export function placementDay(time: Date): string {
+function placementDay(time: Date): string {
   return `${time.toISOString().slice(0, 10)}T00:00:00.000Z`
 }
 
@@ -49,7 +49,7 @@ function isPublic(now: Date) {
  * its sponsorship started or whether it is new, and carries the day it became public. An ornament
  * whose stored message is not a known one is not shown.
  */
-export function toPublicGift(row: GiftRow, view: GiftView = PRESETS_ONLY): Gift | null {
+function toPublicGift(row: GiftRow, view: GiftView = PRESETS_ONLY): Gift | null {
   const placedAt = placementDay(row.anonymous ? row.publishAt : row.placedAt)
   if (row.kind === 'present') {
     return row.anonymous
@@ -71,7 +71,7 @@ function publicGifts(rows: GiftRow[], view: GiftView): Gift[] {
   return rows.map(row => toPublicGift(row, view)).filter((gift): gift is Gift => gift !== null)
 }
 
-export function toAccountGift(row: GiftRow, now: Date, view: GiftView = PRESETS_ONLY): AccountGift {
+function toAccountGift(row: GiftRow, now: Date, view: GiftView = PRESETS_ONLY): AccountGift {
   const message = row.message ?? ''
   const pending = row.publishAt > now
   return {
@@ -295,7 +295,7 @@ export async function publicGiftLogins(db: Database, senderId: number, candidate
   return [...found.values()].sort((a, b) => a.localeCompare(b))
 }
 
-export type ChangeResult = { ok: true, gift: AccountGift, changed: boolean } | { ok: false, reason: 'not-found' | 'locked' }
+type ChangeResult = { ok: true, gift: AccountGift, changed: boolean } | { ok: false, reason: 'not-found' | 'locked' }
 
 /**
  * Switches one of the sender's own gifts between open and anonymous. The switch gives it a new

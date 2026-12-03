@@ -5,7 +5,7 @@ import { fetchPackageRepository, RegistryError } from './npm'
 import type { PackageLookup } from './npm'
 import { parseGitHubRepository } from './repository'
 
-export const ECOSYSTEMS_ORIGIN = 'https://packages.ecosyste.ms'
+const ECOSYSTEMS_ORIGIN = 'https://packages.ecosyste.ms'
 
 /** ecosyste.ms serves requests whose user agent gives a contact address from its priority pool. */
 const ECOSYSTEMS_USER_AGENT = 'merrychristmas.dev (+https://merrychristmas.dev; mailto:daniel@roe.dev)'

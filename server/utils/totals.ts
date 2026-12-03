@@ -7,7 +7,7 @@ import { createTotalsHash, presentSourceKey } from './gift-id'
 import type { ViewerSponsorship } from './sponsorships'
 import { NEW_THIS_CHRISTMAS } from './sponsorships'
 
-export class TotalsError extends Error {
+class TotalsError extends Error {
   constructor() {
     super('A sponsorship could not be added to the totals.')
     this.name = 'TotalsError'

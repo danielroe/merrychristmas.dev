@@ -22,7 +22,7 @@ const UNGATED_COMPONENTS = new Set(['Home'])
 const RESULT_COMPONENT = 'Result'
 
 /** What a share image shows: one gift by its ID, one recipient's page by login, the open presents of one sender by login, or a scan card by its signed token. */
-export type OgImageSubject = { gift: string } | { sender: string } | { person: string } | { card: string }
+type OgImageSubject = { gift: string } | { sender: string } | { person: string } | { card: string }
 
 /**
  * The parameters a share image URL names. `undefined` when the URL is outside `/_og/` or is a

@@ -19,7 +19,7 @@ export function snapshotChanges(previous: TreeSnapshot, next: TreeSnapshot): Sna
   return { added, removed }
 }
 
-export interface VisitorGifts {
+interface VisitorGifts {
   /** The visitor's own gifts that are public now. `isNew` is whether a present's sponsorship is new this Christmas, when known. */
   shown: { id: string, kind: GiftKind, isNew?: boolean }[]
   /** Gifts the visitor removed or switched to another ID, each with whether it is a present counted as new this Christmas. */

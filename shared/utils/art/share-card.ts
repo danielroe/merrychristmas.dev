@@ -34,7 +34,7 @@ export function boldWidth(text: string): number {
 }
 
 /** A login set in the body face in bold, at `size` CSS pixels, broken into lines. */
-export interface FittedLogin {
+interface FittedLogin {
   size: number
   lines: string[]
 }
@@ -93,7 +93,7 @@ function nightImage(seed: number, clear?: { x: number, y: number, width: number,
   return artRenderer.sceneImage(scene, { x, y, width: COLUMNS * SKY_STEP, height: ROWS * SKY_STEP }, SKY_STEP, world ?? undefined)
 }
 
-export interface GiftCard {
+interface GiftCard {
   unit: number
   /** The night scene, drawn at `unit` CSS pixels per image pixel. */
   night: GiftImage
@@ -166,7 +166,7 @@ export function giftCard(gift: Gift, tagLine: string): GiftCard {
   }
 }
 
-export interface PersonCard {
+interface PersonCard {
   unit: number
   /** The night scene, drawn at `unit` CSS pixels per image pixel. */
   night: GiftImage
@@ -237,7 +237,7 @@ export function personCard(login: string, items: Gift[]): PersonCard {
 }
 
 /** A sample tree on the night scene, drawn at the size of a share image. */
-export interface SceneCard {
+interface SceneCard {
   unit: number
   scene: GiftImage
 }
@@ -269,7 +269,7 @@ export function resultCard(seed: string): SceneCard {
   return sampleCard(`og-result:${seed}`)
 }
 
-export interface PresentsCard {
+interface PresentsCard {
   unit: number
   night: GiftImage
   /** The presents in the pile, in the order to draw them. */

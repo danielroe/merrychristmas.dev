@@ -4,7 +4,7 @@ import type { Database } from '../database'
 
 /** How long a slot counts after its scan starts: the longest the scan's function can run. */
 export const SCAN_SLOT_MS = 300_000
-export const DEFAULT_MAX_SCANS = 20
+const DEFAULT_MAX_SCANS = 20
 /** Seconds a visitor is asked to wait when every slot is taken. */
 export const BUSY_RETRY_AFTER = 30
 

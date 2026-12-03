@@ -7,7 +7,7 @@ import { artRenderer } from './style'
 import { statRows } from './stats'
 import { DEFAULT_LOCALE } from './units'
 
-export interface TerminalTreeOptions {
+interface TerminalTreeOptions {
   /** Width of the output in columns. Defaults to 80. */
   columns?: number
   /** Truecolor half blocks when true (the default), plain characters when false. */

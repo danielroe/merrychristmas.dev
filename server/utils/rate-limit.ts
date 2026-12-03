@@ -3,7 +3,7 @@ import { createError } from 'nuxt/server'
 import { rateLimits } from '../database/schema'
 import type { Database } from './database'
 
-export const RATE_LIMITS = {
+const RATE_LIMITS = {
   /** Placing, changing and removing gifts. */
   mutation: { limit: 30, windowSeconds: 60 },
   /** Dependency scans, each up to several hundred GitHub calls. */
@@ -25,7 +25,7 @@ export const RATE_LIMITS = {
   decision: { limit: 10, windowSeconds: 3600 },
 } as const
 
-export type RateLimitBucket = keyof typeof RATE_LIMITS
+type RateLimitBucket = keyof typeof RATE_LIMITS
 
 /** Counts `cost` requests in a fixed window, and returns whether it is within the limit. */
 async function countInWindow(db: Database, bucket: RateLimitBucket, userId: number, cost: number, now: Date): Promise<{ allowed: boolean, retryAfter: number }> {

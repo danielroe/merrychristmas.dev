@@ -9,10 +9,10 @@ import type { Database } from '../database'
 import { GitHubRateLimitError } from '../github'
 import type { GitHubClient } from '../github'
 
-export const IDENTITY_CACHE_TTL = 7 * 24 * 60 * 60 * 1000
+const IDENTITY_CACHE_TTL = 7 * 24 * 60 * 60 * 1000
 const IDENTITY_CONCURRENCY = 4
 
-export type IdentityLabel = typeof accountIdentities.$inferSelect['label']
+type IdentityLabel = typeof accountIdentities.$inferSelect['label']
 
 async function classifyAccount(github: GitHubClient, login: string): Promise<IdentityLabel | null> {
   const [userResponse, eventsResponse] = await Promise.all([
@@ -30,7 +30,7 @@ async function classifyAccount(github: GitHubClient, login: string): Promise<Ide
   return classify(fromGitHub({ user, events })).classification
 }
 
-export interface IdentityCheckOptions {
+interface IdentityCheckOptions {
   now: Date
   /** Checked before each account; once false, the rest are skipped. */
   canContinue: () => boolean

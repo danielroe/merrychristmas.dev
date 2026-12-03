@@ -13,7 +13,7 @@ export interface GitHubOAuthApp {
 }
 
 /** The tokens GitHub answers an authorization-code exchange or a refresh-token grant with. */
-export interface GitHubTokenResponse {
+interface GitHubTokenResponse {
   access_token?: string
   expires_in?: number
   refresh_token?: string

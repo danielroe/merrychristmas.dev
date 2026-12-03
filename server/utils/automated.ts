@@ -12,7 +12,7 @@ export function isAutomated(account: { id: number, login: string }): boolean {
   return isAgent(account.id) || isBotLogin(account.login)
 }
 
-export interface AutomatedCheckOptions {
+interface AutomatedCheckOptions {
   now?: Date
   /** The most accounts whose activity is read, in the order given; any beyond it are left unread. */
   limit?: number

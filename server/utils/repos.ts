@@ -7,7 +7,7 @@ import type { GitHubClient } from './github'
  * The files read from the root of a repository. From each group, the first file the repository
  * has is read, so a repository with several npm lockfiles is read through the first of them.
  */
-export const MANIFEST_GROUPS = [
+const MANIFEST_GROUPS = [
   ['pnpm-lock.yaml', 'bun.lock', 'yarn.lock', 'package-lock.json'],
   ['package.json'],
   ['Cargo.lock'],
@@ -19,11 +19,11 @@ export const MANIFEST_GROUPS = [
   ['composer.json'],
 ]
 /** Larger files are not read through the API. Paste them instead. */
-export const MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+const MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 /** The most public repositories a search returns. */
-export const MAX_REPO_SEARCH_RESULTS = 20
+const MAX_REPO_SEARCH_RESULTS = 20
 /** The most repositories one page of `GET /api/account/repos` returns, which is also the most GitHub sends. */
-export const REPOS_PER_PAGE = 100
+const REPOS_PER_PAGE = 100
 
 interface RestRepo {
   name: string

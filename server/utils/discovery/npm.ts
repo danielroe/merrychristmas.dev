@@ -2,7 +2,7 @@ import { isPackageName } from '../../../shared/utils/account/validation'
 import { parseGitHubRepository } from './repository'
 import type { GitHubRepoRef } from './repository'
 
-export const NPM_REGISTRY_ORIGIN = 'https://registry.npmjs.org'
+const NPM_REGISTRY_ORIGIN = 'https://registry.npmjs.org'
 
 export class RegistryError extends Error {}
 

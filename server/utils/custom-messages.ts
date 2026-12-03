@@ -14,8 +14,8 @@ import { parseTotalsAllowlist } from './totals'
 export const DECISIONS_URL = 'https://ai-gateway.vercel.sh/v1/decisions'
 export const DECISION_MODEL = 'baseten/elephant-1'
 /** The least score a message needs to be accepted. */
-export const MIN_SCORE = 0.9
-export const MIN_ACCOUNT_AGE_DAYS = 30
+const MIN_SCORE = 0.9
+const MIN_ACCOUNT_AGE_DAYS = 30
 const DECISION_TIMEOUT_MS = 10_000
 
 const QUESTIONS = [

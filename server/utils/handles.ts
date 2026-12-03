@@ -9,18 +9,18 @@ import { lookupState } from './discovery/graphql'
 
 const DAY = 24 * 60 * 60 * 1000
 /** Handles older than this are looked up again when another gift is placed for the account. */
-export const HANDLE_REFRESH_AFTER = 7 * DAY
+const HANDLE_REFRESH_AFTER = 7 * DAY
 /** Handles older than this are not used in drafts, in case the account has passed to someone else. */
-export const HANDLE_MAX_AGE = 30 * DAY
+const HANDLE_MAX_AGE = 30 * DAY
 const LOOKUP_BATCH_SIZE = 50
 const LOOKUP_TIMEOUT_MS = 5000
 
-export interface Recipient {
+interface Recipient {
   id: number
   login: string
 }
 
-export interface Handles {
+interface Handles {
   bluesky?: string
   x?: string
   hasSponsorsListing?: boolean

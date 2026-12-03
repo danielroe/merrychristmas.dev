@@ -2,11 +2,11 @@ import type { RepoContributor, RepoStatus } from '../../../shared/utils/discover
 import type { GitHubClient } from '../github'
 import type { GitHubRepoRef } from './repository'
 
-export const ACTIVE_WEEKS = 52
+const ACTIVE_WEEKS = 52
 /** Waits between retries while GitHub computes statistics and responds with `202`. */
-export const STATS_RETRY_DELAYS = [1000, 2000, 4000, 8000]
+const STATS_RETRY_DELAYS = [1000, 2000, 4000, 8000]
 /** `stats/contributors` lists at most this many contributors for some repositories. */
-export const STATS_CONTRIBUTOR_CAP = 100
+const STATS_CONTRIBUTOR_CAP = 100
 
 const KNOWN_BOTS = new Set([
   'allcontributors',
@@ -35,7 +35,7 @@ interface StatsAuthor {
   type: string
 }
 
-export interface StatsEntry {
+interface StatsEntry {
   total: number
   weeks: { w: number, a: number, d: number, c: number }[]
   author: StatsAuthor | null
@@ -46,7 +46,7 @@ export interface CachedContributor extends RepoContributor {
   nodeId: string
 }
 
-export interface ContributorsResult {
+interface ContributorsResult {
   status: RepoStatus
   contributors: CachedContributor[]
   truncated: boolean
@@ -92,7 +92,7 @@ export function activeContributors(entries: StatsEntry[], now: Date): CachedCont
     .sort((a, b) => b.commits - a.commits || a.login.localeCompare(b.login))
 }
 
-export interface FetchContributorsOptions {
+interface FetchContributorsOptions {
   now: Date
   sleep: (ms: number) => Promise<void>
   /** Checked before each retry; once false, the repository is left pending. */

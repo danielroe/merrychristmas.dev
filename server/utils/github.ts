@@ -1,13 +1,13 @@
-export const GITHUB_API_ORIGIN = 'https://api.github.com'
+const GITHUB_API_ORIGIN = 'https://api.github.com'
 
 const PATH_SEGMENT = /^[\w.-]{1,100}$/
 const REDIRECT_STATUSES = new Set([301, 302, 307, 308])
 const MAX_REDIRECTS = 3
 
 /** Calls are not started once GitHub reports fewer than this many remaining. */
-export const DEFAULT_REST_RESERVE = 100
-export const DEFAULT_GRAPHQL_RESERVE = 50
-export const DEFAULT_SEARCH_RESERVE = 5
+const DEFAULT_REST_RESERVE = 100
+const DEFAULT_GRAPHQL_RESERVE = 50
+const DEFAULT_SEARCH_RESERVE = 5
 
 type GitHubResource = 'core' | 'graphql' | 'search'
 
@@ -61,7 +61,7 @@ export interface GitHubClient {
   readonly limits: Readonly<Record<GitHubResource, RateLimitState | null>>
 }
 
-export interface GitHubClientOptions {
+interface GitHubClientOptions {
   fetch?: typeof globalThis.fetch
   /**
    * Resolves a token once GitHub refuses the one given, or `null` when the sign-in is over. Asked
@@ -73,7 +73,7 @@ export interface GitHubClientOptions {
   searchReserve?: number
 }
 
-export function isPathSegment(segment: string): boolean {
+function isPathSegment(segment: string): boolean {
   return PATH_SEGMENT.test(segment) && segment !== '.' && segment !== '..'
 }
 

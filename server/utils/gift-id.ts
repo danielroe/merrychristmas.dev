@@ -1,7 +1,7 @@
 import { createError, useRuntimeConfig } from 'nuxt/server'
 import type { GiftKind } from '../../shared/types/gift'
 
-export const MIN_GIFT_ID_SECRET_LENGTH = 32
+const MIN_GIFT_ID_SECRET_LENGTH = 32
 
 const encoder = new TextEncoder()
 const keys = new Map<string, Promise<CryptoKey>>()

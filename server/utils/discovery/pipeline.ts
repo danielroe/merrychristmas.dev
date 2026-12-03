@@ -27,15 +27,15 @@ import { mergeHidden, readSponsoredAccounts, SPONSORED_WAIT_MS, withoutHiddenAcc
 import type { HiddenAccounts } from './sponsored'
 
 const DAY = 24 * 60 * 60 * 1000
-export const PACKAGE_CACHE_TTL = 7 * DAY
-export const REPO_CACHE_TTL = 14 * DAY
+const PACKAGE_CACHE_TTL = 7 * DAY
+const REPO_CACHE_TTL = 14 * DAY
 /** How long GitHub's own report that a repository or account is missing is shared. */
-export const MISSING_CACHE_TTL = DAY
-export const PROFILE_CACHE_TTL = DAY
-export const GITHUB_CONCURRENCY = 8
-export const REGISTRY_CONCURRENCY = 16
+const MISSING_CACHE_TTL = DAY
+const PROFILE_CACHE_TTL = DAY
+const GITHUB_CONCURRENCY = 8
+const REGISTRY_CONCURRENCY = 16
 
-export interface DiscoverOptions {
+interface DiscoverOptions {
   db: Database
   github: GitHubClient
   /** Used for the npm registry and ecosyste.ms. */
@@ -73,12 +73,12 @@ export interface DiscoverOptions {
 }
 
 /** How long a contributor waits for a full batch of Sponsors listing lookups before a partial batch is sent. */
-export const PROFILE_IDLE_MS = 2000
+const PROFILE_IDLE_MS = 2000
 /** The most partial batches of Sponsors listing lookups one scan sends, on top of its full batches. */
 export const MAX_PARTIAL_PROFILE_BATCHES = 5
 
 /** How often a running scan checks that a newer scan from its account has not replaced it. */
-export const LEASE_CHECK_MS = 3000
+const LEASE_CHECK_MS = 3000
 
 interface RepoGroup {
   key: string
@@ -104,7 +104,7 @@ interface Recorded {
   accounts: Map<string, NamedAccount>
 }
 
-export class ScanBudgetError extends Error {
+class ScanBudgetError extends Error {
   constructor(readonly reason: 'time-limit' | 'replaced' = 'time-limit') {
     super(reason === 'replaced' ? 'A newer scan replaced this one.' : 'The scan is out of time.')
     this.name = 'ScanBudgetError'
