@@ -125,6 +125,7 @@ test('has no header on the tree signed in, with the account controls on the canv
     const canvas = (await page.locator('.tree-view__canvas').boundingBox())!
     expect(canvas.y, `${label}: the canvas starts at the top`).toBe(0)
     const box = (await control.boundingBox())!
+    expect(await account(page).boundingBox(), `${label}: the toggle itself, with no surface around it`).toEqual(box)
     expect(box.y, `${label}: the control at the top of the canvas`).toBeGreaterThanOrEqual(canvas.y)
     expect(box.y + box.height, `${label}: the control at the top of the canvas`).toBeLessThanOrEqual(canvas.y + 80)
     expect(box.x + box.width, `${label}: the control on screen`).toBeLessThanOrEqual(viewport.width)
@@ -133,9 +134,8 @@ test('has no header on the tree signed in, with the account controls on the canv
     }
     const fit = await page.evaluate(() => window.__TREE_PERF__!.fit!)
     const place = (b: Box) => ({ ...b, x: canvas.x + b.x, y: canvas.y + b.y })
-    const surface = (await account(page).locator('.frame').first().boundingBox())!
-    expect(overlaps(surface, place(fit.star!)), `${label}: the controls clear of the star`).toBe(false)
-    expect(overlaps(surface, place(fit.trunk!)), `${label}: the controls clear of the trunk`).toBe(false)
+    expect(overlaps(box, place(fit.star!)), `${label}: the controls clear of the star`).toBe(false)
+    expect(overlaps(box, place(fit.trunk!)), `${label}: the controls clear of the trunk`).toBe(false)
     expect(await page.evaluate(() => document.documentElement.scrollWidth), label).toBeLessThanOrEqual(viewport.width)
 
     await page.keyboard.press('Tab')
@@ -196,14 +196,15 @@ test('puts the account control in the panel\'s top-right corner, on the row of M
       const intro = document.querySelector<HTMLElement>('.home__intro')!
       const box = intro.getBoundingClientRect()
       const inner = { x: box.left + intro.clientLeft, y: box.top + intro.clientTop, width: intro.clientWidth, height: intro.clientHeight }
-      const surface = document.querySelector('#account-controls > .frame')!
+      const toggle = document.querySelector<HTMLElement>('#account-controls summary')!
+      const wrapper = document.getElementById('account-controls')!
       const fit = window.__TREE_PERF__!.fit!
       const canvas = document.querySelector('.tree-view__canvas')!.getBoundingClientRect()
       const place = (b: { x: number, y: number, width: number, height: number }) => ({ ...b, x: canvas.left + b.x, y: canvas.top + b.y })
       return {
         inner,
-        surface: rect(surface.getBoundingClientRect()),
-        control: rect(surface.querySelector('a, summary')!.getBoundingClientRect()),
+        toggle: rect(toggle.getBoundingClientRect()),
+        wrapper: rect(wrapper.getBoundingClientRect()),
         greeting: texts('.home__greeting'),
         rest: texts('.home__for'),
         links: [...document.querySelectorAll('.home__links a')].map(a => rect(a.getBoundingClientRect())),
@@ -211,21 +212,22 @@ test('puts the account control in the panel\'s top-right corner, on the row of M
         trunk: place(fit.trunk!),
       }
     })
-    const { inner, surface, control: button } = read
-    expect(surface.x, `${label}: inside the panel's border`).toBeGreaterThanOrEqual(inner.x)
-    expect(surface.y, `${label}: inside the panel's border`).toBeGreaterThanOrEqual(inner.y)
-    expect(surface.x + surface.width, `${label}: inside the panel's border`).toBeLessThanOrEqual(inner.x + inner.width + 0.5)
-    expect(surface.y + surface.height, `${label}: inside the panel's border`).toBeLessThanOrEqual(inner.y + inner.height)
-    expect(inner.x + inner.width - (surface.x + surface.width), `${label}: in the right corner`).toBeLessThan(1)
-    expect(surface.y - inner.y, `${label}: in the top corner`).toBeLessThan(1)
+    const { inner, toggle: box, wrapper } = read
+    expect(wrapper, `${label}: the toggle itself, with no surface around it`).toEqual(box)
+    expect(box.x, `${label}: inside the panel's border`).toBeGreaterThanOrEqual(inner.x)
+    expect(box.y, `${label}: inside the panel's border`).toBeGreaterThanOrEqual(inner.y)
+    expect(box.x + box.width, `${label}: inside the panel's border`).toBeLessThanOrEqual(inner.x + inner.width + 0.5)
+    expect(box.y + box.height, `${label}: inside the panel's border`).toBeLessThanOrEqual(inner.y + inner.height)
+    expect(inner.x + inner.width - (box.x + box.width), `${label}: in the right corner`).toBeLessThan(1)
+    expect(box.y - inner.y, `${label}: in the top corner`).toBeLessThan(1)
     expect(new Set(read.greeting.map(r => Math.round(r.y))).size, `${label}: Merry Christmas on one line`).toBe(1)
     for (const r of read.greeting) {
-      expect(r.y < button.y + button.height && button.y < r.y + r.height, `${label}: on the row of Merry Christmas`).toBe(true)
+      expect(r.y < box.y + box.height && box.y < r.y + r.height, `${label}: on the row of Merry Christmas`).toBe(true)
     }
-    for (const [i, r] of [...read.greeting, ...read.rest].entries()) expect(overlaps(r, surface), `${label}: clear of the heading's text, part ${i}`).toBe(false)
-    for (const [i, r] of read.links.entries()) expect(overlaps(r, surface), `${label}: clear of link ${i}`).toBe(false)
-    expect(overlaps(read.star, surface), `${label}: clear of the star`).toBe(false)
-    expect(overlaps(read.trunk, surface), `${label}: clear of the trunk`).toBe(false)
+    for (const [i, r] of [...read.greeting, ...read.rest].entries()) expect(overlaps(r, box), `${label}: clear of the heading's text, part ${i}`).toBe(false)
+    for (const [i, r] of read.links.entries()) expect(overlaps(r, box), `${label}: clear of link ${i}`).toBe(false)
+    expect(overlaps(read.star, box), `${label}: clear of the star`).toBe(false)
+    expect(overlaps(read.trunk, box), `${label}: clear of the trunk`).toBe(false)
 
     await page.keyboard.press('Tab')
     await page.keyboard.press('Tab')
@@ -235,13 +237,11 @@ test('puts the account control in the panel\'s top-right corner, on the row of M
       const style = getComputedStyle(el)
       const reach = Number.parseFloat(style.outlineOffset) + Number.parseFloat(style.outlineWidth)
       const r = el.getBoundingClientRect()
-      const surface = document.querySelector<HTMLElement>('#account-controls > .frame')!
-      const s = surface.getBoundingClientRect()
-      const left = s.left + surface.clientLeft
-      const top = s.top + surface.clientTop
-      return el.matches(':focus-visible') && r.left - reach >= left && r.top - reach >= top && r.right + reach <= left + surface.clientWidth && r.bottom + reach <= top + surface.clientHeight
+      const panel = document.querySelector<HTMLElement>('.home__intro')!
+      const b = panel.getBoundingClientRect()
+      return el.matches(':focus-visible') && r.left - reach >= b.left && r.top - reach >= b.top && r.right + reach <= b.right && r.bottom + reach <= b.bottom
     })
-    expect(ring, `${label}: the focus ring inside the control's own surface`).toBe(true)
+    expect(ring, `${label}: the focus ring inside the panel's border`).toBe(true)
   }
 })
 
