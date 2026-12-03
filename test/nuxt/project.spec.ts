@@ -36,4 +36,17 @@ describe('a project\'s funding accounts', () => {
     const links = wrapper.findAll('a[href^="https://github.com/sponsors/"]').map(link => link.text())
     expect(links).toEqual(['Sponsor unknown-org on GitHub', 'Sponsor quiet-org on GitHub'])
   })
+
+  it('send a visitor who has not signed in to sign in, and the rest to GitHub Sponsors', async () => {
+    const people = [person('frosty-org', 9), person('quiet-org', 10, { acceptsGifts: false })]
+    const wrapper = await mountSuspended(ProjectItem, { route: '/discover?example=nuxt', props: { project, people, signedIn: false } })
+
+    const link = wrapper.findAll('a').find(candidate => candidate.attributes('aria-label') === 'Sign in to give a present to frosty-org')!
+    expect(link.text()).toBe('Give a present to frosty-org')
+    expect(link.attributes('href')).toBe('/auth/github?return=%2Fdiscover%3Fexample%3Dnuxt')
+    expect(wrapper.findAll('button')).toEqual([])
+
+    const links = wrapper.findAll('a[href^="https://github.com/sponsors/"]').map(candidate => candidate.text())
+    expect(links).toEqual(['Sponsor unknown-org on GitHub', 'Sponsor quiet-org on GitHub'])
+  })
 })

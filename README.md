@@ -60,6 +60,24 @@ pnpm db:generate
 > [!NOTE]
 > `/api/gifts`, `/api/gifts/:id` and `/api/senders/:login` will reflect a change at once, but `/api/tree` may be cached for up to 15 seconds.
 
+## Example scans
+
+`/discover` shows a visitor who has not signed in a few example scans, so they can see what a scan finds before they hand over a GitHub account. The examples are committed data, not live scans: nothing is looked up for a signed-out visitor.
+
+To refresh them, run the scan with your own GitHub token:
+
+```bash
+GITHUB_TOKEN=$(gh auth token) pnpm examples
+```
+
+Each example reads the lockfile and manifest at the root of a repository through GitHub, then runs the same scan a signed-in visitor would. The script writes `server/utils/discovery/example-scans.json`, which the server serves read-only, so commit it. Name slugs to scan only those, such as `pnpm examples flask`.
+
+The script runs under plain `node`: `scripts/ts-hooks.mjs`, registered with `--import`, resolves the app's extensionless imports and transpiles its TypeScript with the TypeScript already in `devDependencies`. There is no build step and no extra dependency.
+
+A run scans a few hundred repositories, and every lookup counts against your own GitHub rate limit, so it takes a few minutes. Set `PGLITE_DATA_DIR` to a directory to keep the package and repository cache between runs, and rerun a single slug if a scan stops on the limit.
+
+Accounts that have turned gifts off are filtered out when an example is served, from the live opt-out list, not when the file is written.
+
 ## Tree scene
 
 The tree, the gift list and the gift pages read the gift API from `/api`, but in development you can point it at generated fixtures if you want:

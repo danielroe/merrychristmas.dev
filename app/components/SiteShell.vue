@@ -30,6 +30,7 @@ const links = [
     class="site"
     :class="{ 'site--tree': onTree }"
   >
+    <TreeStatSprites />
     <a
       class="site__skip button button--primary"
       href="#main"

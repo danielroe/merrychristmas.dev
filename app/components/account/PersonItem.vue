@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { discoverSignInHref } from '#shared/utils/account/sign-in'
 import { avatarSources } from '#shared/utils/avatar'
 import { sponsorsUrl } from '#shared/utils/discovery/rank'
 import type { RankedPerson } from '#shared/utils/discovery/types'
@@ -16,11 +17,14 @@ const emit = defineEmits<{
 const MAX_REPOS_SHOWN = 3
 
 const id = useId()
+const route = useRoute()
 const give = inject(DISCOVER_GIVE, null)
 const open = ref(false)
 const hung = ref<{ id: string, anonymous: boolean } | null>(null)
 /** A present needs a known account that takes gifts and a way to open the giving dialog. */
 const canGive = computed(() => !!give && props.signedIn && props.person.acceptsGifts !== false)
+const signInTo = computed(() => discoverSignInHref(route.query.example))
+const canSignInToGive = computed(() => !props.signedIn && props.person.acceptsGifts !== false)
 const given = computed(() => give?.phaseOf(props.person.id) === 'placed')
 /** The recipient removed the present of the visitor's sponsorship, so it cannot be placed again. */
 const presentDeclined = computed(() => give?.presentDeclined(props.person.id) ?? false)
@@ -117,12 +121,21 @@ async function onHung(giftId: string, anonymous: boolean) {
             {{ given ? 'Your present' : 'Give a present' }}
           </button>
           <a
+            v-else-if="canSignInToGive"
+            class="button button--primary"
+            :href="signInTo"
+            :aria-label="`Sign in to give a present to ${person.login}`"
+          >
+            <TreeStatIcon icon="present" />
+            Give a present
+          </a>
+          <a
             v-else
             class="button"
             :href="sponsorsUrl(person.login)"
           >Sponsor {{ person.login }} on GitHub</a>
         </template>
-        <template v-if="signedIn && (canHang || ornament)">
+        <template v-if="canHang || (signedIn && ornament)">
           <button
             v-if="ornament?.state === 'declined'"
             type="button"
@@ -157,6 +170,15 @@ async function onHung(giftId: string, anonymous: boolean) {
             />
             Your ornament
           </NuxtLink>
+          <a
+            v-else-if="!signedIn"
+            class="button"
+            :href="signInTo"
+            :aria-label="`Sign in to hang an ornament for ${person.login}`"
+          >
+            <TreeStatIcon icon="ornament" />
+            Hang an ornament
+          </a>
           <button
             v-else
             type="button"

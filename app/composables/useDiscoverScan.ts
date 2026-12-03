@@ -1,4 +1,5 @@
 import type { ParsedPackage } from '#shared/utils/discovery/lockfile/types'
+import type { DiscoverExample } from '#shared/utils/discovery/examples'
 import { rankDiscovery } from '#shared/utils/discovery/rank'
 import type { DiscoverEvent, DiscoveryRanking, NamedAccount, ScannedRepo, SponsorProfile } from '#shared/utils/discovery/types'
 
@@ -10,6 +11,7 @@ export function useDiscoverScan() {
   const repoTotal = ref(0)
   const unresolved = ref<string[]>([])
   const repos = shallowRef<ScannedRepo[]>([])
+  const scanned = ref(0)
   const profiles = shallowRef(new Map<number, SponsorProfile>())
   const accounts = shallowRef(new Map<string, NamedAccount>())
   const finalRanking = shallowRef<DiscoveryRanking | null>(null)
@@ -28,6 +30,7 @@ export function useDiscoverScan() {
         break
       case 'repo':
         repos.value = [...repos.value, event.repo]
+        scanned.value = repos.value.length
         break
       case 'funding':
         repos.value = repos.value.map(repo => repo.repo === event.repo ? { ...repo, funding: event.funding } : repo)
@@ -60,19 +63,35 @@ export function useDiscoverScan() {
     }
   }
 
-  async function start(packages: ParsedPackage[]) {
+  function reset() {
     controller?.abort()
-    const current = new AbortController()
-    controller = current
-    state.value = 'scanning'
+    state.value = 'idle'
     repoTotal.value = 0
     unresolved.value = []
     repos.value = []
+    scanned.value = 0
     profiles.value = new Map()
     accounts.value = new Map()
     finalRanking.value = null
     stopped.value = null
     failure.value = null
+  }
+
+  /** Shows an example scan from `pnpm examples`, ranked as the scan that produced it was. */
+  function loadExample(example: DiscoverExample) {
+    reset()
+    state.value = 'done'
+    repoTotal.value = example.repoTotal
+    scanned.value = example.repoTotal
+    unresolved.value = [...example.unresolved]
+    finalRanking.value = example.ranking
+  }
+
+  async function start(packages: ParsedPackage[]) {
+    reset()
+    const current = new AbortController()
+    controller = current
+    state.value = 'scanning'
 
     try {
       // The scan streams, so a refresh inside it could not reach the browser: refresh first.
@@ -122,5 +141,5 @@ export function useDiscoverScan() {
 
   onScopeDispose(() => controller?.abort())
 
-  return { state, repoTotal, unresolved, repos, profiles, stopped, failure, ranking, start }
+  return { state, repoTotal, scanned, unresolved, repos, profiles, stopped, failure, ranking, start, loadExample, reset }
 }

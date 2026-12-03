@@ -21,12 +21,7 @@ const image = computed(() => artRenderer.statIcon(icon))
     aria-hidden="true"
     focusable="false"
   >
-    <path
-      v-for="path in image.paths"
-      :key="path.color"
-      :fill="path.color"
-      :d="path.d"
-    />
+    <use :href="`#tree-stat-${icon}`" />
   </svg>
 </template>
 

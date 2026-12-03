@@ -50,6 +50,36 @@ describe('the ornament action on a discovered person', () => {
   })
 })
 
+describe('the actions a visitor who has not signed in is offered', () => {
+  function signInLink(wrapper: VueWrapper, label: string) {
+    return wrapper.findAll('a').find(link => link.attributes('aria-label') === label)
+  }
+
+  it('leads to sign-in, and back to the example it started from', async () => {
+    const wrapper = await mountSuspended(PersonItem, { route: '/discover?example=nuxt', props: { person: { ...named, id: 7, hasSponsorsListing: true }, signedIn: false } })
+    const present = signInLink(wrapper, 'Sign in to give a present to frosty-org')!
+    expect(present.text()).toBe('Give a present')
+    expect(present.attributes('href')).toBe('/auth/github?return=%2Fdiscover%3Fexample%3Dnuxt')
+    expect(present.classes()).toContain('button--primary')
+    const ornament = signInLink(wrapper, 'Sign in to hang an ornament for frosty-org')!
+    expect(ornament.text()).toBe('Hang an ornament')
+    expect(ornament.attributes('href')).toBe('/auth/github?return=%2Fdiscover%3Fexample%3Dnuxt')
+    expect(wrapper.find('a[href^="https://github.com/sponsors/"]').exists()).toBe(false)
+  })
+
+  it('offers no ornament, and no sign-in for one, to an account whose ID is unknown', async () => {
+    const wrapper = await mountSuspended(PersonItem, { props: { person: named, signedIn: false } })
+    expect(signInLink(wrapper, 'Sign in to hang an ornament for frosty-org')).toBeUndefined()
+    expect(wrapper.findAll('button')).toEqual([])
+  })
+
+  it('offers no present to an account that takes no gifts', async () => {
+    const wrapper = await mountSuspended(PersonItem, { props: { person: { ...named, id: 7, hasSponsorsListing: true, acceptsGifts: false }, signedIn: false } })
+    expect(signInLink(wrapper, 'Sign in to give a present to frosty-org')).toBeUndefined()
+    expect(wrapper.find('a[href="https://github.com/sponsors/frosty-org"]').text()).toBe('Sponsor frosty-org on GitHub')
+  })
+})
+
 describe('the present action on a discovered person', () => {
   function mountGiving(person: RankedPerson, phase: GivePhase | null = null, declined = false) {
     const opened: GiveRecipient[] = []

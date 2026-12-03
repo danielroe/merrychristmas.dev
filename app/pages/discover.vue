@@ -5,6 +5,7 @@ import { selectPackages } from '#shared/utils/discovery/lockfile/select'
 import type { ManifestFormat, ParsedPackage } from '#shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '#shared/utils/discovery/types'
 import type { DiscoverParseRequest, ManifestSummary } from '~/composables/useDiscoverParser'
+import type { DiscoverExample } from '#shared/utils/discovery/examples'
 import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
 import type { GiveRecipient } from '~/composables/useDiscoverGive'
 
@@ -56,14 +57,48 @@ const shownPeople = ref(PAGE_SIZE)
 const scanSource = ref('')
 
 const scan = useDiscoverScan()
-const step = computed<'choose' | 'people'>(() => route.query.step === 'people' ? 'people' : 'choose')
+const exampleSlug = computed(() => typeof route.query.example === 'string' ? route.query.example : '')
+const examples = useDiscoverExamples({ slug: exampleSlug, signedOut: () => !loggedIn.value, firstPage: PAGE_SIZE })
+/** An example scan stands in for the people step, so a sign-in returns the visitor to it. */
+const step = computed<'choose' | 'people'>(() => route.query.step === 'people' || (loggedIn.value && !!exampleSlug.value) ? 'people' : 'choose')
 const hasScan = computed(() => scan.state.value !== 'idle')
+const showResults = computed(() => loggedIn.value ? step.value === 'people' : !!exampleSlug.value)
+const examplePackages = computed(() => examples.example.value?.packages ?? null)
+/** The counts of the whole sample, when the ranking in hand is only its first page. */
+const exampleTotals = computed(() => examples.example.value?.totals ?? null)
+const packageCount = computed(() => examplePackages.value?.total ?? packages.value.length)
+const packageDirect = computed(() => examplePackages.value?.direct ?? directCount.value)
+const exampleNote = computed(() => {
+  const example = examples.example.value
+  if (!example) return ''
+  const note = `A sample scan of ${example.source}, run on ${formatDate(example.scannedAt)}, covering ${example.packages.total} of its packages.`
+  return loggedIn.value ? note : `${note} Sign in to scan your own dependencies.`
+})
 const resumeRepo = computed(() => typeof route.query.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(route.query.repo) ? route.query.repo : '')
 const peopleStepNote = computed(() => scan.state.value === 'scanning'
   ? 'Scanning…'
   : scan.state.value === 'done' ? 'Results ready' : scan.state.value === 'failed' ? 'Stopped' : '')
 const chooseHeading = useTemplateRef<HTMLElement>('chooseHeading')
 const peopleHeading = useTemplateRef<HTMLElement>('peopleHeading')
+const samplesHeading = useTemplateRef<HTMLElement>('samplesHeading')
+const samplesButton = useTemplateRef<HTMLButtonElement>('samplesButton')
+/** The sample scans are open, which the address asks for with `?samples` or with an example. */
+const samplesOpen = computed(() => route.query.samples !== undefined || !!exampleSlug.value)
+const sampleStep = computed<'choose' | 'people'>(() => exampleSlug.value ? 'people' : 'choose')
+
+watch([samplesOpen, sampleStep], async ([open, sample]) => {
+  if (route.name !== 'discover') {
+    return
+  }
+  await nextTick()
+  if (!open) {
+    samplesButton.value?.focus()
+  }
+  else {
+    const heading = sample === 'people' ? peopleHeading.value : samplesHeading.value
+    heading?.focus()
+  }
+})
 
 watch(step, async (next) => {
   if (route.name !== 'discover') {
@@ -159,15 +194,16 @@ const manifestNames = computed(() => [...new Set(manifests.value.map(m => MANIFE
 const foundPeople = computed(() => scan.ranking.value.people.filter(person => person.listed))
 const listedPeople = computed(() => ended.value ? foundPeople.value : [])
 const listedProjects = computed(() => ended.value ? scan.ranking.value.projects : [])
-const scannedCount = computed(() => scan.repos.value.length)
+const scannedCount = computed(() => scan.scanned.value)
 const settledSummary = computed(() => {
-  const people = listedPeople.value
+  const totals = exampleTotals.value
+  const people = totals?.listed ?? listedPeople.value.length
+  if (people === 0) return ''
   const behind = scanSource.value.includes('/') ? scanSource.value : 'these packages'
-  const who = people.length === 1 ? `1 person stands behind ${behind}` : `${people.length} people stand behind ${behind}`
-  const sponsorable = people.filter(person => person.hasSponsorsListing).length
-  if (people.length === 0) return ''
+  const who = people === 1 ? `1 person stands behind ${behind}` : `${people} people stand behind ${behind}`
+  const sponsorable = totals?.sponsorable ?? listedPeople.value.filter(person => person.hasSponsorsListing).length
   if (sponsorable === 0) return `${who}. None of them can be sponsored yet, but each can have an ornament.`
-  return `${who}, and ${sponsorable === people.length ? (people.length === 1 ? 'they' : 'all of them') : sponsorable} can be sponsored.`
+  return `${who}, and ${sponsorable === people ? (people === 1 ? 'they' : 'all of them') : sponsorable} can be sponsored.`
 })
 /** Nothing was found before the scan failed, so there are no results to show. */
 const failedEmpty = computed(() => scan.state.value === 'failed' && scannedCount.value === 0)
@@ -208,7 +244,7 @@ function count(n: number, one: string, many: string) {
 }
 
 function finishedMessage() {
-  const people = count(scan.ranking.value.people.filter(p => p.listed).length, 'person', 'people')
+  const people = count(exampleTotals.value?.listed ?? scan.ranking.value.people.filter(p => p.listed).length, 'person', 'people')
   const projects = count(scan.ranking.value.projects.length, 'project', 'projects')
   return scan.stopped.value || scan.state.value === 'failed'
     ? `The scan stopped early. ${people} and ${projects} found so far.`
@@ -245,6 +281,88 @@ async function goToChoose() {
   const query: LocationQuery = { ...current.query }
   delete query.step
   delete query.repo
+  delete query.give
+  delete query.example
+  await router.push({ path: current.path, query, hash: current.hash })
+}
+
+/** Shows an example scan, as the scan that produced it left it. */
+function showExample(example: DiscoverExample) {
+  scan.loadExample(example)
+  if (loggedIn.value) {
+    give.loadSponsorships()
+  }
+  manifests.value = []
+  packages.value = []
+  scanSource.value = example.source
+  shownPeople.value = PAGE_SIZE
+  message.value = finishedMessage()
+}
+
+/** Shows the sample the address names, as the scan that produced it left it, or lets the last one go. */
+function applyExample() {
+  const example = examples.example.value
+  if (example && example.slug === exampleSlug.value) {
+    showExample(example)
+  }
+  else {
+    scan.reset()
+  }
+}
+
+if (import.meta.client) {
+  applyExample()
+}
+
+// The server renders the sample too, so the page does not arrive short and then grow.
+onServerPrefetch(async () => {
+  await examples.ready.catch(() => {})
+  applyExample()
+})
+
+watch([examples.example, exampleSlug], applyExample)
+
+/**
+ * Reads the rest of the sample once the page is up: the payload carries only its first page, so a
+ * shared link stays small and the first paint does not wait for the whole ranking.
+ */
+async function fillExample() {
+  if (!examples.example.value?.totals) {
+    return
+  }
+  const whole = await examples.loadFull().catch(() => null)
+  if (whole && whole.slug === exampleSlug.value) {
+    showExample(whole)
+  }
+}
+
+onMounted(fillExample)
+watch(examples.example, fillExample)
+
+async function chooseExample(slug: string) {
+  const current = router.currentRoute.value
+  if (current.query.example === slug) return
+  await router.push({ path: current.path, query: { ...current.query, example: slug }, hash: current.hash })
+}
+
+async function openSamples() {
+  const current = router.currentRoute.value
+  await router.push({ path: current.path, query: { ...current.query, samples: '1' }, hash: current.hash })
+}
+
+async function backToSamples() {
+  const current = router.currentRoute.value
+  const query: LocationQuery = { ...current.query }
+  delete query.example
+  query.samples = '1'
+  await router.push({ path: current.path, query, hash: current.hash })
+}
+
+async function closeSamples() {
+  const current = router.currentRoute.value
+  const query: LocationQuery = { ...current.query }
+  delete query.example
+  delete query.samples
   delete query.give
   await router.push({ path: current.path, query, hash: current.hash })
 }
@@ -331,7 +449,7 @@ async function startScan() {
 }
 
 watch(() => scan.state.value, (state) => {
-  if (state === 'failed' && scan.repos.value.length === 0) {
+  if (state === 'failed' && scan.scanned.value === 0) {
     message.value = scan.failure.value ?? 'The scan failed.'
     if (step.value === 'choose') announce(message.value)
     return
@@ -360,6 +478,11 @@ function announceHung(login: string, _id: string, anonymous: boolean) {
 function formatTime(iso: string | null) {
   return iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : null
 }
+
+function formatDate(iso: string) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(date)
+}
 </script>
 
 <template>
@@ -379,7 +502,7 @@ function formatTime(iso: string | null) {
       </p>
     </header>
 
-    <template v-if="!loggedIn">
+    <template v-if="!loggedIn && !samplesOpen">
       <ol
         class="how frame"
         aria-label="How it works"
@@ -406,13 +529,114 @@ function formatTime(iso: string | null) {
           <span>Sponsor one on GitHub for a present under the tree, or hang a free thank-you ornament.</span>
         </li>
       </ol>
-      <AccountSignIn
-        reason="Sign in to scan your dependencies. Lookups use your own GitHub account, so they count against your GitHub rate limit, not anyone else's."
-        :failed="route.query.signin === 'failed'"
-      />
+
+      <div class="start">
+        <AccountSignIn
+          reason="Sign in to scan your dependencies. Lookups use your own GitHub account, so they count against your GitHub rate limit, not anyone else's."
+          :failed="route.query.signin === 'failed'"
+        />
+        <section
+          class="start__samples frame"
+          aria-labelledby="samples-intro-heading"
+        >
+          <h2 id="samples-intro-heading">
+            See what a scan looks like
+          </h2>
+          <p>Pick a project to see the people behind its dependencies.</p>
+          <p>
+            <button
+              ref="samplesButton"
+              type="button"
+              class="button button--primary"
+              @click="openSamples"
+            >
+              See sample scans
+            </button>
+          </p>
+          <p class="hint noscript-note">
+            The sample scans open in your browser, so this button needs JavaScript.
+          </p>
+        </section>
+      </div>
     </template>
 
-    <template v-else>
+    <template v-if="!loggedIn && samplesOpen">
+      <nav
+        class="steps steps--samples"
+        aria-label="Progress"
+      >
+        <ol>
+          <li :aria-current="sampleStep === 'choose' ? 'step' : undefined">
+            <button
+              v-if="sampleStep === 'people'"
+              type="button"
+              class="step"
+              @click="backToSamples"
+            >
+              <span
+                class="step__number"
+                aria-hidden="true"
+              >1</span>
+              <span class="step__label">Choose a sample scan</span>
+            </button>
+            <span
+              v-else
+              class="step"
+            >
+              <span
+                class="step__number"
+                aria-hidden="true"
+              >1</span>
+              <span class="step__label">Choose a sample scan</span>
+            </span>
+          </li>
+          <li :aria-current="sampleStep === 'people' ? 'step' : undefined">
+            <span
+              class="step"
+              :class="{ 'step--todo': sampleStep === 'choose' }"
+            >
+              <span
+                class="step__number"
+                aria-hidden="true"
+              >2</span>
+              <span class="step__label">The people behind it</span>
+            </span>
+          </li>
+        </ol>
+        <button
+          type="button"
+          class="button"
+          @click="closeSamples"
+        >
+          Back to sign in
+        </button>
+      </nav>
+
+      <section
+        v-if="sampleStep === 'choose'"
+        class="step-panel samples"
+        aria-labelledby="samples-heading"
+      >
+        <h2
+          id="samples-heading"
+          ref="samplesHeading"
+          tabindex="-1"
+        >
+          Choose a sample scan
+        </h2>
+        <p class="hint">
+          Each is a real scan, run once, so you can look around before you sign in.
+        </p>
+        <DiscoverExamples
+          :examples="examples.list.value"
+          :pending="examples.listPending.value"
+          :error="examples.listError.value"
+          @choose="chooseExample"
+        />
+      </section>
+    </template>
+
+    <template v-if="loggedIn">
       <nav
         class="steps"
         aria-label="Progress"
@@ -593,9 +817,10 @@ function formatTime(iso: string | null) {
           </section>
         </div>
       </section>
+    </template>
 
+    <template v-if="showResults">
       <section
-        v-else
         class="results step-panel"
         aria-labelledby="results-heading"
       >
@@ -608,6 +833,7 @@ function formatTime(iso: string | null) {
             The people behind it
           </h2>
           <button
+            v-if="loggedIn"
             type="button"
             class="button"
             @click="goToChoose"
@@ -615,7 +841,29 @@ function formatTime(iso: string | null) {
             Scan something else
           </button>
         </div>
-        <template v-if="!hasScan">
+        <p
+          v-if="exampleNote"
+          class="example-note frame"
+        >
+          {{ exampleNote }}
+        </p>
+        <p
+          v-if="exampleSlug && examples.exampleError.value"
+          class="status frame error"
+          role="alert"
+        >
+          {{ examples.exampleError.value }}
+        </p>
+        <template v-if="!hasScan && exampleSlug">
+          <p
+            v-if="!examples.exampleError.value"
+            class="status frame"
+            role="status"
+          >
+            Loading the sample scan…
+          </p>
+        </template>
+        <template v-else-if="!hasScan">
           <div class="empty frame">
             <TreeStatIcon
               icon="light"
@@ -708,7 +956,7 @@ function formatTime(iso: string | null) {
             </p>
             <div class="progress__packages">
               <p>
-                {{ count(packages.length, 'package', 'packages') }}, {{ directCount }} of them direct {{ directCount === 1 ? 'dependency' : 'dependencies' }}.
+                {{ count(packageCount, 'package', 'packages') }}, {{ packageDirect }} of them direct {{ packageDirect === 1 ? 'dependency' : 'dependencies' }}.
                 <template v-if="packages.length > MAX_SCAN_PACKAGES">
                   A scan covers up to {{ MAX_SCAN_PACKAGES }} packages, so only the first {{ MAX_SCAN_PACKAGES }} are scanned, direct dependencies first.
                 </template>
@@ -822,6 +1070,7 @@ function formatTime(iso: string | null) {
         </template>
       </section>
     </template>
+
     <p
       class="visually-hidden"
       aria-live="polite"
@@ -870,6 +1119,36 @@ section > * {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.steps--samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.steps--samples > ol {
+  flex: 1 1 20rem;
+}
+
+.start {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
+
+.start__samples {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  justify-items: start;
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+
+.start__samples h2 {
+  font-size: 2rem;
 }
 
 .steps li {
@@ -1088,6 +1367,12 @@ input[type='file']::file-selector-button {
   gap: 1rem;
   align-items: center;
   justify-content: space-between;
+}
+
+.example-note {
+  max-width: 80ch;
+  padding: 0.5rem 1rem;
+  color: var(--color-text-soft);
 }
 
 .empty__body {

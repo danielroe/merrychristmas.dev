@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { discoverSignInHref } from '#shared/utils/account/sign-in'
 import { sponsorsUrl } from '#shared/utils/discovery/rank'
 import type { RankedPerson, RankedProject } from '#shared/utils/discovery/types'
 import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
@@ -14,18 +15,21 @@ const emit = defineEmits<{
 }>()
 
 const id = useId()
+const route = useRoute()
 const showOthers = ref(false)
 const give = inject(DISCOVER_GIVE, null)
 
 /**
- * Each account the project names, with the person to give a present to through the dialog, when
- * the row can offer one.
+ * Each account the project names, with the person to give a present to through the dialog, or the
+ * sign-in link that returns to this example, when the row can offer one.
  */
 const named = computed(() => props.project.sponsorLogins.map((login) => {
   const person = props.people.find(p => p.login.toLowerCase() === login.toLowerCase())
   const giftable = give && props.signedIn && person && person.id !== null && person.hasSponsorsListing && person.acceptsGifts !== false ? person : null
-  return { login, giftable }
+  const signIn = !props.signedIn && !!person && person.id !== null && person.hasSponsorsListing && person.acceptsGifts !== false
+  return { login, giftable, signIn }
 }))
+const signInTo = computed(() => discoverSignInHref(route.query.example))
 
 function openGive(person: RankedPerson, event: MouseEvent) {
   give?.open({ id: person.id!, login: person.login, type: person.type, avatarUrl: person.avatarUrl }, event.currentTarget as HTMLElement)
@@ -94,6 +98,10 @@ function platformName(platform: string) {
         >
           Give a present to {{ account.login }}
         </button><a
+          v-else-if="account.signIn"
+          :href="signInTo"
+          :aria-label="`Sign in to give a present to ${account.login}`"
+        >Give a present to {{ account.login }}</a><a
           v-else
           :href="sponsorsUrl(account.login)"
         >Sponsor {{ account.login }} on GitHub</a>, named by the project
@@ -132,13 +140,15 @@ function platformName(platform: string) {
           :id="`${id}-others`"
           class="others"
         >
-          <AccountPersonItem
-            v-for="person in others"
-            :key="person.login"
-            :person="person"
-            :signed-in="signedIn"
-            @hung="(login, giftId, anonymous) => emit('hung', login, giftId, anonymous)"
-          />
+          <template v-if="showOthers">
+            <AccountPersonItem
+              v-for="person in others"
+              :key="person.login"
+              :person="person"
+              :signed-in="signedIn"
+              @hung="(login, giftId, anonymous) => emit('hung', login, giftId, anonymous)"
+            />
+          </template>
         </ul>
       </template>
     </template>
