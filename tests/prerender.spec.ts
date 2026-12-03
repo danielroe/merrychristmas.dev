@@ -48,13 +48,12 @@ test.afterAll(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-function read(path: string) {
-  return readFileSync(join(dir, 'output', path), 'utf8')
+function readFrom(root: string, path: string) {
+  return readFileSync(join(root, 'output', path), 'utf8')
 }
 
-/** The Vercel routes, from the artefact a deployment reads. */
-function routes(): Route[] {
-  return (JSON.parse(read('config.json')) as { routes: Route[] }).routes
+function routesIn(root: string): Route[] {
+  return (JSON.parse(readFrom(root, 'config.json')) as { routes: Route[] }).routes
 }
 
 /** The home page's terminal rule, found rather than assumed to be first. */
@@ -62,6 +61,16 @@ function terminalRule(all: Route[]): Route {
   const rule = all.find(route => route.src === '^/$' && route.has?.some(item => item.key === 'user-agent'))
   expect(rule, 'the home page has a terminal rule').toBeTruthy()
   return rule!
+}
+
+/** The rule's index, and the filesystem route it has to come before. */
+function rulePosition(root: string) {
+  const all = routesIn(root)
+  const rule = terminalRule(all)
+  const filesystem = all.findIndex(route => route.handle === 'filesystem')
+  expect(filesystem, 'the filesystem route is in the routes').toBeGreaterThanOrEqual(0)
+  expect(all.indexOf(rule), 'the terminal rule is ahead of the filesystem').toBeLessThan(filesystem)
+  return rule
 }
 
 function matches(rule: Route, headers: Headers, full: boolean) {
@@ -113,8 +122,12 @@ const CLIENTS: [string, Record<string, string>][] = [
 ]
 
 test('prerenders the home page without an account, with the session secret in the build environment', () => {
-  const html = read('static/index.html')
-  const payload = read('static/_payload.json')
+  expectStaticHome(dir)
+})
+
+function expectStaticHome(root: string) {
+  const html = readFrom(root, 'static/index.html')
+  const payload = readFrom(root, 'static/_payload.json')
   for (const [file, content] of [['static/index.html', html], ['static/_payload.json', payload]] as const) {
     expect(content, file).not.toContain('alice')
     expect(content, file).not.toContain('avatars.githubusercontent.com')
@@ -124,27 +137,31 @@ test('prerenders the home page without an account, with the session secret in th
   expect(html).not.toMatch(/"login":"/)
   expect(html).toContain('prerenderedAt')
   expect(html).toContain('<h1')
-})
+}
 
 test('sends exactly the command-line clients to the server function', () => {
-  const all = routes()
-  const rule = terminalRule(all)
-  const filesystem = all.findIndex(route => route.handle === 'filesystem')
-  expect(filesystem, 'the filesystem route is in the routes').toBeGreaterThanOrEqual(0)
-  expect(all.indexOf(rule), 'the terminal rule is ahead of the filesystem').toBeLessThan(filesystem)
+  expectRuleAgrees(dir)
+})
+
+function expectRuleAgrees(root: string) {
+  const rule = rulePosition(root)
   for (const [name, headers] of CLIENTS) {
     const expected = isCommandLineClient(new Headers(headers))
     expect(matches(rule, new Headers(headers), false), `${name}, searched`).toBe(expected)
     expect(matches(rule, new Headers(headers), true), `${name}, full match`).toBe(expected)
   }
-})
+}
 
 test('names a function that the deployment has', () => {
-  const dest = terminalRule(routes()).dest
+  expectRuleFunction(dir)
+})
+
+function expectRuleFunction(root: string) {
+  const dest = rulePosition(root).dest
   expect(dest, 'the rule has a destination').toBeTruthy()
   const name = dest!.replace(/^\//, '')
-  expect(existsSync(join(dir, 'output', 'functions', `${name}.func`)), `${dest} is a function`).toBe(true)
-})
+  expect(existsSync(join(root, 'output', 'functions', `${name}.func`)), `${dest} is a function`).toBe(true)
+}
 
 test('prerenders the home page only with VERCEL', async () => {
   const env = { ...process.env }
@@ -170,6 +187,28 @@ test('fails the Vercel build when the prerender cannot read the tree stats', asy
     expect(failure!.code, failure!.stderr).not.toBe(0)
     expect(failure!.stderr).toContain('NUXT_B1024')
     expect(failure!.stderr).toContain('/tree/stats')
+  }
+  finally {
+    rmSync(out, { recursive: true, force: true })
+  }
+})
+
+test('builds the same artefact when VERCEL enables the prerender', async () => {
+  test.setTimeout(300_000)
+  const out = mkdtempSync(join(tmpdir(), 'merrychristmas-prerender-vercel-'))
+  try {
+    await buildApp(out, {
+      VERCEL: '1',
+      NITRO_PRESET: 'vercel',
+      NUXT_FIXTURES: '1',
+      NUXT_PUBLIC_GIFTS_API_BASE: '/_fixtures/api/small',
+      NUXT_APP_SECRET: APP_SECRET,
+      NUXT_GIFT_ID_SECRET: GIFT_SECRET,
+      ...OAUTH,
+    })
+    expectStaticHome(out)
+    expectRuleAgrees(out)
+    expectRuleFunction(out)
   }
   finally {
     rmSync(out, { recursive: true, force: true })

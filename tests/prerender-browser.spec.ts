@@ -294,9 +294,19 @@ test('forgets the account when the visitor signs out', async ({ browser }) => {
   const context = await contextFor(browser, { signedIn: true, cached: true })
   const page = await context.newPage()
   await loaded(page)
+  let releaseSession!: () => void
+  const sessionHeld = new Promise<void>((resolve) => {
+    releaseSession = resolve
+  })
+  await page.route('**/api/_auth/session*', async (route) => {
+    await sessionHeld
+    await route.continue()
+  })
   await account(page).locator('summary').click()
   await account(page).getByRole('button', { name: 'Sign out' }).click()
   await page.waitForURL(/\/$/)
+  expect(await page.evaluate(() => localStorage.getItem('mc:account')), 'cleared on submit, before the session loads').toBeNull()
+  releaseSession()
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('mc:account'))).toBeNull()
   await expect(account(page)).toBeHidden()
