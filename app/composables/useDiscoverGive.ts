@@ -97,6 +97,8 @@ export function useDiscoverGive() {
   /** Placements the server accepted from here, by sponsorship, each with how many lookups had started by then. */
   const accepted = shallowRef(new Map<string, { request: PlaceRequest, reads: number }>())
   let readsStarted = 0
+  let listsStarted = 0
+  let listShown = 0
   /** The latest lookup of each recipient, and how many lookups had started when it did. */
   const latest = new Map<number, { read: number, row: AccountSponsorship | null }>()
   /** Recipients placed for since the last reconciliation. */
@@ -127,10 +129,13 @@ export function useDiscoverGive() {
   }
 
   async function readList() {
+    const started = ++listsStarted
     const list = await $fetch<AccountSponsorship[]>('/api/account/sponsorships', {
       retry: 0,
       ...trackSponsorshipsRead(lastRead),
     })
+    if (started < listShown) return list
+    listShown = started
     // The list lags behind a lookup, so the last lookup of each recipient is kept over it.
     const rows = [...latest].reduce(
       (rows, [recipientId, found]) => placeRow(rows, recipientId, found.row),
@@ -138,7 +143,11 @@ export function useDiscoverGive() {
     )
     sponsorships.value = rows
     cached.data.value = rows
-    return rows
+    return list
+  }
+
+  async function findListed(recipient: GiveRecipient) {
+    return (await readList()).find(s => s.recipientId === recipient.id) ?? null
   }
 
   async function lookUp(recipient: GiveRecipient) {
@@ -154,7 +163,10 @@ export function useDiscoverGive() {
     catch (error) {
       if (statusOf(error) !== 404) throw error
       // GitHub has no account by the login the row showed; the list gives the account's current one.
-      found = (await readList()).find(s => s.recipientId === recipient.id) ?? null
+      found = await findListed(recipient)
+    }
+    if (found && found.recipientId !== recipient.id) {
+      found = await findListed(recipient)
     }
     if (read < (latest.get(recipient.id)?.read ?? 0)) return
     latest.set(recipient.id, { read, row: found })

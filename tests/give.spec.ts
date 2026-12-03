@@ -536,6 +536,78 @@ test('reads the list once when GitHub has no account by the login the row showed
   expect(listReads).toBe(1)
 })
 
+test('does not take a sponsorship of the account that now has the recipient\'s login', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9607, login: 'give-reused', type: 'User' })
+    world.codes['give-reused'] = 'give-reused'
+    world.sponsorships['give-reused'] = [{ id: 'S_kwDOReusedOrg1', createdAt: '2025-01-01T00:00:00Z', to: 'tiny-org' }]
+  })
+  await signIn(page, 'give-reused')
+  await expect(page.getByRole('region', { name: 'Your presents' }).getByText('tiny-org').first()).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
+  await page.getByRole('link', { name: 'Discover' }).first().click()
+  const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
+  await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
+  await page.getByRole('button', { name: 'Scan the file' }).click()
+  await expect(page.getByRole('main').getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
+  await page.mouse.move(5, 5)
+  await page.route(isLookup, route => route.fulfill({ json: rowFor('0123456789abcdef0123', 'maintainer-one', 3001, 2026) }))
+  const listed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/account/sponsorships' && response.request().method() === 'GET', { timeout: 15_000 })
+
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  const dialog = page.getByRole('dialog')
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' }).click()
+  await (await popup).close()
+  await listed
+  await expect(dialog.getByRole('status')).toHaveText(/^Waiting for your sponsorship of maintainer-one/)
+  await expect.poll(() => cachedSponsorshipLogins(page)).toEqual(['tiny-org'])
+})
+
+test('keeps a newer read of the list over an older one that answers later', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9608, login: 'give-order', type: 'User' })
+    world.codes['give-order'] = 'give-order'
+    world.sponsorships['give-order'] = [{ id: 'S_kwDOOrderOrg01', createdAt: '2025-01-01T00:00:00Z', to: 'tiny-org' }]
+  })
+  await pasted(page, 'give-order')
+  await page.route(isLookup, route => route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ statusCode: 404, message: 'GitHub has no account by that login.' }) }))
+  let releaseOlder = () => {}
+  const older = new Promise<void>((resolve) => {
+    releaseOlder = resolve
+  })
+  let listReads = 0
+  await page.route('**/api/account/sponsorships', async (route) => {
+    if (++listReads > 1) return await route.fallback()
+    await older
+    await route.fulfill({ json: [] })
+  })
+  const isList = (url: string) => new URL(url).pathname === '/api/account/sponsorships'
+  const dialog = page.getByRole('dialog')
+
+  const olderSent = page.waitForRequest(request => isList(request.url()), { timeout: 15_000 })
+  await row(page, 'maintainer-two').getByRole('button', { name: 'Give a present to maintainer-two' }).click()
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-two on GitHub' }).click()
+  await (await popup).close()
+  await olderSent
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  const otherPopup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' }).click()
+  await (await otherPopup).close()
+  await expect.poll(() => cachedSponsorshipLogins(page), { timeout: 15_000 }).toEqual(['tiny-org'])
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  const olderAnswered = page.waitForResponse(response => isList(response.url()))
+  releaseOlder()
+  await (await olderAnswered).finished()
+  await page.waitForTimeout(500)
+  expect(await cachedSponsorshipLogins(page)).toEqual(['tiny-org'])
+})
+
 test('keeps a sponsorship found by its lookup when a later list read lags behind it', async ({ page, context }) => {
   server.updateWorld((world) => {
     world.accounts.push({ id: 9606, login: 'give-lag', type: 'User' })
