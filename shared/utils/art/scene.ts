@@ -12,7 +12,7 @@ import type { TreeLayout } from './layout'
 import { fairyLights } from './lights'
 import type { FairyLights } from './lights'
 import { hashString } from './random'
-import type { ArtRenderer, SceneRasteriser } from './renderer'
+import type { ArtRenderer, Rect, SceneRasteriser } from './renderer'
 
 export const KIND_ORNAMENT = 0
 export const KIND_PRESENT = 1
@@ -305,8 +305,8 @@ export class TreeScene {
   }
 
   /** Draws a square of the world. See {@link SceneRasteriser.rasterise}. */
-  rasterise(out: Uint32Array, x0: number, y0: number, size: number, step: number, gifts = true): void {
-    this.rasteriser.rasterise(out, x0, y0, size, step, gifts)
+  rasterise(out: Uint32Array, x0: number, y0: number, size: number, step: number, gifts = true, clear?: Rect): void {
+    this.rasteriser.rasterise(out, x0, y0, size, step, gifts, clear)
   }
 }
 

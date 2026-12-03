@@ -42,7 +42,7 @@ const line = found ? `${found.total} ${found.total === 1 ? 'present' : 'presents
       </svg>
       <div
         class="flex flex-col"
-        :style="{ position: 'absolute', left: `${card.text.x}px`, top: '120px', width: `${card.text.width}px` }"
+        :style="{ position: 'absolute', left: `${card.text.x}px`, top: `${card.text.y}px`, width: `${card.text.width}px` }"
       >
         <div :style="{ fontFamily: fonts.label, fontSize: `${card.label}px`, lineHeight: 1, color: colors['text-soft'] }">
           Presents from

@@ -1,4 +1,4 @@
-import type { ArtRenderer, GiftImage } from '../renderer'
+import type { ArtRenderer, GiftImage, Rect } from '../renderer'
 import type { TreeScene } from '../scene'
 import { pixelGiftSize, pixelGiftSprite } from './gift'
 import { INK } from './palette'
@@ -12,12 +12,12 @@ function toImage(sprite: Sprite): GiftImage {
 }
 
 /** Part of a scene as a sprite, one sprite pixel for every `step` by `step` world pixels. */
-function sceneSprite(scene: TreeScene, step: number, area: { x: number, y: number, width: number, height: number }): Sprite {
+function sceneSprite(scene: TreeScene, step: number, area: { x: number, y: number, width: number, height: number }, clear?: Rect): Sprite {
   const width = Math.ceil(area.width / step)
   const height = Math.ceil(area.height / step)
   const size = Math.max(width, height)
   const packed = new Uint32Array(size * size)
-  scene.rasterise(packed, area.x, area.y, size, step)
+  scene.rasterise(packed, area.x, area.y, size, step, true, clear)
   const colors: string[] = []
   const lookup = new Map<number, number>()
   const pixels = new Uint8Array(width * height)
@@ -53,5 +53,5 @@ export const pixelRenderer: ArtRenderer = {
   statIcon: icon => toImage(pixelStatIcon(icon)),
   santaImage: () => toImage(santaHatSprite()),
   createRasteriser: scene => new PixelRasteriser(scene),
-  sceneImage: (scene, area, detail) => toImage(sceneSprite(scene, Math.max(1, Math.round(detail)), area)),
+  sceneImage: (scene, area, detail, clear) => toImage(sceneSprite(scene, Math.max(1, Math.round(detail)), area, clear)),
 }

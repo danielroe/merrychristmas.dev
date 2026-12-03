@@ -79,12 +79,18 @@ export function fitLogin(login: string, width: number, max: number, oneLine: num
 }
 
 /** The night scene with no tree in it: sky, stars, hills and snow, one image pixel per {@link UNIT}. */
-function nightImage(seed: number): GiftImage {
+function nightImage(seed: number, clear?: { x: number, y: number, width: number, height: number }): GiftImage {
   const scene = new TreeScene([], [], artRenderer)
   const { layout } = scene
   const x = layout.bounds.maxX + SKY_STEP * (seed % 4096)
   const y = layout.groundY - 2 - (ROWS - SNOW_ROWS) * SKY_STEP
-  return artRenderer.sceneImage(scene, { x, y, width: COLUMNS * SKY_STEP, height: ROWS * SKY_STEP }, SKY_STEP)
+  const world = clear && {
+    x: x + (clear.x / UNIT) * SKY_STEP,
+    y: y + (clear.y / UNIT) * SKY_STEP,
+    width: (clear.width / UNIT) * SKY_STEP,
+    height: (clear.height / UNIT) * SKY_STEP,
+  }
+  return artRenderer.sceneImage(scene, { x, y, width: COLUMNS * SKY_STEP, height: ROWS * SKY_STEP }, SKY_STEP, world ?? undefined)
 }
 
 export interface GiftCard {
@@ -190,7 +196,8 @@ export interface PresentsCard {
   presents: { id: string, image: GiftImage, x: number, y: number, scale: number }[]
   /** The sender's login, set to fit the text column. */
   login: FittedLogin
-  text: { x: number, width: number }
+  /** The text column in CSS pixels: where the text starts, the width it is set to, and the room it takes. */
+  text: { x: number, y: number, width: number, height: number }
   label: number
   line: number
 }
@@ -198,7 +205,11 @@ export interface PresentsCard {
 /** The most presents a share image piles up. A sender with more shows this many. */
 export const MAX_PILE_PRESENTS = 30
 const PILE = { centre: 840, width: 600, top: 104 }
-const PILE_TEXT = { x: 64, width: 456 }
+const PILE_TEXT = { x: 64, width: 456, top: 120 }
+/** Gaps the image leaves below the label and between the login and the line, in CSS pixels. */
+const PILE_TEXT_GAPS = { login: 12, line: 24 }
+/** Room for the line at three rows, the most the sentence takes. */
+const PILE_TEXT_LINE_ROWS = 3
 /** Pixels of a present's base that sink into whatever it rests on, in scale steps. */
 const SINK = 2
 
@@ -272,12 +283,21 @@ export function presentsCard(login: string, presentIds: readonly string[]): Pres
     pile = heap(images, ids, scale)
   }
   const x = PILE.centre - Math.round((pile.left + pile.right) / 2)
+  const fitted = fitLogin(login, PILE_TEXT.width, 72, 48, 25)
+  const textHeight = LABEL
+    + PILE_TEXT_GAPS.login + fitted.lines.length * fitted.size * LINE_HEIGHT
+    + PILE_TEXT_GAPS.line + PILE_TEXT_LINE_ROWS * LINE * 1.3
   return {
     unit: UNIT,
-    night: nightImage(hashString(login.toLowerCase())),
+    night: nightImage(hashString(login.toLowerCase()), {
+      x: PILE_TEXT.x - UNIT * 2,
+      y: PILE_TEXT.top - UNIT * 2,
+      width: PILE_TEXT.width + UNIT * 4,
+      height: textHeight + UNIT * 4,
+    }),
     presents: pile.placed.map(p => ({ id: p.id, image: p.image, x: x + p.left, y: ground + p.top, scale })),
-    login: fitLogin(login, PILE_TEXT.width, 72, 48, 25),
-    text: PILE_TEXT,
+    login: fitted,
+    text: { x: PILE_TEXT.x, y: PILE_TEXT.top, width: PILE_TEXT.width, height: textHeight },
     label: LABEL,
     line: LINE,
   }

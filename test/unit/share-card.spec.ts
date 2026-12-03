@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
+import { INK } from '../../shared/utils/art/pixel/palette'
 import { boldWidth, fitLogin, giftCard, homeCard, MAX_PILE_PRESENTS, presentsCard, SHARE_CARD } from '../../shared/utils/art/share-card'
+import type { GiftImage } from '../../shared/utils/art/renderer'
 import { CUSTOM_MESSAGE_MAX_LENGTH, ORNAMENT_MESSAGES } from '../../shared/utils/ornament-messages'
 
 const LONGEST_MESSAGE = `“${Object.values(ORNAMENT_MESSAGES).sort((a, b) => b.length - a.length)[0]}”`
@@ -14,6 +16,17 @@ function gift(id: string, kind: 'present' | 'ornament', to: string, from: string
 }
 
 const ids = Array.from({ length: 40 }, (_, i) => (i * 2654435761 >>> 0).toString(16).padStart(8, '0').repeat(3).slice(0, 20))
+
+/** Each pixel of an image, as its column, row and colour. */
+function nightPixels(image: GiftImage): [number, number, string][] {
+  const found: [number, number, string][] = []
+  for (const { color, d } of image.paths) {
+    for (const run of d.matchAll(/M(-?\d+) (-?\d+)h(\d+)v1h-\d+z/g)) {
+      for (let i = 0; i < Number(run[3]); i++) found.push([Number(run[1]) + i, Number(run[2]), color])
+    }
+  }
+  return found
+}
 
 describe('fitLogin', () => {
   it('sets a short login on one line at the largest size', () => {
@@ -161,5 +174,20 @@ describe('presentsCard', () => {
     for (const line of card.login.lines) expect(boldWidth(line) * card.login.size).toBeLessThanOrEqual(card.text.width)
     expect(card.login.size).toBeGreaterThanOrEqual(25)
     expect(card.login.lines).toHaveLength(2)
+  })
+
+  it('keeps the stars off the text', () => {
+    let outside = 0
+    for (const login of ['mitten', 'z', LONG, 'W'.repeat(39), ...Array.from({ length: 20 }, (_, i) => `sender-${i}`)]) {
+      const card = presentsCard(login, pile(12))
+      for (const [x, y, colour] of nightPixels(card.night)) {
+        if (colour !== INK.gold3 && colour !== INK.snow1) continue
+        const inText = x * card.unit >= card.text.x && x * card.unit < card.text.x + card.text.width
+          && y * card.unit >= card.text.y && y * card.unit < card.text.y + card.text.height
+        expect(inText, `a star at ${x},${y} falls on the text of ${login}`).toBe(false)
+        outside++
+      }
+    }
+    expect(outside).toBeGreaterThan(0)
   })
 })

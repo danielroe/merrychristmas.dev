@@ -2,7 +2,7 @@ import { branchHalfWidth, tierHalfWidth, tipDroop } from '../layout'
 import type { TreeLayout } from '../layout'
 import { descriptionKey } from '../description'
 import { mix32 } from '../random'
-import type { SceneRasteriser } from '../renderer'
+import type { Rect, SceneRasteriser } from '../renderer'
 import { KIND_ORNAMENT, KIND_PRESENT } from '../scene'
 import type { TreeScene } from '../scene'
 import { pixelGiftSprite } from './gift'
@@ -31,6 +31,11 @@ const ORNAMENT_BASES = new Map(ORNAMENT_PALETTES.map(p => [p.name, [packColor(p.
 
 function hash2(x: number, y: number): number {
   return mix32(Math.imul(x, 0x27D4EB2D) ^ Math.imul(y, 0x165667B1))
+}
+
+/** Whether a world point is inside a rectangle, when there is one. */
+function within(rect: Rect | undefined, x: number, y: number): boolean {
+  return rect !== undefined && x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height
 }
 
 function cellKey(cx: number, cy: number): number {
@@ -211,9 +216,9 @@ export class PixelRasteriser implements SceneRasteriser {
     return half
   }
 
-  rasterise(out: Uint32Array, x0: number, y0: number, size: number, step: number, gifts = true): void {
+  rasterise(out: Uint32Array, x0: number, y0: number, size: number, step: number, gifts = true, clear?: Rect): void {
     const half = step / 2
-    this.drawBackground(out, x0, y0, size, step, half)
+    this.drawBackground(out, x0, y0, size, step, half, clear)
     const x1 = x0 + size * step
     const y1 = y0 + size * step
     this.drawBulbs(out, x0, y0, x1, y1, size, step)
@@ -309,7 +314,7 @@ export class PixelRasteriser implements SceneRasteriser {
     }
   }
 
-  private drawBackground(out: Uint32Array, x0: number, y0: number, size: number, step: number, half: number): void {
+  private drawBackground(out: Uint32Array, x0: number, y0: number, size: number, step: number, half: number, clear?: Rect): void {
     const layout = this.layout
     const tiers = layout.tiers
     const groundY = layout.groundY
@@ -386,7 +391,7 @@ export class PixelRasteriser implements SceneRasteriser {
           const edge = Math.abs(wx) >= trunkHalf - step
           colour = edge ? C.ink : wx < -trunkHalf * 0.3 ? C.bark2 : (Math.floor(wx) & 3) === 0 ? C.bark0 : C.bark1
         }
-        if (colour === 0) colour = this.groundOrSky(wx, wy, groundY, skySpan, step, surfaces[px]!, hills[px]!, shadowHalf)
+        if (colour === 0) colour = this.groundOrSky(wx, wy, groundY, skySpan, step, surfaces[px]!, hills[px]!, shadowHalf, clear)
         out[row + px] = colour
       }
     }
@@ -402,7 +407,7 @@ export class PixelRasteriser implements SceneRasteriser {
     return r / edge
   }
 
-  private groundOrSky(x: number, y: number, groundY: number, skySpan: number, step: number, surface: number, hill: number, shadowHalf: number): number {
+  private groundOrSky(x: number, y: number, groundY: number, skySpan: number, step: number, surface: number, hill: number, shadowHalf: number, clear?: Rect): number {
     if (y >= surface) {
       const depth = y - surface
       if (depth < step) return C.snow0
@@ -418,7 +423,7 @@ export class PixelRasteriser implements SceneRasteriser {
     if (y >= hill) return y - hill < step ? C.snow3 : (hash2(x | 0, y | 0) & 15) === 0 ? C.snow3 : C.night3
     const h = (groundY - y) / skySpan
     const n = hash2((x / 2) | 0, (y / 2) | 0)
-    if ((n & 1023) < 2 && step <= 4) return (n & 1024) ? C.gold3 : C.snow1
+    if ((n & 1023) < 2 && step <= 4 && !within(clear, x, y)) return (n & 1024) ? C.gold3 : C.snow1
     const bands = [C.night2, C.night1, C.night0]
     const pos = Math.min(bands.length - 1, Math.max(0, h * 2.6))
     const index = Math.floor(pos)
