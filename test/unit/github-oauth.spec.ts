@@ -80,6 +80,22 @@ describe('refreshGitHubTokens', () => {
     warn.mockRestore()
   })
 
+  it('keeps the grant, and says so, when GitHub grants more than the site asks for', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetch = answer({ access_token: 'gho_two', expires_in: 28_800, refresh_token: 'refresh_two', scope: 'read:user,public_repo' })
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch })).toMatchObject({ type: 'tokens' })
+    expect(warn).toHaveBeenCalledWith('[github] A token refresh was granted a scope the site does not ask for.')
+    warn.mockRestore()
+  })
+
+  it('says nothing when the grant keeps to the scope the site asks for', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetch = answer({ access_token: 'gho_two', expires_in: 28_800, refresh_token: 'refresh_two', scope: 'read:user' })
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch })).toMatchObject({ type: 'tokens' })
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it('reports a request that never arrives as unavailable', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => {
       throw new TypeError('fetch failed')
