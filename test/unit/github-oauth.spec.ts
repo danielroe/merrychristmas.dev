@@ -1,0 +1,85 @@
+import { describe, expect, it, vi } from 'vitest'
+import { readGitHubTokens, refreshGitHubTokens } from '../../server/utils/github-oauth'
+
+const app = { clientId: 'client-id', clientSecret: 'client-secret' }
+
+function answer(body: unknown, status = 200) {
+  return vi.fn<typeof globalThis.fetch>(async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))
+}
+
+describe('readGitHubTokens', () => {
+  it('keeps the moments GitHub says the tokens stop working', () => {
+    expect(readGitHubTokens({
+      access_token: 'gho_one',
+      expires_in: 28_800,
+      refresh_token: 'refresh_one',
+      refresh_token_expires_in: 15_552_000,
+    }, 1000)).toEqual({
+      accessToken: 'gho_one',
+      expiresAt: 1000 + 28_800_000,
+      refreshToken: 'refresh_one',
+      refreshExpiresAt: 1000 + 15_552_000_000,
+    })
+  })
+
+  it('gives a token that does not expire no moment', () => {
+    expect(readGitHubTokens({ access_token: 'gho_one' }, 1000)).toEqual({
+      accessToken: 'gho_one',
+      expiresAt: undefined,
+      refreshToken: undefined,
+      refreshExpiresAt: undefined,
+    })
+  })
+
+  it('reads no tokens from an answer that failed', () => {
+    expect(readGitHubTokens({ error: 'bad_refresh_token' })).toBeNull()
+  })
+})
+
+describe('refreshGitHubTokens', () => {
+  it('trades the refresh token with the app credentials', async () => {
+    const fetch = answer({ access_token: 'gho_two', expires_in: 28_800, refresh_token: 'refresh_two' })
+    const now = () => 1000
+    const result = await refreshGitHubTokens(app, 'refresh_one', { fetch, now })
+    expect(result).toEqual({
+      type: 'tokens',
+      tokens: { accessToken: 'gho_two', expiresAt: 1000 + 28_800_000, refreshToken: 'refresh_two', refreshExpiresAt: undefined },
+    })
+    const [url, init] = fetch.mock.calls[0]!
+    expect(url).toBe('https://github.com/login/oauth/access_token')
+    expect(init!.method).toBe('POST')
+    expect(new Headers(init!.headers).get('accept')).toBe('application/json')
+    expect(Object.fromEntries(new URLSearchParams(String(init!.body)))).toEqual({
+      grant_type: 'refresh_token',
+      refresh_token: 'refresh_one',
+      client_id: 'client-id',
+      client_secret: 'client-secret',
+    })
+  })
+
+  it('reports a refresh token GitHub no longer accepts as a refusal', async () => {
+    const fetch = answer({ error: 'bad_refresh_token', error_description: 'The refresh token passed is incorrect or expired.' })
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch })).toEqual({ type: 'refused' })
+  })
+
+  it.each([400, 401])('reports the %i GitHub answers with as a refusal', async (status) => {
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch: answer({}, status) })).toEqual({ type: 'refused' })
+  })
+
+  it.each([500, 502])('reports the %i GitHub answers with as unavailable', async (status) => {
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch: answer({}, status) })).toEqual({ type: 'unavailable' })
+  })
+
+  it('reports a request that never arrives as unavailable', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+      throw new TypeError('fetch failed')
+    })
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch })).toEqual({ type: 'unavailable' })
+  })
+
+  it('asks GitHub nothing when the app has no credentials', async () => {
+    const fetch = answer({ access_token: 'gho_two' })
+    expect(await refreshGitHubTokens({ clientId: '', clientSecret: '' }, 'refresh_one', { fetch })).toEqual({ type: 'unavailable' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})

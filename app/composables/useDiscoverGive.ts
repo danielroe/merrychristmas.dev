@@ -85,6 +85,7 @@ export const DISCOVER_GIVE: InjectionKey<DiscoverGiveContext> = Symbol('discover
  */
 export function useDiscoverGive() {
   const { user } = useUserSession()
+  const accountSession = useAccountSession()
   // Both only mark rows, so they are read once the page is up and never hold up its first render.
   const { gifts, refresh: refreshGifts, read: readGifts } = useAccountGifts({ eager: false })
   const { declined } = useAccountDeclined({ server: false, reuse: true })
@@ -133,6 +134,7 @@ export function useDiscoverGive() {
     const list = await $fetch<AccountSponsorship[]>('/api/account/sponsorships', {
       retry: 0,
       ...trackSponsorshipsRead(lastRead),
+      ...accountSession,
     })
     if (started < listShown) return list
     listShown = started

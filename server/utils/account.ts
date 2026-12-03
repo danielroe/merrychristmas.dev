@@ -2,6 +2,7 @@ import { createError, isNuxtError } from 'nuxt/server'
 import type { RequestEvent } from 'nuxt/server'
 import { createGitHubClient, GitHubError, GitHubRateLimitError } from './github'
 import type { GitHubClient } from './github'
+import { githubSignIn, SIGN_IN_OVER } from './github-session'
 import type { Account } from './sponsorships'
 
 export interface SignedInAccount {
@@ -10,19 +11,17 @@ export interface SignedInAccount {
 }
 
 /**
- * The signed-in user and a GitHub client with their token.
+ * The signed-in user and a GitHub client with a token GitHub accepts, renewed once if GitHub
+ * refuses it mid-request.
  *
- * @throws a `401` without a session.
+ * @throws a `401` without a session, or once the sign-in is over.
  */
 export async function requireAccount(event: RequestEvent): Promise<SignedInAccount> {
   const session = await requireUserSession(event)
-  const token = session.secure?.githubToken
-  if (!token) {
-    throw createError({ status: 401, message: 'Sign in with GitHub first.' })
-  }
+  const signIn = await githubSignIn(event, session)
   return {
     account: { id: session.user.id, login: session.user.login, type: 'User', avatarUrl: session.user.avatarUrl },
-    github: createGitHubClient(token),
+    github: createGitHubClient(signIn.token, { renew: signIn.renew }),
   }
 }
 
@@ -40,7 +39,7 @@ export function toClientError(error: unknown): unknown {
   }
   if (error instanceof GitHubError) {
     return error.status === 401
-      ? createError({ status: 401, message: 'GitHub no longer accepts your sign-in. Sign in again.' })
+      ? createError({ status: 401, message: SIGN_IN_OVER })
       : createError({ status: 502, message: 'GitHub could not be reached. Try again in a moment.' })
   }
   return error

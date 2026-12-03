@@ -9,6 +9,7 @@ export function useAccountTotals() {
     immediate: allowed.value,
     watch: [allowed],
     default: () => null,
+    ...useAccountSession(),
   })
   return { totals: request.data, error: request.error, ready: request.then(() => undefined) }
 }

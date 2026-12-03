@@ -8,6 +8,7 @@ export function useAccountReceived() {
     immediate: loggedIn.value,
     watch: [loggedIn],
     default: () => ({ summary: { presents: 0, ornaments: 0 }, gifts: [], optedOut: false }),
+    ...useAccountSession(),
   })
   const { data, status, error, refresh } = request
 

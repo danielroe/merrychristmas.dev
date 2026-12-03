@@ -97,6 +97,14 @@ export interface FakeWorld {
   lookupErrors?: { type?: string, path?: (string | number)[], message: string }[]
   /** Whether the viewer query alone fails, as GitHub's does when it cannot answer it. */
   viewerFails?: boolean
+  /** Whether GitHub issues a refresh token with each sign-in, as it does for an app whose tokens expire. */
+  refreshTokens?: boolean
+  /** Seconds a token lasts, when GitHub says how long that is. Absent when its tokens do not expire. */
+  tokenExpirySeconds?: number
+  /** The access tokens GitHub has stopped accepting, as it does once one expires or is revoked. */
+  expiredTokens?: string[]
+  /** The OAuth codes whose refresh token GitHub has stopped accepting. */
+  deadRefresh?: string[]
   /** How the fake decision model answers. */
   decisions?: {
     /** Words that make a message unkind. Defaults to `useless` and `hate`. */
@@ -294,6 +302,18 @@ function graphqlAccount(account: FakeAccount) {
   }
 }
 
+/** The OAuth code a token was issued for. The token a refresh issues says so in its name. */
+function codeOfToken(token: string): string | null {
+  return token.startsWith('gho_') ? token.slice(4).replace(/_refresh$/, '') : null
+}
+
+/** The refresh tokens GitHub has traded. It accepts each one once. */
+const tradedRefreshTokens = new Set<string>()
+
+function newRefreshToken(code: string): string {
+  return `refresh_${code}_${crypto.randomUUID()}`
+}
+
 export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}): typeof globalThis.fetch {
   const pendingSeen = new Map<string, number>()
   const byLogin = (login: string) => world.accounts.find(a => a.login.toLowerCase() === login.toLowerCase())
@@ -303,10 +323,10 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
 
   function loginForToken(authorization: string | null): string | null {
     const token = authorization?.replace(/^(?:Bearer|token) /, '')
-    if (!token?.startsWith('gho_')) {
+    const code = token ? codeOfToken(token) : null
+    if (!code || world.expiredTokens?.includes(token!)) {
       return null
     }
-    const code = token.slice(4)
     return world.codes[code] ?? null
   }
 
@@ -642,6 +662,22 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
     if (url.origin === 'https://github.com' && url.pathname === '/login/oauth/access_token' && request.method === 'POST') {
       const text = await request.text()
       const params = text.trim().startsWith('{') ? JSON.parse(text) as Record<string, string> : Object.fromEntries(new URLSearchParams(text))
+      const granted = (code: string, accessToken: string) => json({
+        access_token: accessToken,
+        token_type: 'bearer',
+        scope: scopesOf(world.codes[code]!).join(','),
+        ...world.refreshTokens ? { refresh_token: newRefreshToken(code) } : {},
+        ...world.tokenExpirySeconds ? { expires_in: world.tokenExpirySeconds, refresh_token_expires_in: 15_552_000 } : {},
+      })
+      if (params.grant_type === 'refresh_token') {
+        const refreshToken = params.refresh_token ?? ''
+        const code = refreshToken.replace(/^refresh_/, '').replace(/_[^_]+$/, '')
+        if (!world.codes[code] || world.deadRefresh?.includes(code) || tradedRefreshTokens.has(refreshToken)) {
+          return json({ error: 'bad_refresh_token', error_description: 'The refresh token passed is incorrect or expired.' })
+        }
+        tradedRefreshTokens.add(refreshToken)
+        return granted(code, `gho_${code}_refresh`)
+      }
       const code = params.code ?? ''
       if (world.brokenCodes?.[code] === 'token') {
         return new Response(`upstream failure body for ${code}`, { status: 502 })
@@ -649,7 +685,7 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
       if (!world.codes[code]) {
         return json({ error: 'bad_verification_code', error_description: 'The code passed is incorrect or expired.' })
       }
-      return json({ access_token: `gho_${code}`, token_type: 'bearer', scope: scopesOf(world.codes[code]!).join(',') })
+      return granted(code, `gho_${code}`)
     }
 
     if (url.origin === 'https://registry.npmjs.org' && request.method === 'GET') {
@@ -688,7 +724,7 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
       if (!login) {
         return json({ message: 'Bad credentials', status: '401' }, { status: 401 })
       }
-      const code = authorization!.replace(/^(?:Bearer|token) gho_/, '')
+      const code = codeOfToken(authorization!.replace(/^(?:Bearer|token) /, ''))!
       if (world.brokenCodes?.[code] === 'profile' && url.pathname === '/user') {
         return new Response(`upstream failure body for ${code}`, { status: 502 })
       }

@@ -34,6 +34,7 @@ export function useAccountGifts(options: AccountGiftsOptions = {}) {
     enabled: () => loggedIn.value,
     dedupe: 'defer',
     default: () => [],
+    ...useAccountSession(),
   })
   if (import.meta.server && eager && loggedIn.value) app[GIFTS_STARTED] = true
   if (import.meta.client) {
