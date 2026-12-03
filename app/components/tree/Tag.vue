@@ -4,7 +4,7 @@ import { artRenderer } from '#shared/utils/art/style'
 import { avatarSources } from '#shared/utils/avatar'
 
 const { gift, headingLevel, titled = true, string = 'left' } = defineProps<{
-  /** The gift to show. Without one, the tag holds only its slot, for loading and error states. */
+  /** The gift to show. Without one, the tag holds only its slot, for a gift that is gone or could not be read. */
   gift?: Gift
   /** Gives the tag its title, "Present for <login>", as a visually hidden heading of this level instead of text. */
   headingLevel?: 1 | 2 | 3

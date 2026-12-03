@@ -271,7 +271,7 @@ test.describe('tree', () => {
     const box = (await page.locator('.tree-view__canvas').boundingBox())!
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
     await expect(tag.getByRole('link', { name: 'Open this gift\'s page' })).toHaveAttribute('href', /^\/gift\/[0-9a-f]{20}$/)
-    await expect(tag).not.toContainText('Loading the tag')
+    await expect(tag).toContainText(/Present for |Ornament for /)
   })
 
   test('says so when ?gift= names a gift that is not on the tree', async ({ page, goto }) => {
@@ -351,10 +351,79 @@ test.describe('tree', () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await expect(tag).toBeVisible()
     await expect(tag.getByRole('link', { name: 'Open this gift\'s page' })).toHaveCount(0)
-    await expect(tag).not.toContainText('Loading the tag')
+    await expect(tag).toContainText(/Present for |Ornament for /)
     for (const link of await tag.getByRole('link').all()) {
       expect(await link.getAttribute('href')).toBe(`https://github.com/${await link.textContent()}`)
     }
+  })
+
+  test('lays each hovered tag out once, in its own place and size, as its gift arrives', async ({ page, goto }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(() => {
+      window.__TREE_PERF__ = { frames: [] }
+      const boxes: string[] = []
+      Object.assign(window, { __tagBoxes: boxes })
+      const sample = () => {
+        const tag = document.querySelector('.tree-view__tag')
+        if (tag && getComputedStyle(tag).visibility === 'visible') {
+          const r = tag.getBoundingClientRect()
+          const box = [r.x, r.y, r.width, r.height].map(Math.round).join(' ')
+          if (boxes.at(-1) !== box) boxes.push(box)
+        }
+        requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+    })
+    await goto('/', { waitUntil: 'hydration' })
+    await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
+    await page.waitForFunction(() => document.fonts.status === 'loaded')
+    const canvas = (await page.locator('.tree-view__canvas').boundingBox())!
+    /** What the canvas draws, sampled small, so that the page's own settling is over before a tag is measured. */
+    const view = () => page.evaluate(() => {
+      const probe = Object.assign(document.createElement('canvas'), { width: 24, height: 24 })
+      const context = probe.getContext('2d')!
+      context.drawImage(document.querySelector<HTMLCanvasElement>('.tree-view__canvas')!, 0, 0, probe.width, probe.height)
+      const data = context.getImageData(0, 0, probe.width, probe.height).data
+      let hash = 0
+      for (let i = 0; i < data.length; i += 4) hash = (Math.imul(hash, 31) + (data[i]! << 16 | data[i + 1]! << 8 | data[i + 2]!)) | 0
+      return hash
+    })
+    let last = await view()
+    await expect.poll(async () => {
+      const now = await view()
+      const still = now === last
+      last = now
+      return still
+    }, { intervals: [200], timeout: 15_000 }).toBe(true)
+    const boxes = () => page.evaluate(() => (window as unknown as { __tagBoxes: string[] }).__tagBoxes)
+    const clearBoxes = () => page.evaluate(() => {
+      (window as unknown as { __tagBoxes: string[] }).__tagBoxes.length = 0
+    })
+    const title = () => page.evaluate(() => document.querySelector('.tree-view__tag .visually-hidden')?.textContent?.trim() ?? null)
+    const frames = (count: number) => page.evaluate((n) => {
+      return new Promise<void>((resolve) => {
+        const tick = () => n-- <= 0 ? resolve() : requestAnimationFrame(tick)
+        requestAnimationFrame(tick)
+      })
+    }, count)
+    const hovered: { title: string, boxes: string[] }[] = []
+    for (const fx of [0.58, 0.5, 0.66]) {
+      for (let fy = 0.35; fy <= 0.95 && hovered.length < 2; fy += 0.04) {
+        await page.mouse.move(0, 0)
+        await frames(1)
+        await clearBoxes()
+        await page.mouse.move(canvas.x + canvas.width * fx, canvas.y + canvas.height * fy)
+        await page.waitForFunction(selector => !!document.querySelector(selector), '.tree-view__tag .visually-hidden', { timeout: 300 }).catch(() => {})
+        const found = await title()
+        if (!found || hovered.some(gift => gift.title === found)) continue
+        await frames(2)
+        hovered.push({ title: found, boxes: await boxes() })
+      }
+      if (hovered.length === 2) break
+    }
+    expect(hovered.map(gift => gift.title), 'two gifts to hover').toHaveLength(2)
+    for (const gift of hovered) expect(gift.boxes, `the tag for ${gift.title}`).toHaveLength(1)
+    expect(hovered[0]!.boxes, 'a tag in a place of its own').not.toEqual(hovered[1]!.boxes)
   })
 
   test('leaves some gifts out when zoomed far out, and says to zoom in', async ({ page, goto, request }) => {
@@ -697,6 +766,57 @@ test.describe('tree', () => {
       await expect(page).toHaveURL(/\/gift\//)
       await expect(page.getByRole('group', { name: 'Your gifts' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Find mine' })).toHaveCount(0)
+    })
+
+    test('holds the tag it shows, with its focus, while the next gift loads', async ({ page, goto, request }) => {
+      const { presents } = await fixtureTree(request)
+      const [first, second] = [presents[3]!, presents[9]!]
+      const next = (await fixtureGifts(request)).find(gift => gift.id === second)!
+      await goto('/', { waitUntil: 'hydration' })
+      await setSequence(page, [first, second])
+      await page.getByRole('button', { name: 'Find mine' }).click()
+      const tag = page.locator('.tree-view__tag')
+      await expect(tag.getByRole('link', { name: 'Open this gift\'s page' })).toHaveAttribute('href', `/gift/${first}`)
+      await expect(tag).toBeVisible()
+      const step = tag.getByRole('button', { name: 'Next of your gifts' })
+      await step.focus()
+      const shown = (await tag.boundingBox())!
+      let loaded = () => {}
+      let release = () => {}
+      await page.route(`**/gifts/${second}`, async (route) => {
+        loaded()
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        await route.continue()
+      })
+      const requested = new Promise<void>((resolve) => {
+        loaded = resolve
+      })
+      await page.keyboard.press('Enter')
+      await requested
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      }))
+      await expect(step).toBeFocused()
+      expect(await tag.boundingBox()).toEqual(shown)
+      release()
+      await expect(tag).toContainText(`${next.kind === 'present' ? 'Present' : 'Ornament'} for ${next.to.login}`)
+    })
+
+    test('says a tag could not be loaded in place of the gift it showed before', async ({ page, goto, request }) => {
+      const { presents } = await fixtureTree(request)
+      const [first, second] = [presents[3]!, presents[9]!]
+      const shown = (await fixtureGifts(request)).find(gift => gift.id === first)!
+      await goto('/', { waitUntil: 'hydration' })
+      await setSequence(page, [first, second])
+      await page.getByRole('button', { name: 'Find mine' }).click()
+      const tag = page.locator('.tree-view__tag')
+      await expect(tag).toContainText(`Present for ${shown.to.login}`)
+      await page.route(`**/gifts/${second}`, route => route.fulfill({ status: 500, body: '' }))
+      await tag.getByRole('button', { name: 'Next of your gifts' }).click()
+      await expect(tag).toContainText('This tag could not be loaded. Select the gift again to retry.')
+      await expect(tag).not.toContainText(shown.to.login)
     })
 
     test('jumps to a single gift without a stepper and keeps the tag no wider at 320 pixels', async ({ page, goto, request }) => {
