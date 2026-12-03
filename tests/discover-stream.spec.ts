@@ -117,7 +117,9 @@ test('keeps every person in place while the scan streams, then settles into the 
   const samples = await recordUntilSettled(page, login)
 
   expect(samples.length).toBeGreaterThan(10)
-  expect(samples.at(-1)!.rows).toBeGreaterThan(samples[0]!.rows)
+  for (const [index, sample] of samples.entries()) {
+    if (index) expect(sample.rows, `sample ${index}`).toBeGreaterThanOrEqual(samples[index - 1]!.rows)
+  }
   expect(new Set(samples.map(s => s.index))).toEqual(new Set([0]))
   expect(new Set(samples.map(s => s.top)).size).toBe(1)
   expect(new Set(samples.map(s => s.height)).size).toBe(1)

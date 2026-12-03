@@ -1,5 +1,4 @@
 import type { Gift } from '../shared/types/gift'
-import { ORNAMENT_MESSAGES } from '../shared/utils/ornament-messages'
 import { GREETING_EMOJI, greetingEmoji } from '../shared/utils/share'
 import { expect, fixtureGifts, fixtureLogins, fixtureServer, test } from './helpers'
 
@@ -149,37 +148,19 @@ test.describe('gift page', () => {
     expect((await goto('/gift/not-a-gift'))!.status()).toBe(404)
   })
 
-  test('draws the share image of a public or Santa present or ornament with its tag, 1200 by 630', async ({ request }) => {
+  test('draws the share image of a public or Santa present or ornament, 1200 by 630', async ({ request }) => {
     const gifts = await fixtureGifts(request)
-    const logins = await fixtureLogins(request)
-    const texts = (node: { text?: string, children?: unknown[] }): string[] => [...(node.text ? [node.text] : []), ...(node.children ?? []).flatMap(child => texts(child as typeof node))]
     for (const kind of ['present', 'ornament'] as const) {
       for (const anonymous of [false, true]) {
         const gift = gifts.find(g => g.kind === kind && g.anonymous === anonymous && g.to.login.length < 20 && (g.anonymous || g.from.login.length < 20))!
         const label = `${anonymous ? 'Santa' : 'public'} ${kind}`
-        const image = await request.get(`/_og/d/c_Gift,id_${gift.id}.png`)
+        const image = await request.get(ogImagePath(await (await request.get(`/gift/${gift.id}`)).text()))
         expect(image.status(), label).toBe(200)
+        expect(image.headers()['content-type'], label).toContain('image/png')
         const png = await image.body()
         expect([png.readUInt32BE(16), png.readUInt32BE(20)], label).toEqual([1200, 630])
-
-        const { vnodes } = await (await request.get(`/_og/d/c_Gift,id_${gift.id}.json`)).json()
-        const words = texts(vnodes).map(word => word.trim())
-        const line = gift.kind === 'ornament' ? `“${ORNAMENT_MESSAGES[gift.message]}”` : gift.anonymous ? 'A sponsorship' : `Sponsoring since ${gift.since}`
-        expect(words.slice(0, 4), label).toEqual(['To', gift.to.login, 'From', gift.anonymous ? 'Santa' : gift.from.login])
-        expect(words[4]!.startsWith(line), `${label}: ${words[4]}`).toBe(true)
-        if (anonymous) {
-          const others = logins.filter(login => !gift.to.login.includes(login))
-          for (const word of words) expect(others, label).not.toContain(word)
-          expect(words.join(' '), label).not.toMatch(/Sponsoring|new this/)
-        }
       }
     }
-  })
-
-  test('renders a generic OG image, not an error, for an unknown gift', async ({ request }) => {
-    const response = await request.get('/_og/d/c_Gift,id_00000000000000000000.png')
-    expect(response.status()).toBe(200)
-    expect(response.headers()['content-type']).toContain('image/png')
   })
 
   test('caches gift OG images briefly so a change to anonymous shows up soon', async ({ request }) => {

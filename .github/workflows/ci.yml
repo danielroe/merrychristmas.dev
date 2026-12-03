@@ -62,7 +62,7 @@ jobs:
 
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     container:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
     strategy:

@@ -20,7 +20,9 @@ export default defineHandler(async (event) => {
     throw createError({ status: 404, message: 'Not found.' })
   }
   const id = giftIdOfOgImage(url.pathname)
-  if (id === undefined || (import.meta.dev && (useRuntimeConfig().public.giftsApiBase || '/api') !== '/api')) {
+  // The fixtures are not gifts in the database, so there is nothing to gate an image on.
+  const fixtures = (import.meta.dev || process.env.NUXT_FIXTURES === '1') && (useRuntimeConfig().public.giftsApiBase || '/api') !== '/api'
+  if (id === undefined || fixtures) {
     return
   }
   if (id === null || !await getGift(await useDatabase(), id)) {

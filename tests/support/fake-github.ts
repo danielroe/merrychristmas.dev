@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 import type { FakeRequest, FakeWorld } from '../../test/fixtures/github/fake-github'
 import { createWorld } from '../../test/fixtures/github/world'
+import { serverOptions } from './server'
 
 export const GIFT_ID_SECRET = 'browser-test-gift-id-secret-long-enough'
-const rootDir = fileURLToPath(new URL('../..', import.meta.url))
 const preload = fileURLToPath(new URL('../../test/fixtures/github/preload.ts', import.meta.url))
 
 /**
@@ -23,19 +23,15 @@ export function fakeGitHubServer(name: string, env: Record<string, string> = {})
   writeFileSync(logPath, '')
 
   return {
-    nuxt: {
-      rootDir,
-      env: {
-        NUXT_APP_SECRET: 'playwright-test-secret-that-is-long-enough',
-        NUXT_GIFT_ID_SECRET: GIFT_ID_SECRET,
-        NUXT_OAUTH_GITHUB_CLIENT_ID: 'test-client-id',
-        NUXT_OAUTH_GITHUB_CLIENT_SECRET: 'test-client-secret',
-        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preload}`,
-        FAKE_GITHUB_WORLD: worldPath,
-        FAKE_GITHUB_LOG: logPath,
-        ...env,
-      },
-    },
+    nuxt: serverOptions({
+      NUXT_GIFT_ID_SECRET: GIFT_ID_SECRET,
+      NUXT_OAUTH_GITHUB_CLIENT_ID: 'test-client-id',
+      NUXT_OAUTH_GITHUB_CLIENT_SECRET: 'test-client-secret',
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preload}`,
+      FAKE_GITHUB_WORLD: worldPath,
+      FAKE_GITHUB_LOG: logPath,
+      ...env,
+    }),
     updateWorld(change: (world: FakeWorld) => void) {
       const world = JSON.parse(readFileSync(worldPath, 'utf8')) as FakeWorld
       change(world)

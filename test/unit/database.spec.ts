@@ -1,4 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { migrations } from '../../server/database/migrations'
@@ -7,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { applyMigrations, assertSchemaCurrent, pendingMigrations, pgliteExecutor, SchemaBehindError, splitStatements } from '../../server/utils/migrate'
 import type { MigrationExecutor } from '../../server/utils/migrate'
 import { createPgliteDatabase } from '../../server/utils/database'
-import { gifts } from '../../server/database/schema'
+import { gifts, rateLimits } from '../../server/database/schema'
 
 const migrationsDir = new URL('../../server/database/migrations/', import.meta.url)
 
@@ -25,6 +27,25 @@ describe('migrations', () => {
   it('applies to PGlite and can be queried', async () => {
     const db = await createPgliteDatabase()
     expect(await db.select().from(gifts)).toEqual([])
+  })
+
+  it('keeps the data in the directory PGLITE_DATA_DIR names', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'merrychristmas-pglite-'))
+    process.env.PGLITE_DATA_DIR = dir
+    type Closeable = { $client: { close: () => Promise<void> } }
+    try {
+      const first = await createPgliteDatabase()
+      await first.insert(rateLimits).values({ key: 'kept', windowStart: new Date(), count: 7 })
+      await (first as unknown as Closeable).$client.close()
+
+      const second = await createPgliteDatabase()
+      expect(await second.select().from(rateLimits)).toMatchObject([{ key: 'kept', count: 7 }])
+      await (second as unknown as Closeable).$client.close()
+    }
+    finally {
+      delete process.env.PGLITE_DATA_DIR
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('applies each migration once and records it with its statements', async () => {

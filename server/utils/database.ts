@@ -6,13 +6,16 @@ import { applyMigrations, assertSchemaCurrent, neonExecutor, pgliteExecutor, Sch
 
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>
 
-/** An in-process database, migrated as it starts. */
+/**
+ * An in-process database, migrated as it starts. `PGLITE_DATA_DIR` keeps it in a directory, so a
+ * restart reuses the data, and the browser tests copy an already migrated directory.
+ */
 export async function createPgliteDatabase(): Promise<Database> {
   const [{ PGlite }, { drizzle }] = await Promise.all([
     import('@electric-sql/pglite'),
     import('drizzle-orm/pglite'),
   ])
-  const client = new PGlite()
+  const client = new PGlite(process.env.PGLITE_DATA_DIR)
   await applyMigrations(pgliteExecutor(client), migrations)
   return drizzle({ client, schema, casing: 'snake_case' }) as unknown as Database
 }

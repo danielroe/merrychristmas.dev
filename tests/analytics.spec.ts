@@ -1,38 +1,13 @@
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { rootDir } from './helpers'
-
-const ANALYTICS = {
-  scriptSrc: '/unique-path/script.js',
-  viewEndpoint: '/unique-path/view',
-  eventEndpoint: '/unique-path/event',
-  sessionEndpoint: '/unique-path/session',
-}
-
-// The build reads Vercel's client config, so the fixture build needs it in this process.
-process.env.VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG = JSON.stringify({
-  analytics: {
-    scriptSrc: ANALYTICS.scriptSrc.slice(1),
-    viewEndpoint: ANALYTICS.viewEndpoint.slice(1),
-    eventEndpoint: ANALYTICS.eventEndpoint.slice(1),
-    sessionEndpoint: ANALYTICS.sessionEndpoint,
-  },
-})
+import { ANALYTICS, serverOptions } from './support/server'
 
 // The build-time condition, a Vercel production deployment, sets this flag.
 test.use({
-  nuxt: {
-    rootDir,
-    env: {
-      NUXT_APP_SECRET: 'playwright-test-secret-that-is-long-enough',
-      NUXT_PUBLIC_GIFTS_API_BASE: '/_fixtures/api/small',
-      NUXT_PUBLIC_VERCEL_ANALYTICS: 'true',
-    },
-  },
-})
-
-test.afterAll(() => {
-  delete process.env.VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG
+  nuxt: serverOptions({
+    NUXT_PUBLIC_GIFTS_API_BASE: '/_fixtures/api/small',
+    NUXT_PUBLIC_VERCEL_ANALYTICS: 'true',
+  }),
 })
 
 type Hook = (event: { type: string, url: string }) => { type: string, url: string } | null

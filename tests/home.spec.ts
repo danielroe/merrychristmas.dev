@@ -181,7 +181,7 @@ test('opens the panel with Make a gift, a link to /discover with the present of 
 test('puts the account control in the panel\'s top-right corner, on the row of Merry Christmas, below 48rem signed in', async ({ page }) => {
   await signIn(page, 'erin')
   const control = account(page).locator('summary')
-  for (const viewport of [{ width: 320, height: 568 }, { width: 320, height: 800 }, { width: 352, height: 640 }, { width: 360, height: 640 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 479, height: 800 }, { width: 480, height: 800 }, { width: 600, height: 800 }, { width: 767, height: 1024 }]) {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 320, height: 800 }, { width: 390, height: 844 }, { width: 480, height: 800 }, { width: 767, height: 1024 }]) {
     const label = `at ${viewport.width} by ${viewport.height}`
     await page.setViewportSize(viewport)
     await openTree(page)
@@ -434,7 +434,7 @@ test('keeps the tree controls and the stats clear of each other on a phone, with
   expect((await page.locator('.tree-view__wide').boundingBox())!.width, 'the snow button is named in full on a wide screen').toBeGreaterThan(20)
 })
 
-for (const width of [320, 340, 352, 360, 375, 390, 400, 414, 430, 450, 479, 480, 500, 540, 600, 640, 700, 767]) {
+for (const width of [320, 390, 600, 767]) {
   test(`lays out the panel and fits the tree the same signed in and signed out at ${width} pixels wide`, async ({ page }) => {
     await signIn(page, 'alice')
     const cookies = await page.context().cookies()

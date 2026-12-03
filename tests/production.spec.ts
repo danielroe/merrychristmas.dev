@@ -5,30 +5,26 @@ import { useTestContext } from '@nuxt/test-utils/e2e'
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
 import { WORDMARK, WORDMARK_GLYPHS } from '../shared/utils/wordmark'
-import { rootDir } from './helpers'
+import { serverOptions } from './support/server'
 
 test.describe.configure({ mode: 'serial' })
 
 test.use({
-  nuxt: {
-    rootDir,
-    env: {
-      NUXT_APP_SECRET: 'playwright-test-secret-that-is-long-enough',
-      NUXT_PUBLIC_GIFTS_API_BASE: '/_fixtures/api/small',
-    },
-  },
+  nuxt: serverOptions({
+    NUXT_PUBLIC_GIFTS_API_BASE: '/_fixtures/api/small',
+  }),
 })
 
-test('fixture routes are not reachable in a production build', async ({ request }) => {
+test('serves no fixture dataset unless the server asks for one', async ({ request }) => {
   for (const path of [
     '/_fixtures/api/small/tree',
     '/_fixtures/api/small/gifts',
-    '/_fixtures/api/large/gifts/0123456789abcdef0123',
+    '/_fixtures/api/large/tree',
     '/_fixtures/avatars/mitten.svg',
   ]) {
     const response = await request.get(path)
     expect(response.status(), path).toBe(404)
-    expect(response.headers()['content-type'] ?? '', path).not.toContain('application/json')
+    expect(await response.text(), path).not.toMatch(/presents|nextCursor|<svg/)
   }
 })
 

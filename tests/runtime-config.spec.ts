@@ -1,41 +1,16 @@
-import { execFile, spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { expect, test } from '@playwright/test'
-import { rootDir } from './helpers'
+import { vercelDir } from './support/server'
 
 const APP_SECRET = 'visible-app-secret-value-0123456789abcdef'
 const CLIENT_SECRET = 'visible-oauth-client-secret-value'
 
 test.describe.configure({ mode: 'serial' })
 
-let dir: string
-
-test.beforeAll(async () => {
-  test.setTimeout(300_000)
-  dir = mkdtempSync(join(tmpdir(), 'merrychristmas-vercel-'))
-  const build = `
-    const { loadNuxt, buildNuxt } = await import('nuxt/kit')
-    const nuxt = await loadNuxt({ cwd: ${JSON.stringify(rootDir)}, dev: false, overrides: { buildDir: ${JSON.stringify(join(dir, 'build'))}, nitro: { output: { dir: ${JSON.stringify(join(dir, 'output'))} } } } })
-    await buildNuxt(nuxt)
-    await nuxt.close()
-  `
-  await promisify(execFile)(process.execPath, ['--input-type=module', '-e', build], {
-    cwd: rootDir,
-    env: { ...process.env, VERCEL: '1', NITRO_PRESET: 'node-server', NODE_ENV: 'production' },
-    maxBuffer: 64 * 1024 * 1024,
-  })
-})
-
-test.afterAll(() => {
-  rmSync(dir, { recursive: true, force: true })
-})
-
 /** Starts the built server, and resolves with its exit code and output once it exits or prints that it listens. */
 function start(env: Record<string, string>) {
-  const server = spawn(process.execPath, [join(dir, 'output/server/index.mjs')], {
+  const server = spawn(process.execPath, [join(vercelDir, 'output/server/index.mjs')], {
     env: {
       PATH: process.env.PATH,
       HOST: '127.0.0.1',

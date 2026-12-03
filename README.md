@@ -25,6 +25,7 @@ The development server starts on `http://localhost:3000`. If you want to sign-in
 | `NUXT_OAUTH_GITHUB_CLIENT_ID` | For sign-in | The GitHub OAuth app's client ID. |
 | `NUXT_OAUTH_GITHUB_CLIENT_SECRET` | For sign-in | The GitHub OAuth app's client secret. |
 | `DATABASE_URL` | On Vercel | Postgres (Neon). When unset, an in-process PGlite database is used, which is empty on every start. |
+| `PGLITE_DATA_DIR` | No | A directory for the in-process PGlite database, so a restart keeps it. The browser tests use it to start each server with a migrated database. |
 | `NUXT_TOTALS_ACCOUNT_IDS` | No | GitHub account IDs, separated by commas, that may read the sponsorship totals at `/api/account/totals` and on `/me`. |
 | `NUXT_PUBLIC_CUSTOM_MESSAGES` | No | Set to `true` to let senders write their own ornament message. Turning it off hides every one of them again, and the tree shows each ornament's preset instead. |
 | `NUXT_ADMIN_ACCOUNT_IDS` | No | GitHub account IDs, separated by commas, that may review, hide and ban ornament messages at `/admin`. |
@@ -97,6 +98,8 @@ pnpm test:browser  # playwright
 ```
 
 `test:nuxt` and `test:browser` need Chromium to be installed with `pnpm exec playwright install chromium chromium-headless-shell`. The browser tests use a fake GitHub and an in-process database, so network access isn't required.
+
+The browser tests build the app once per run, then start a server of its own for each test file, over a migrated copy of the PGlite directory and with the environment that file needs.
 
 Browser snapshots are (re)generated on Linux, which you can do via Docker locally:
 

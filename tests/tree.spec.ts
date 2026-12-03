@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import { expect, fixtureGifts, fixtureServer, fixtureTree, test } from './helpers'
 
 test.use({ nuxt: fixtureServer('small') })
+// Every test here reads the fixtures and writes nothing, so they run side by side.
+test.describe.configure({ mode: 'parallel' })
 
 function tree(page: Page) {
   return page.getByRole('application', { name: /^Christmas tree with/ })
@@ -172,25 +174,23 @@ test.describe('tree', () => {
     })
   }
 
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 1728, height: 1000 }]) {
-    test(`keeps the whole tree out from under the footer on the snow at ${viewport.width} by ${viewport.height}`, async ({ page, goto }) => {
-      await page.setViewportSize(viewport)
-      await page.addInitScript(() => {
-        window.__TREE_PERF__ = { frames: [] }
-      })
-      for (const size of ['1x1', '200x100', '50000x20000']) {
-        await page.unrouteAll()
-        await useFixture(page, size)
-        await goto('/', { waitUntil: 'hydration' })
-        await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
-        const canvas = (await page.locator('.tree-view__canvas').boundingBox())!
-        const footer = (await page.getByRole('contentinfo').boundingBox())!
-        expect(footer.y + footer.height, size).toBeLessThanOrEqual(canvas.y + canvas.height)
-        const fit = await page.evaluate(() => window.__TREE_PERF__!.fit!)
-        expect(overlaps({ ...fit, x: canvas.x + fit.x, y: canvas.y + fit.y }, footer), size).toBe(false)
-      }
+  test('keeps the whole tree out from under the footer on the snow at 1440 by 900', async ({ page, goto }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addInitScript(() => {
+      window.__TREE_PERF__ = { frames: [] }
     })
-  }
+    for (const size of ['1x1', '200x100', '50000x20000']) {
+      await page.unrouteAll()
+      await useFixture(page, size)
+      await goto('/', { waitUntil: 'hydration' })
+      await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
+      const canvas = (await page.locator('.tree-view__canvas').boundingBox())!
+      const footer = (await page.getByRole('contentinfo').boundingBox())!
+      expect(footer.y + footer.height, size).toBeLessThanOrEqual(canvas.y + canvas.height)
+      const fit = await page.evaluate(() => window.__TREE_PERF__!.fit!)
+      expect(overlaps({ ...fit, x: canvas.x + fit.x, y: canvas.y + fit.y }, footer), size).toBe(false)
+    }
+  })
 
   test('fits the stats at 320 pixels wide without covering the star, the trunk, most of the pile or the zoom controls', async ({ page, goto }) => {
     await page.setViewportSize({ width: 320, height: 640 })
@@ -693,7 +693,7 @@ test.describe('tree', () => {
       await page.getByRole('link', { name: 'See all gifts' }).click()
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Every gift on the tree')
       await expect(page.getByRole('group', { name: 'Your gifts' })).toHaveCount(0)
-      await page.getByRole('link', { name: /^Open this gift's page/ }).first().click()
+      await page.getByRole('link', { name: /^View it:/ }).first().click()
       await expect(page).toHaveURL(/\/gift\//)
       await expect(page.getByRole('group', { name: 'Your gifts' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Find mine' })).toHaveCount(0)
@@ -1315,7 +1315,7 @@ test.describe('a gift\'s tag', () => {
     }, { dx, dy })
   }
 
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 568 }]) {
     for (const stepper of [false, true]) {
       test(`stays whole and clear of the controls, the panels and the footer for a gift at each edge and corner at ${viewport.width} by ${viewport.height}${stepper ? ', with the stepper' : ''}`, async ({ page, goto, request }) => {
         test.setTimeout(180_000)

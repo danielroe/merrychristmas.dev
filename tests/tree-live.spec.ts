@@ -31,7 +31,22 @@ test('places public presents to look at', async ({ page }) => {
   expect(present).toMatch(/^[0-9a-f]{20}$/)
 })
 
-test('fetches the tree once, from the preload in the page, and refreshes with the validator it sent', async ({ page }) => {
+test('fetches the tree once, from the preload in the page', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/tree') requests.push(request.url())
+  })
+  const html = await (await page.request.get('/')).text()
+  expect(html).toMatch(/<link[^>]+rel="preload"[^>]+href="\/api\/tree"/)
+  await page.goto('/')
+  await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
+  expect(requests).toHaveLength(1)
+  const entries = await page.evaluate(() => performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === '/api/tree').map(e => (e as PerformanceResourceTiming).initiatorType))
+  expect(entries).toEqual(['link'])
+  await expect(tree(page)).toHaveAccessibleName(/^Christmas tree with 11 presents/)
+})
+
+test('refreshes with the validator the first read sent', async ({ page }) => {
   await page.addInitScript(() => {
     window.__TREE_REFRESH_MS__ = 400
   })
@@ -40,17 +55,12 @@ test('fetches the tree once, from the preload in the page, and refreshes with th
     if (new URL(response.url()).pathname !== '/api/tree') return
     responses.push({ status: response.status(), ifNoneMatch: (await response.request().allHeaders())['if-none-match'] })
   })
-  const html = await (await page.request.get('/')).text()
-  expect(html).toMatch(/<link[^>]+rel="preload"[^>]+href="\/api\/tree"/)
   await page.goto('/')
   await page.waitForFunction(() => !!window.__TREE_PERF__?.ready)
-  const entries = await page.evaluate(() => performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === '/api/tree').map(e => (e as PerformanceResourceTiming).initiatorType))
-  expect(entries).toEqual(['link'])
   const etag = (await page.request.get('/api/tree')).headers().etag
   await expect.poll(() => responses.filter(r => r.status === 304).length).toBeGreaterThanOrEqual(2)
   expect(responses[0]).toEqual({ status: 200, ifNoneMatch: undefined })
   for (const response of responses.slice(1)) expect(response).toEqual({ status: 304, ifNoneMatch: etag })
-  await expect(tree(page)).toHaveAccessibleName(/^Christmas tree with 11 presents/)
 })
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {

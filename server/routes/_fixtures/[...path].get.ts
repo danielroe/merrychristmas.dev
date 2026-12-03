@@ -181,8 +181,10 @@ function avatar(login: string): Response {
 }
 
 /**
- * Development-only fixtures for the tree scene, under `/_fixtures/`. The
- * `.dev` suffix keeps this route out of production builds.
+ * Fixtures for the tree scene, under `/_fixtures/`, for pointing a development server at a
+ * dataset and for the browser tests to serve one from a build.
+ *
+ * Served in development, and in a build only when the server sets `NUXT_FIXTURES=1`.
  *
  * - `/_fixtures/api/<size>/tree`, `/tree/stats`, `/gifts` and `/gifts/<id>` follow the gift API contract.
  *   `<size>` is a preset (`empty`, `one`, `small`, `medium`, `large`), `<presents>x<ornaments>`,
@@ -190,6 +192,9 @@ function avatar(login: string): Response {
  * - `/_fixtures/avatars/<login>.svg` serves a generated avatar.
  */
 export default defineHandler((event) => {
+  if (!import.meta.dev && process.env.NUXT_FIXTURES !== '1') {
+    throw createError({ status: 404 })
+  }
   const segments = event.url.pathname.replace(/^\/_fixtures\//, '').split('/').map(decodeURIComponent)
   if (segments[0] === 'avatars' && segments.length === 2 && segments[1]!.endsWith('.svg')) {
     return avatar(segments[1]!.slice(0, -4))
