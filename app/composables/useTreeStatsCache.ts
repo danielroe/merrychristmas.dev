@@ -19,7 +19,7 @@ export function readStoredTreeStats(value: unknown): CachedTreeStats | null {
   const stored = value as Record<string, unknown>
   const stats = stored.stats as Record<string, unknown> | null | undefined
   if (!stats || typeof stats !== 'object') return null
-  const isCount = (count: unknown) => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
+  const isCount = (count: unknown) => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 && count <= 10_000_000
   if (!isCount(stats.presents) || !isCount(stats.ornaments) || !isCount(stats.newThisChristmas)) return null
   if (!Array.isArray(stored.rows) || stored.rows.length !== 4) return null
   const icons = ['light', 'present', 'ornament', 'tree']

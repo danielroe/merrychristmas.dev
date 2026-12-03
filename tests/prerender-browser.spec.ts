@@ -26,6 +26,10 @@ const TAMPERED_STATS: [string, Record<string, unknown>][] = [
   ['a prototype icon', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 3 ? { ...row, icon: 'constructor' } : row) }],
   ['a duplicate icon', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 3 ? { ...row, icon: 'ornament' } : row) }],
   ['a qualifier on an unqualified row', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 2 ? { ...row, qualifier: 'this Christmas', label: 'thank-yous this Christmas' } : row) }],
+  ['an enormous count', { ...CACHED_STATS, stats: { ...CACHED_STATS.stats, presents: Number.MAX_SAFE_INTEGER } }],
+  ['an enormous label', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 0 ? { ...row, label: 'a'.repeat(400_000) } : row) }],
+  ['an enormous short label', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 0 ? { ...row, shortLabel: 'a'.repeat(400_000), label: `${'a'.repeat(400_000)} this Christmas` } : row) }],
+  ['an enormous qualifier', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 0 ? { ...row, qualifier: 'a'.repeat(400_000), label: `new sponsorships ${'a'.repeat(400_000)}` } : row) }],
 ]
 
 const CACHED_ACCOUNT = { id: 1001, login: 'alice', avatarUrl: 'https://avatars.githubusercontent.com/u/1001?v=4' }
