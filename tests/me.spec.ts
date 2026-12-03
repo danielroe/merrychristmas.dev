@@ -17,6 +17,9 @@ server.updateWorld((world) => {
   world.accounts.push({ id: 9602, login: 'me-loaded', type: 'User' })
   world.codes['me-loaded'] = 'me-loaded'
   world.sponsorships['me-loaded'] = [{ id: 'S_kwDOMeLoaded001', createdAt: '2025-03-01T00:00:00Z', to: 'maintainer-one' }]
+  world.accounts.push({ id: 9603, login: 'me-toast', type: 'User' })
+  world.codes['me-toast'] = 'me-toast'
+  world.sponsorships['me-toast'] = Array.from({ length: 16 }, (_, i) => ({ id: `S_kwDOMeToast${String(i + 1).padStart(4, '0')}`, createdAt: '2025-01-01T00:00:00Z', to: `maint-${130 + i}` }))
 })
 test.use({ nuxt: server.nuxt })
 test.describe.configure({ mode: 'serial' })
@@ -177,27 +180,229 @@ test('says the ornaments your recipients removed could not be read, instead of t
   await expect(ornaments).not.toContainText('You have not hung any ornaments yet.')
 })
 
-test('keeps room for the status line within the header\'s own spacing', async ({ page }) => {
+test('ends the header at the lead paragraph, with no room kept for a message', async ({ page }) => {
   await signIn(page, 'carol')
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/me')
     await expect(page.locator('.account-empty')).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
-    const layout = await page.evaluate(() => {
+    const gap = await page.evaluate(() => {
       const header = document.querySelector('.account__header')!
-      const lead = [...header.querySelectorAll('.account__lead')].at(-1)!.getBoundingClientRect()
-      const status = document.querySelector('main [role="status"]')!
-      return {
-        inHeader: header.contains(status),
-        gap: Math.round(status.getBoundingClientRect().top - lead.bottom),
-        headerGap: Math.round(Number.parseFloat(getComputedStyle(header).rowGap)),
-        lines: status.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(status).lineHeight),
-      }
+      const lead = [...header.querySelectorAll('.account__lead')].at(-1)!
+      return Math.round(header.getBoundingClientRect().bottom - lead.getBoundingClientRect().bottom)
     })
-    expect(layout.inHeader, `at ${width}`).toBe(true)
-    expect(layout.gap, `at ${width}`).toBe(layout.headerGap)
-    expect(layout.lines, `at ${width}`).toBeGreaterThanOrEqual(2)
+    expect(gap, `at ${width}`).toBe(0)
   }
+})
+
+async function openToastAccount(page: Page, width: number, height: number) {
+  await page.setViewportSize({ width, height })
+  await page.goto('/me')
+  const presents = page.getByRole('region', { name: 'Your presents' })
+  await expect(presents.locator('.items > li').first()).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
+  await expect(presents.locator('.row-skeleton')).toHaveCount(0, { timeout: FIRST_LOAD_TIMEOUT })
+  return {
+    status: page.getByRole('main').getByRole('status').first(),
+    place: presents.getByRole('button', { name: /^Place under the tree/ }),
+  }
+}
+
+test('shows a message over the rows, from the status region on the page before it, without moving a row', async ({ page }) => {
+  await signIn(page, 'me-toast')
+  for (const width of [1280, 390]) {
+    const { status, place } = await openToastAccount(page, width, 700)
+    await expect(status).toHaveText('')
+    await status.evaluate(el => Object.assign(window, { __status__: el }))
+    await place.last().scrollIntoViewIfNeeded()
+    const { boxes } = presentRows(page)
+    const rowTops = async () => (await boxes()).map(box => box.y)
+    const before = await rowTops()
+    const shiftBefore = await layoutShift(page)
+
+    await place.last().click()
+    await expect(status).toHaveText('Placed 1 present under the tree.')
+    await expect(status, `at ${width}`).toBeInViewport({ ratio: 1 })
+    expect(await status.evaluate(el => el === (window as unknown as { __status__: Element }).__status__)).toBe(true)
+    expect(await rowTops(), `at ${width}`).toEqual(before)
+    expect(await layoutShift(page) - shiftBefore, `at ${width}`).toBeLessThan(0.01)
+  }
+})
+
+test('lets taps through the message, and its close button take them only once it has settled', async ({ page }) => {
+  await signIn(page, 'me-toast')
+  const { status, place } = await openToastAccount(page, 390, 844)
+  interface Hit { at: number, text: string, close: boolean, through: boolean }
+  await status.evaluate((status) => {
+    const toast = status.parentElement!
+    const hits: Hit[] = []
+    Object.assign(window, { __hits__: hits })
+    const centre = (el: Element) => {
+      const box = el.getBoundingClientRect()
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    }
+    new MutationObserver(() => {
+      const close = toast.querySelector('button')
+      const text = status.textContent!.trim()
+      hits.push({ at: performance.now(), text, close: !!close && close.contains(centre(close)), through: !text || !toast.contains(centre(status)) })
+    }).observe(toast, { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true })
+  })
+  const hits = () => page.evaluate(() => (window as unknown as { __hits__: Hit[] }).__hits__)
+
+  await place.first().click()
+  await expect(status).toHaveText('Placed 1 present under the tree.')
+  await expect.poll(async () => (await hits()).some(hit => hit.close)).toBe(true)
+  const settled = await hits()
+  const shown = settled.find(hit => hit.text)!
+  expect(shown.close).toBe(false)
+  expect(settled.find(hit => hit.close)!.at - shown.at).toBeGreaterThanOrEqual(550)
+  expect(settled.every(hit => hit.through)).toBe(true)
+
+  const rows = page.getByRole('region', { name: 'Your presents' }).locator('.items > li')
+  await rows.filter({ has: page.getByRole('button', { name: /^Place under the tree/ }) }).first().getByRole('checkbox', { name: 'Place anonymously' }).check()
+  await place.first().click()
+  const replaced = 'Placed 1 present under the tree. It will appear there within a few hours.'
+  await expect(status).toHaveText(replaced)
+  const again = (await hits()).slice(settled.length)
+  expect(again.find(hit => hit.text === replaced)).toMatchObject({ close: true, through: true })
+  expect(again.every(hit => hit.close)).toBe(true)
+})
+
+test('keeps the message in view and clear of the focused control, down to the end of the page', async ({ page }) => {
+  await signIn(page, 'me-toast')
+  for (const width of [1280, 390]) {
+    const { status, place } = await openToastAccount(page, width, 700)
+    await place.first().focus()
+    await page.keyboard.press('Enter')
+    await expect(status).toHaveText('Placed 1 present under the tree.')
+    await status.evaluate(el => Promise.all(el.parentElement!.getAnimations().map(animation => animation.finished)))
+    const check = async () => {
+      const state = await status.evaluate((status) => {
+        const focused = document.activeElement!
+        const toast = status.parentElement!.getBoundingClientRect()
+        const box = focused.getBoundingClientRect()
+        return {
+          name: focused.textContent?.trim() || focused.getAttribute('aria-label'),
+          last: !!focused.closest('footer') && focused.textContent?.trim() === 'Vercel',
+          inToast: status.parentElement!.contains(focused),
+          messageInView: toast.top >= 0 && toast.bottom <= document.documentElement.clientHeight,
+          covered: box.bottom > toast.top && box.top < toast.bottom && box.right > toast.left && box.left < toast.right,
+        }
+      })
+      expect(state.messageInView, `at ${width}, on ${state.name}`).toBe(true)
+      if (!state.inToast) expect(state.covered, `at ${width}, on ${state.name}`).toBe(false)
+      return state
+    }
+    await check()
+    await page.locator('.account-menu__toggle').focus()
+    for (let step = 0; ; step++) {
+      expect(step, `at ${width}`).toBeLessThan(100)
+      await page.keyboard.press('Tab')
+      if ((await check()).last) break
+    }
+  }
+})
+
+test('keeps the focused control clear when the message grows, and leaves a page scrolled away from focus where it is', async ({ page }) => {
+  await signIn(page, 'me-toast')
+  const { place } = await openToastAccount(page, 400, 700)
+  const toast = page.locator('.account__toast')
+  const rows = page.getByRole('region', { name: 'Your presents' }).locator('.items > li')
+  await rows.filter({ has: page.getByRole('button', { name: /^Place under the tree/ }) }).first().getByRole('checkbox', { name: 'Place anonymously' }).check()
+  await place.first().focus()
+  await page.keyboard.press('Enter')
+  await expect(toast).toContainText('It will appear there within a few hours.')
+  await toast.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+  const covered = () => toast.evaluate((toast) => {
+    const box = toast.getBoundingClientRect()
+    const focused = document.activeElement!.getBoundingClientRect()
+    return focused.bottom > box.top && focused.top < box.bottom && focused.right > box.left && focused.left < box.right
+  })
+  await toast.evaluate((toast) => {
+    window.scrollBy({ top: document.activeElement!.getBoundingClientRect().bottom - toast.getBoundingClientRect().top + 4, behavior: 'instant' })
+  })
+  expect(await covered()).toBe(false)
+  const height = await toast.evaluate(el => (el as HTMLElement).offsetHeight)
+
+  await page.setViewportSize({ width: 320, height: 700 })
+  await expect.poll(() => toast.evaluate(el => (el as HTMLElement).offsetHeight)).toBeGreaterThan(height)
+  await expect.poll(covered).toBe(false)
+
+  await scrollTo(page, 0)
+  await page.setViewportSize({ width: 400, height: 700 })
+  await expect.poll(() => toast.evaluate(el => (el as HTMLElement).offsetHeight)).toBe(height)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+})
+
+test('closes the message from its button or with Escape, without an entrance under reduced motion, and returns focus', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await signIn(page, 'me-toast')
+  const { status, place } = await openToastAccount(page, 390, 844)
+  const close = page.getByRole('button', { name: 'Close message' })
+  const toggle = page.locator('.account-menu__toggle')
+
+  await place.first().click()
+  await expect(status).toHaveText('Placed 1 present under the tree.')
+  expect(await status.evaluate(el => getComputedStyle(el.parentElement!).animationName)).toBe('none')
+  await toggle.focus()
+  await page.keyboard.press('Tab')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(status).toHaveText('')
+  await expect(close).toHaveCount(0)
+  await expect(toggle).toBeFocused()
+
+  await place.first().click()
+  await expect(status).toHaveText('Placed 1 present under the tree.')
+  await toggle.focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Escape')
+  await expect(status).toHaveText('')
+  await expect(toggle).toBeFocused()
+
+  await place.first().click()
+  await expect(status).toHaveText('Placed 1 present under the tree.')
+  const doomed = page.locator(`[id="${await place.first().getAttribute('id')}"]`)
+  const rows = page.getByRole('region', { name: 'Your presents' }).locator('.items > li')
+  const login = (await rows.filter({ has: doomed }).locator('.account-row__title').textContent())!.trim()
+  await doomed.focus()
+  await close.focus()
+  await doomed.dispatchEvent('click')
+  await expect(doomed).toHaveCount(0)
+  await expect(rows.filter({ hasText: login }).getByRole('button', { name: /^Remove/ })).toBeEnabled()
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(status).toHaveText('')
+  await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeFocused()
+
+  const focusedId = () => page.evaluate(() => document.activeElement!.id)
+  await place.first().click()
+  await expect(status).toHaveText('Placed 1 present under the tree.')
+  const from = await focusedId()
+  expect(from).not.toBe('')
+  await scrollTo(page, 0)
+  await expect(page.locator(`[id="${from}"]`)).not.toBeInViewport()
+  await close.click()
+  await expect(status).toHaveText('')
+  await expect(status).toBeAttached()
+  expect(await focusedId()).toBe(from)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  await place.first().click()
+  await expect(status).toHaveText('Placed 1 present under the tree.')
+  await toggle.focus()
+  await page.keyboard.press('Tab')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(toggle).toBeFocused()
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+  await scrollTo(page, 400)
+  const y = await page.evaluate(() => window.scrollY)
+  await close.click()
+  await expect(status).toHaveText('')
+  await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeFocused()
+  expect(await page.evaluate(() => window.scrollY)).toBe(y)
 })
 
 test('does not animate the skeleton under reduced motion', async ({ page }) => {

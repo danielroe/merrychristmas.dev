@@ -26,6 +26,8 @@ const receivedSummary = computed(() => {
 
 const message = ref('')
 const busy = ref(false)
+const title = useTemplateRef('title')
+const toast = useTemplateRef('toast')
 const receivedHeading = useTemplateRef('receivedHeading')
 const presentsHeading = useTemplateRef('presentsHeading')
 const ornamentsHeading = useTemplateRef('ornamentsHeading')
@@ -222,12 +224,93 @@ function changeOptOut(optedOut: boolean) {
 watch(sponsorshipsLoading, (loading) => {
   if (!loading) loadingMessage.value = ''
 })
+
+/** Time after a message appears before its close button takes taps, so a tap already on its way to a row reaches the row. */
+const TOAST_ARM_MS = 600
+const toastArmed = ref(false)
+let armTimer: ReturnType<typeof setTimeout> | undefined
+let toastRoom = 0
+let returnFocus: HTMLElement | undefined
+
+/** Keeps a focused control clear of the toast, including at the very end of the page. */
+function keepRoomForToast() {
+  if (!toast.value || !message.value) return
+  const { offsetTop: top, offsetHeight: height } = toast.value
+  const viewport = document.documentElement.clientHeight
+  const room = Math.ceil(2 * (viewport - top) - height)
+  document.documentElement.style.scrollPaddingBottom = `${room}px`
+  if (room > toastRoom) {
+    toastRoom = room
+    document.body.style.paddingBottom = `${room}px`
+  }
+}
+
+/** Scrolls a control the toast now covers out from under it. Only one it overlaps, reached from the keyboard, so pointer taps and a visitor scrolled elsewhere are left alone. */
+function revealFocus() {
+  const focused = document.activeElement
+  if (!toast.value || !message.value || !(focused instanceof HTMLElement) || toast.value.contains(focused) || !focused.matches(':focus-visible')) return
+  const { offsetTop: top, offsetLeft: left, offsetHeight: height, offsetWidth: width } = toast.value
+  const box = focused.getBoundingClientRect()
+  if (box.bottom > top && box.top < top + height && box.right > left && box.left < left + width) focused.scrollIntoView({ block: 'nearest' })
+}
+
+watch(message, async (text, previous) => {
+  if (!text) {
+    clearTimeout(armTimer)
+    toastArmed.value = false
+    document.documentElement.style.scrollPaddingBottom = ''
+    return
+  }
+  if (!previous) {
+    clearTimeout(armTimer)
+    armTimer = setTimeout(() => toastArmed.value = true, TOAST_ARM_MS)
+  }
+  await nextTick()
+  keepRoomForToast()
+  revealFocus()
+})
+
+function onToastFocus(event: FocusEvent) {
+  const from = event.relatedTarget
+  if (from instanceof Node && toast.value?.contains(from)) return
+  returnFocus = from instanceof HTMLElement && from !== document.body ? from : undefined
+}
+
+async function dismiss() {
+  const focused = document.activeElement
+  const hadFocus = !!focused && !!toast.value?.contains(focused)
+  const keyboard = !!focused?.matches(':focus-visible')
+  message.value = ''
+  if (!hadFocus) return
+  await nextTick()
+  ;(returnFocus?.isConnected ? returnFocus : title.value)?.focus({ preventScroll: !keyboard })
+}
+
+let toastObserver: ResizeObserver | undefined
+onMounted(() => {
+  toastObserver = new ResizeObserver(() => {
+    keepRoomForToast()
+    revealFocus()
+  })
+  if (toast.value) toastObserver.observe(toast.value)
+})
+
+onBeforeUnmount(() => {
+  toastObserver?.disconnect()
+  clearTimeout(armTimer)
+  document.documentElement.style.scrollPaddingBottom = ''
+  document.body.style.paddingBottom = ''
+})
 </script>
 
 <template>
   <div class="page account">
     <div class="account__header">
-      <h1 class="display">
+      <h1
+        ref="title"
+        class="display"
+        tabindex="-1"
+      >
         Your presents and ornaments
       </h1>
       <template v-if="loggedIn">
@@ -237,12 +320,30 @@ watch(sponsorshipsLoading, (loading) => {
         <p class="account__lead">
           Public gifts carry your name and theirs. Anonymous gifts carry only theirs and appear on the tree a few hours after you place them.
         </p>
-        <p
-          role="status"
-          class="account__status frame"
+        <div
+          ref="toast"
+          class="account__toast"
+          :class="message ? ['account__toast--shown', 'frame'] : undefined"
+          @focusin="onToastFocus"
+          @keydown.esc="dismiss"
         >
-          {{ message }}
-        </p>
+          <p
+            role="status"
+            class="account__status"
+          >
+            {{ message }}
+          </p>
+          <button
+            v-if="message"
+            type="button"
+            class="button button--icon account__toast-close"
+            :class="{ 'account__toast-close--armed': toastArmed }"
+            aria-label="Close message"
+            @click="dismiss"
+          >
+            <TreeIcon name="close" />
+          </button>
+        </div>
       </template>
     </div>
 
@@ -473,27 +574,50 @@ watch(sponsorshipsLoading, (loading) => {
   color: var(--color-text-soft);
 }
 
-.account__status,
 .account__noscript {
+  display: none;
   justify-self: start;
   padding: 0.5rem 1rem;
   font-weight: 700;
 }
 
-.account__status {
-  min-height: calc(2lh + 1rem + var(--unit) * 4);
+.account__toast {
+  position: fixed;
+  z-index: 2;
+  right: 1rem;
+  bottom: 1rem;
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+  max-width: min(28rem, 100% - 2rem);
+  pointer-events: none;
 }
 
-.account__status:empty {
-  visibility: hidden;
+.account__toast--shown {
+  padding: 0.25rem;
 }
 
-.account__status:empty::before {
-  content: '\a0';
+.account__toast--shown .account__status {
+  align-self: center;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  font-weight: 700;
 }
 
-.account__noscript {
-  display: none;
+.account__toast-close--armed {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account__toast--shown {
+    animation: toast-in 0.2s steps(3, jump-none);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--unit) * 4);
+  }
 }
 
 section {
