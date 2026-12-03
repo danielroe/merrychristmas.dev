@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -133,6 +133,13 @@ test('sends exactly the command-line clients to the server function', () => {
     expect(matches(rule, new Headers(headers), false), `${name}, searched`).toBe(expected)
     expect(matches(rule, new Headers(headers), true), `${name}, full match`).toBe(expected)
   }
+})
+
+test('names a function that the deployment has', () => {
+  const dest = terminalRule(routes()).dest
+  expect(dest, 'the rule has a destination').toBeTruthy()
+  const name = dest!.replace(/^\//, '')
+  expect(existsSync(join(dir, 'output', 'functions', `${name}.func`)), `${dest} is a function`).toBe(true)
 })
 
 test('prerenders the home page only with VERCEL', async () => {

@@ -110,7 +110,7 @@ export default defineNuxtConfig({
               { type: 'header', key: 'sec-fetch-mode' },
               { type: 'header', key: 'sec-fetch-dest' },
             ],
-            dest: '/index',
+            dest: '/__server',
           } as unknown as { src: string, dest: string },
         ],
       },
