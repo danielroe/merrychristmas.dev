@@ -255,5 +255,6 @@ function profile(party: GiftParty) {
 
 .tree-tag__line {
   max-width: none;
+  overflow-wrap: anywhere;
 }
 </style>

@@ -120,7 +120,7 @@ const handle = { fontFamily: fonts.body, fontWeight: 700, lineHeight: 1.1, white
                 {{ part }}
               </div>
             </div>
-            <div :style="{ fontFamily: fonts.body, fontSize: `${card.line}px`, lineHeight: 1.3, marginTop: '24px', textWrap: 'balance' }">
+            <div :style="{ fontFamily: fonts.body, fontSize: `${card.line}px`, lineHeight: 1.3, marginTop: '24px', textWrap: 'balance', overflowWrap: 'anywhere' }">
               {{ line }}
             </div>
           </div>

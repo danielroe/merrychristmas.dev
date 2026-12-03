@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@nuxt/test-utils/playwright'
+import { siteTheme } from '../shared/utils/art/style'
 import { FAKE_GATEWAY_KEY } from '../test/fixtures/github/fake-github'
 import { api, fakeGitHubServer, signIn } from './support/fake-github'
 
@@ -143,4 +144,55 @@ test('an admin hides a message, and bans its sender', async ({ page }) => {
   await signIn(page, 'bob')
   const banned = await api(page, 'POST', '/api/account/ornaments', { to: 'old-timer', customMessage: 'Thank you!', anonymous: false })
   expect(banned.status).toBe(403)
+})
+
+test('wraps a long unbroken message on every tag without scrolling sideways', async ({ page }) => {
+  const message = `Thanks${'o'.repeat(94)}`
+  await signIn(page, 'dave')
+  const hung = await api(page, 'POST', '/api/account/ornaments', { to: 'old-timer', customMessage: message, anonymous: false })
+  expect(hung.status, hung.text).toBe(201)
+  const id = hung.json.id as string
+  const line = `\u201c${message}\u201d`
+
+  const fits = async (where: string, tag: ReturnType<typeof page.locator>) => {
+    const text = tag.getByText(line)
+    await expect(text, where).toBeVisible()
+    const outer = (await tag.boundingBox())!
+    const inner = (await text.boundingBox())!
+    expect(inner.x + inner.width, where).toBeLessThanOrEqual(outer.x + outer.width + 0.5)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), where).toBeLessThanOrEqual(0)
+  }
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/gifts')
+    await fits(`/gifts at ${width}`, page.locator('.tree-tag').filter({ hasText: line }))
+    await page.goto(`/gift/${id}`)
+    await fits(`/gift at ${width}`, page.locator('.tree-tag').filter({ hasText: line }))
+    await page.goto('/', { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: 'Find mine' }).click()
+    await fits(`tree at ${width}`, page.locator('.tree-view__tag'))
+    await page.goto('/me')
+    await fits(`/me at ${width}`, page.getByRole('listitem').filter({ hasText: line }))
+  }
+
+  await page.goto(`/gift/${id}`)
+  const image = new URL((await page.locator('meta[property="og:image"]').getAttribute('content'))!).pathname
+  const inked = await page.evaluate(async ({ path, paper }) => {
+    const bitmap = await createImageBitmap(await (await fetch(path)).blob())
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const context = canvas.getContext('2d')!
+    context.drawImage(bitmap, 0, 0)
+    const strip = { from: 1124, to: 1154 }
+    const width = strip.to - strip.from
+    const { data } = context.getImageData(strip.from, 0, width, bitmap.height)
+    const colour = [1, 3, 5].map(i => Number.parseInt(paper.slice(i, i + 2), 16))
+    const isPaper = (i: number) => colour.every((value, c) => Math.abs(data[i + c]! - value) <= 8)
+    let count = 0
+    for (let y = 0; y < bitmap.height; y++) {
+      const pixels = Array.from({ length: width }, (_, x) => isPaper((y * width + x) * 4))
+      if (pixels.includes(true)) count += pixels.filter(paper => !paper).length
+    }
+    return count
+  }, { path: image, paper: siteTheme.colors.paper })
+  expect(inked, 'text in the right padding of the share image tag').toBe(0)
 })
