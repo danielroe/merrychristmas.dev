@@ -97,8 +97,8 @@ test('reads the account gifts again on a later visit once the last read is a whi
   const reads = giftReads(page)
   await page.goto('/me')
   await ageTheRead(page)
-  await page.getByRole('link', { name: 'Discover' }).first().click()
-  await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
+  await page.getByRole('link', { name: 'All gifts' }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Every gift on the tree' })).toBeVisible()
   expect(reads).toHaveLength(0)
 
   await page.goBack()
@@ -130,9 +130,10 @@ test('reads the account gifts on a client visit to / after a full load of /disco
   await signIn(page, 'read-discover-home')
   const sponsorships = (await api(page, 'GET', '/api/account/sponsorships')).json as { id: string }[]
   expect((await api(page, 'POST', '/api/account/presents', { presents: sponsorships.map(s => ({ id: s.id, anonymous: false })) })).status).toBe(200)
+  // /discover reads the gifts in the browser to mark its rows, and the next page uses that read.
+  const reads = giftReads(page)
   await goto('/discover', { waitUntil: 'hydration' })
   await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
-  const reads = giftReads(page)
 
   await page.getByRole('banner').getByRole('link', { name: 'merrychristmas.dev, home' }).click()
   await expect(page).toHaveURL(/\/$/)
@@ -142,9 +143,10 @@ test('reads the account gifts on a client visit to / after a full load of /disco
 
 test('reads the account gifts on a client visit to /me after a full load of /discover', async ({ page, goto }) => {
   await signIn(page, 'read-discover-me')
+  // /discover reads the gifts in the browser to mark its rows, and the next page uses that read.
+  const reads = giftReads(page)
   await goto('/discover', { waitUntil: 'hydration' })
   await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
-  const reads = giftReads(page)
 
   await page.locator('.account-menu__toggle').click()
   await page.getByRole('link', { name: 'Your gifts' }).click()

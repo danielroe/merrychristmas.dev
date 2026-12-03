@@ -85,8 +85,8 @@ export const DISCOVER_GIVE: InjectionKey<DiscoverGiveContext> = Symbol('discover
 export function useDiscoverGive() {
   const { user } = useUserSession()
   // Both only mark rows, so they are read once the page is up and never hold up its first render.
-  const { gifts, refresh: refreshGifts } = useAccountGifts({ eager: false })
-  const { declined } = useAccountDeclined({ server: false })
+  const { gifts, refresh: refreshGifts, read: readGifts } = useAccountGifts({ eager: false })
+  const { declined } = useAccountDeclined({ server: false, reuse: true })
   const cached = useNuxtData<AccountSponsorship[]>(SPONSORSHIPS_KEY)
   const lastRead = useSponsorshipsRead()
   const sponsorships = shallowRef<AccountSponsorship[]>(cached.data.value ?? [])
@@ -315,7 +315,7 @@ export function useDiscoverGive() {
   }
 
   onMounted(() => {
-    if (user.value) void refreshGifts()
+    if (user.value) void readGifts()
   })
   onMounted(listen)
   onActivated(listen)

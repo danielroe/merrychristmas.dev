@@ -51,6 +51,13 @@ export function useAccountGifts(options: AccountGiftsOptions = {}) {
   function refresh() {
     return request.refresh({ dedupe: 'cancel' })
   }
+
+  /** Reads the gifts unless a recent read already has them. */
+  function read() {
+    if (Date.now() - readAt.value < GIFT_READ_FRESH_MS) return Promise.resolve()
+    return request.refresh({ dedupe: 'defer' })
+  }
+
   const publicIds = computed(() => loggedIn.value ? data.value.filter(gift => !gift.pending).map(gift => gift.id).sort() : [])
   const { data: sponsorships } = useNuxtData<AccountSponsorship[]>('account-sponsorships')
 
@@ -73,5 +80,5 @@ export function useAccountGifts(options: AccountGiftsOptions = {}) {
     await refresh()
   }
 
-  return { gifts: data, publicIds, status, error, refresh, setAnonymous, remove, ready: request.then(() => undefined) }
+  return { gifts: data, publicIds, status, error, refresh, read, setAnonymous, remove, ready: request.then(() => undefined) }
 }
