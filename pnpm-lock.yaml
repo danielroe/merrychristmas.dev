@@ -301,7 +301,7 @@ importers:
         specifier: 21.0.4
         version: 21.0.4
       knip:
-        specifier: ^5.88.1
+        specifier: 5.88.1
         version: 5.88.1(@types/node@26.6.11)(typescript@6.0.3)
       nano-staged:
         specifier: 1.0.2
