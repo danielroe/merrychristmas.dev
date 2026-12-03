@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
-import { GREETING_EMOJI, greetingEmoji, shareDraft, shareLink } from '../../shared/utils/share'
+import { GREETING_EMOJI, greetingEmoji, presentsDraft, presentsShareLink, shareDraft, shareLink } from '../../shared/utils/share'
 import { blueskyHandleFromUrl, handlesFromProfile, isBlueskyHandle, isXHandle, xHandleFromUrl } from '../../shared/utils/social'
 
 describe('handles', () => {
@@ -172,5 +172,26 @@ describe('share drafts', () => {
     }
     expect(gifts.has('❄️') && [...new TextEncoder().encode('❄️')].length).toBe(6)
     expect(gifts.has('🕯️') && [...new TextEncoder().encode('🕯️')].length).toBe(7)
+  })
+})
+
+describe('presents share drafts', () => {
+  const URL = 'https://merrychristmas.dev/from/daniel'
+  const sender = { login: 'daniel', type: 'User' as const, avatarUrl: '', bluesky: 'danielroe.dev', x: 'danielcroe' }
+
+  it('names the sender and the number of presents, then the page, and mentions nobody', () => {
+    expect(presentsDraft(sender, 12, URL)).toBe(`daniel has put 12 presents under the tree for the people behind open source. 🎁\n\n${URL}`)
+    expect(presentsDraft(sender, 1, URL)).toBe(`daniel has put 1 present under the tree for the people behind open source. 🎁\n\n${URL}`)
+    expect(presentsDraft(sender, 12, URL)).not.toContain('@')
+  })
+
+  it('prefills each compose link with the draft alone', () => {
+    const bluesky = new globalThis.URL(presentsShareLink(sender, 3, 'bluesky', URL))
+    expect(`${bluesky.origin}${bluesky.pathname}`).toBe('https://bsky.app/intent/compose')
+    expect(bluesky.searchParams.get('text')).toBe(presentsDraft(sender, 3, URL))
+    const x = new globalThis.URL(presentsShareLink(sender, 3, 'x', URL))
+    expect(`${x.origin}${x.pathname}`).toBe('https://x.com/intent/post')
+    expect([...x.searchParams.keys()]).toEqual(['text'])
+    expect(x.searchParams.get('text')).toBe(presentsDraft(sender, 3, URL))
   })
 })

@@ -1,6 +1,14 @@
 import type { GiftDescription } from './description'
 import type { TreeScene } from './scene'
 
+/** A rectangle in world pixels. */
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 /** A gift drawn as filled vector paths, in world pixels. */
 export interface GiftImage {
   width: number
@@ -61,9 +69,10 @@ export interface SceneRasteriser {
    * Draws the square of the world whose top-left corner is (`x0`, `y0`), at
    * `1 / step` of full size, into `out` (`size` by `size` RGBA pixels packed
    * little-endian). `step` is a whole number. With `gifts` false only the
-   * tree, its lights and the ground are drawn.
+   * tree, its lights and the ground are drawn. The star field is left out of
+   * `clear`.
    */
-  rasterise: (out: Uint32Array, x0: number, y0: number, size: number, step: number, gifts?: boolean) => void
+  rasterise: (out: Uint32Array, x0: number, y0: number, size: number, step: number, gifts?: boolean, clear?: Rect) => void
   /** Whether a gift's image covers a point, relative to its top-left corner. */
   covers: (index: number, x: number, y: number) => boolean
   /** A gift's image as RGBA pixels packed like `rasterise`, one per world pixel, 0 where it is transparent. */
@@ -94,6 +103,7 @@ export interface ArtRenderer {
   /**
    * Part of a scene as vector paths, for OG images. `area` is in world
    * pixels; `detail` is roughly how many world pixels one image unit covers.
+   * The star field is left out of `clear`, also in world pixels.
    */
-  sceneImage: (scene: TreeScene, area: { x: number, y: number, width: number, height: number }, detail: number) => GiftImage
+  sceneImage: (scene: TreeScene, area: { x: number, y: number, width: number, height: number }, detail: number, clear?: Rect) => GiftImage
 }

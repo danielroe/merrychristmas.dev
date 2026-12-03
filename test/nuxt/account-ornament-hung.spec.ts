@@ -49,7 +49,7 @@ describe('the ornament just hung', () => {
     ])
 
     const region = wrapper.get('[aria-labelledby]')
-    expect(region.find('.gift-share__title').text()).toBe('Share this ornament')
+    expect(region.find('.share-links__title').text()).toBe('Share this ornament')
     const page = new URL(`/gift/${HUNG}`, window.location.origin).href
     const draft = (name: string) => new URL(wrapper.find(`a[href^="https://${name}"]`).attributes('href')!).searchParams.get('text')
     expect(draft('bsky.app/intent')).toBe(`Merry Christmas @helper.bsky.social! ${greetingEmoji(hung)}\n\n${page}`)
@@ -66,7 +66,7 @@ describe('the ornament just hung', () => {
     const wrapper = await mountSuspended(OrnamentHung, { props: { giftId: FLAKY, to: 'helper' } })
     expect(wrapper.find('h3').text()).toBe('Your ornament for helper is on the tree.')
     await vi.waitFor(() => expect(flakyCalls).toBe(1))
-    await vi.waitFor(() => expect(wrapper.find('.gift-share').exists()).toBe(false))
+    await vi.waitFor(() => expect(wrapper.find('.share-links').exists()).toBe(false))
     expect(wrapper.find('.tree-tag').exists()).toBe(false)
     expect(wrapper.findAll('.ornament-hung__actions a').map(a => [a.text(), a.attributes('href')])).toEqual([
       ['Show it on the tree', `/?gift=${FLAKY}`],

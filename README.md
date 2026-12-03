@@ -58,7 +58,7 @@ pnpm db:generate
 ```
 
 > [!NOTE]
-> `/api/gifts` and `/api/gifts/:id` will reflect a change at once, but `/api/tree` may be cached for up to 15 seconds.
+> `/api/gifts`, `/api/gifts/:id` and `/api/senders/:login` will reflect a change at once, but `/api/tree` may be cached for up to 15 seconds.
 
 ## Tree scene
 

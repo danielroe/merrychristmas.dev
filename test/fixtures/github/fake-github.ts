@@ -95,6 +95,8 @@ export interface FakeWorld {
   looseTypes?: boolean
   /** Errors to add to every single-sponsorship lookup, with the paths the test gives. */
   lookupErrors?: { type?: string, path?: (string | number)[], message: string }[]
+  /** Whether the viewer query alone fails, as GitHub's does when it cannot answer it. */
+  viewerFails?: boolean
   /** How the fake decision model answers. */
   decisions?: {
     /** Words that make a message unkind. Defaults to `useless` and `hate`. */
@@ -488,6 +490,12 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
         }
       })
       return json({ data: { nodes } }, { headers })
+    }
+    if (/^query\s*\{\s*viewer\s*\{\s*databaseId\s+login\s+avatarUrl\s*\}\s*\}$/.test(query.trim())) {
+      if (world.viewerFails) {
+        return json({ data: null, errors: [{ message: 'Something went wrong while executing your query.' }] }, { headers })
+      }
+      return json({ data: { viewer: graphqlAccount(byLogin(login)!) } }, { headers })
     }
     return json({ errors: [{ message: 'The test GitHub does not know this query.' }] }, { headers })
   }

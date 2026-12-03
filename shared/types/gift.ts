@@ -82,4 +82,20 @@ export interface GiftPage {
   nextCursor: string | null
 }
 
+/** Response of `GET /api/senders/:login`: a page of the open presents one account has put under the tree. */
+export interface SenderPresents {
+  sender: GiftParty
+  /** How many open presents the sender has in all, which may be more than `presents` holds. */
+  total: number
+  /** How many of them come after this page. */
+  remaining: number
+  /** At most {@link SENDER_PRESENTS_PAGE_SIZE} of them, ordered by ID, which says nothing about when they were placed. */
+  presents: OpenPresent[]
+  /** The ID of the last present on this page, for the `cursor` of the next one, or null when this is the last. */
+  nextCursor: string | null
+}
+
+/** The most presents `GET /api/senders/:login` returns at a time, the same number the share image draws. */
+export const SENDER_PRESENTS_PAGE_SIZE = 30
+
 export const GIFT_ID_PATTERN = /^[0-9a-f]{20}$/

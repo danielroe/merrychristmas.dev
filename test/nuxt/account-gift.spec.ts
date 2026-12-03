@@ -12,6 +12,7 @@ function gift(kind: AccountGift['kind'], pending: boolean): AccountGift {
     id: ID,
     kind,
     to: { login: 'snow-angel', type: 'User', avatarUrl: '/e.png' },
+    from: { login: 'snow-angel', type: 'User', avatarUrl: '/e.png' },
     anonymous: true,
     lockedAnonymous: false,
     placedAt: '2026-12-04T00:00:00.000Z',

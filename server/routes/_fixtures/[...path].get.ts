@@ -1,6 +1,6 @@
 import { createError, defineHandler } from 'nuxt/server'
-import type { Gift, GiftPage, GiftParty, TreeSnapshot } from '#shared/types/gift'
-import { GIFT_ID_PATTERN } from '#shared/types/gift'
+import type { Gift, GiftPage, GiftParty, OpenPresent, SenderPresents, TreeSnapshot } from '#shared/types/gift'
+import { GIFT_ID_PATTERN, SENDER_PRESENTS_PAGE_SIZE } from '#shared/types/gift'
 import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
 import { hashString, mix32 } from '#shared/utils/art/random'
@@ -165,6 +165,17 @@ function listGifts(data: Dataset, query: URLSearchParams): GiftPage {
   return { items, nextCursor: next < matches.length ? next.toString(36) : null }
 }
 
+function senderPresents(data: Dataset, login: string, query: URLSearchParams): SenderPresents | undefined {
+  const cursor = query.get('cursor')
+  if (cursor !== null && !GIFT_ID_PATTERN.test(cursor)) throw createError({ status: 400, statusText: 'Invalid cursor' })
+  const open = data.listed.filter((gift): gift is OpenPresent => gift.kind === 'present' && !gift.anonymous && gift.from.login.toLowerCase() === login.toLowerCase())
+  if (open.length === 0) return undefined
+  const after = cursor === null ? open : open.filter(gift => gift.id > cursor)
+  const presents = after.slice(0, SENDER_PRESENTS_PAGE_SIZE)
+  const remaining = after.length - presents.length
+  return { sender: open[0]!.from, total: open.length, remaining, presents, nextCursor: remaining > 0 ? presents.at(-1)!.id : null }
+}
+
 function avatar(login: string): Response {
   const h = hashString(login)
   const colours = ['#d6384b', '#efb43c', '#2e6cbd', '#1a8781', '#682c85', '#c4673a', '#379554']
@@ -187,7 +198,7 @@ function avatar(login: string): Response {
  *
  * Served in development, and in a build only when the server sets `NUXT_FIXTURES=1`.
  *
- * - `/_fixtures/api/<size>/tree`, `/tree/stats`, `/gifts` and `/gifts/<id>` follow the gift API contract.
+ * - `/_fixtures/api/<size>/tree`, `/tree/stats`, `/gifts`, `/gifts/<id>` and `/senders/<login>` follow the gift API contract.
  *   `<size>` is a preset (`empty`, `one`, `small`, `medium`, `large`), `<presents>x<ornaments>`,
  *   or `<presents>x<ornaments>x<new>` to set how many presents are new this Christmas.
  * - `/_fixtures/api/<size>/terminal` renders the dataset as the text `curl` gets, which the
@@ -216,6 +227,11 @@ export default defineHandler((event) => {
     const gift = GIFT_ID_PATTERN.test(id) ? data.byId.get(id) : undefined
     if (!gift) throw createError({ status: 404, statusText: 'Gift not found' })
     return gift
+  }
+  if (resource === 'senders' && id !== undefined && rest.length === 0) {
+    const found = senderPresents(data, id, event.url.searchParams)
+    if (!found) throw createError({ status: 404, statusText: 'Sender not found' })
+    return found
   }
   throw createError({ status: 404 })
 })

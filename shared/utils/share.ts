@@ -1,4 +1,4 @@
-import type { Gift } from '../types/gift'
+import type { Gift, GiftParty } from '../types/gift'
 import { giftRandom } from './art/random'
 import { isBlueskyHandle, isXHandle } from './social'
 
@@ -32,10 +32,24 @@ export function shareDraft(gift: Gift, platform: SharePlatform, pageUrl: string)
   return `Merry Christmas ${recipientName(gift, platform)}! ${greetingEmoji(gift)}\n\n${pageUrl}`
 }
 
-/** The platform's compose link, prefilled with the draft. */
-export function shareLink(gift: Gift, platform: SharePlatform, pageUrl: string): string {
-  const text = encodeURIComponent(shareDraft(gift, platform, pageUrl))
+function composeLink(platform: SharePlatform, draft: string): string {
+  const text = encodeURIComponent(draft)
   return platform === 'bluesky'
     ? `https://bsky.app/intent/compose?text=${text}`
     : `https://x.com/intent/post?text=${text}`
+}
+
+/** The platform's compose link, prefilled with the draft. */
+export function shareLink(gift: Gift, platform: SharePlatform, pageUrl: string): string {
+  return composeLink(platform, shareDraft(gift, platform, pageUrl))
+}
+
+/** The text of a draft sharing a sender's presents page: what they put under the tree, then a blank line and the page. It mentions nobody. */
+export function presentsDraft(sender: GiftParty, total: number, pageUrl: string): string {
+  return `${sender.login} has put ${total} ${total === 1 ? 'present' : 'presents'} under the tree for the people behind open source. 🎁\n\n${pageUrl}`
+}
+
+/** The platform's compose link, prefilled with the draft for a sender's presents page. */
+export function presentsShareLink(sender: GiftParty, total: number, platform: SharePlatform, pageUrl: string): string {
+  return composeLink(platform, presentsDraft(sender, total, pageUrl))
 }

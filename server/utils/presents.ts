@@ -14,6 +14,7 @@ import type { Account, Sponsorable, ViewerSponsorship } from './sponsorships'
 import { refreshRecipientHandles } from './handles'
 import { declinedAmong, optedOutAmong, withdrawRefused } from './recipients'
 import { enforceRateLimit, TOO_MANY_REQUESTS } from './rate-limit'
+import { recordSenderLogin } from './sender-logins'
 import { addToTotals } from './totals'
 
 /** Lookups of single sponsorships running at once while placing. */
@@ -233,6 +234,9 @@ async function placeVerified(db: Database, github: GitHubClient, secret: string,
     console.warn('[totals] Placed sponsorships could not be added to the totals.')
   }
   await refreshRecipientHandles(db, github, values.filter(v => placed.has(v.sourceHash)).map(v => ({ id: v.recipientId, login: v.recipientLogin })), now)
+  if (values.some(v => placed.has(v.sourceHash) && !v.anonymous)) {
+    await recordSenderLogin(db, viewer, now)
+  }
   return {
     placed: values.filter(v => placed.has(v.sourceHash)).map(v => v.sponsorship.ref),
     alreadyPlaced: values.filter(v => !placed.has(v.sourceHash) && !refused.has(v.sourceHash)).map(v => v.sponsorship.ref),

@@ -117,6 +117,20 @@ type LookupResult = { viewer: ViewerNode | null } & {
   } | null
 }
 
+interface ViewerResult {
+  viewer: { databaseId: number, login: string, avatarUrl: string } | null
+}
+
+/** The viewer as GitHub holds them now. A GitHub token belongs to a person, never to an organisation. */
+export async function fetchViewer(github: GitHubClient): Promise<Account> {
+  const { data }: GraphQLResult<ViewerResult> = await github.graphql<ViewerResult>('query { viewer { databaseId login avatarUrl } }')
+  const viewer = data?.viewer
+  if (!viewer || typeof viewer.databaseId !== 'number' || !viewer.login || !viewer.avatarUrl) {
+    throw new GitHubError(502)
+  }
+  return { id: viewer.databaseId, login: viewer.login, type: 'User', avatarUrl: viewer.avatarUrl }
+}
+
 function toAccount(node: SponsorableNode | null): Account | null {
   if (!node || typeof node.databaseId !== 'number' || !node.login || !node.avatarUrl) {
     return null

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
-import { boldWidth, fitLogin, giftCard, homeCard, SHARE_CARD } from '../../shared/utils/art/share-card'
+import { INK } from '../../shared/utils/art/pixel/palette'
+import { boldWidth, fitLogin, giftCard, homeCard, MAX_PILE_PRESENTS, presentsCard, SHARE_CARD } from '../../shared/utils/art/share-card'
+import type { GiftImage } from '../../shared/utils/art/renderer'
 import { CUSTOM_MESSAGE_MAX_LENGTH, ORNAMENT_MESSAGES } from '../../shared/utils/ornament-messages'
 
 const LONGEST_MESSAGE = `“${Object.values(ORNAMENT_MESSAGES).sort((a, b) => b.length - a.length)[0]}”`
@@ -14,6 +16,17 @@ function gift(id: string, kind: 'present' | 'ornament', to: string, from: string
 }
 
 const ids = Array.from({ length: 40 }, (_, i) => (i * 2654435761 >>> 0).toString(16).padStart(8, '0').repeat(3).slice(0, 20))
+
+/** Each pixel of an image, as its column, row and colour. */
+function nightPixels(image: GiftImage): [number, number, string][] {
+  const found: [number, number, string][] = []
+  for (const { color, d } of image.paths) {
+    for (const run of d.matchAll(/M(-?\d+) (-?\d+)h(\d+)v1h-\d+z/g)) {
+      for (let i = 0; i < Number(run[3]); i++) found.push([Number(run[1]) + i, Number(run[2]), color])
+    }
+  }
+  return found
+}
 
 describe('fitLogin', () => {
   it('sets a short login on one line at the largest size', () => {
@@ -114,5 +127,67 @@ describe('homeCard', () => {
     const card = homeCard()
     expect(card.scene.width * card.unit).toBe(SHARE_CARD.width)
     expect(card.scene.height * card.unit).toBeGreaterThanOrEqual(SHARE_CARD.height)
+  })
+})
+
+describe('presentsCard', () => {
+  const pile = (count: number) => ids.slice(0, count).concat(Array.from({ length: Math.max(0, count - ids.length) }, (_, i) => (i * 40503 >>> 0).toString(16).padStart(20, 'a')))
+
+  it.each([1, 2, 3, 7, 12, 30, 90])('keeps a pile of %i presents inside the image, on the snow and clear of the text', (count) => {
+    const card = presentsCard('mitten', pile(count))
+    expect(card.presents).toHaveLength(Math.min(count, MAX_PILE_PRESENTS))
+    const bottoms = card.presents.map(p => p.y + p.image.height * p.scale)
+    expect(Math.max(...bottoms)).toBeLessThanOrEqual(SHARE_CARD.height)
+    for (const present of card.presents) {
+      expect(Number.isInteger(present.scale)).toBe(true)
+      expect(present.x).toBeGreaterThanOrEqual(card.text.x + card.text.width)
+      expect(present.x + present.image.width * present.scale).toBeLessThanOrEqual(SHARE_CARD.width)
+      expect(present.y).toBeGreaterThanOrEqual(100)
+    }
+  })
+
+  it('draws a larger pile smaller, and a single present large', () => {
+    expect(presentsCard('mitten', pile(1)).presents[0]!.scale).toBeGreaterThan(presentsCard('mitten', pile(30)).presents[0]!.scale)
+  })
+
+  it('always gives the same sender the same image, whatever the order of their presents', () => {
+    const card = presentsCard('Mitten', pile(12))
+    expect(presentsCard('Mitten', [...pile(12)].reverse())).toEqual(card)
+    expect(card.night).toEqual(presentsCard('mitten', pile(12)).night)
+  })
+
+  it('rests every present on the ground or on another present', () => {
+    const card = presentsCard('mitten', pile(20))
+    const ground = Math.max(...card.presents.map(p => p.y + p.image.height * p.scale))
+    for (const present of card.presents) {
+      const bottom = present.y + present.image.height * present.scale
+      const supported = bottom === ground || card.presents.some(other => other !== present
+        && other.y < bottom
+        && other.y + other.image.height * other.scale > bottom - present.scale * 4
+        && Math.min(present.x + present.image.width * present.scale, other.x + other.image.width * other.scale) - Math.max(present.x, other.x) > present.scale)
+      expect(supported).toBe(true)
+    }
+  })
+
+  it('fits the widest login in the text column', () => {
+    const card = presentsCard('W'.repeat(39), pile(3))
+    for (const line of card.login.lines) expect(boldWidth(line) * card.login.size).toBeLessThanOrEqual(card.text.width)
+    expect(card.login.size).toBeGreaterThanOrEqual(25)
+    expect(card.login.lines).toHaveLength(2)
+  })
+
+  it('keeps the stars off the text', () => {
+    let outside = 0
+    for (const login of ['mitten', 'z', LONG, 'W'.repeat(39), ...Array.from({ length: 20 }, (_, i) => `sender-${i}`)]) {
+      const card = presentsCard(login, pile(12))
+      for (const [x, y, colour] of nightPixels(card.night)) {
+        if (colour !== INK.gold3 && colour !== INK.snow1) continue
+        const inText = x * card.unit >= card.text.x && x * card.unit < card.text.x + card.text.width
+          && y * card.unit >= card.text.y && y * card.unit < card.text.y + card.text.height
+        expect(inText, `a star at ${x},${y} falls on the text of ${login}`).toBe(false)
+        outside++
+      }
+    }
+    expect(outside).toBeGreaterThan(0)
   })
 })

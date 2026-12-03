@@ -1,0 +1,1 @@
+CREATE INDEX "gifts_sender_open_idx" ON "gifts" USING btree ("sender_id","id") WHERE "gifts"."kind" = 'present' and not "gifts"."anonymous";

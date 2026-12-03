@@ -15,6 +15,7 @@ function ornament(id: string, login: string): AccountGift {
     id,
     kind: 'ornament',
     to: { login, type: 'User', avatarUrl: '/a.png' },
+    from: { login: 'snow-angel', type: 'User', avatarUrl: '/s.png' },
     anonymous: false,
     lockedAnonymous: false,
     placedAt: '2026-12-04T00:00:00.000Z',

@@ -29,6 +29,12 @@ describe('toAnonymousPageview', () => {
     expect(toAnonymousPageview({ type: 'pageview', url: `${ORIGIN}/gift%2525252525252F${ID}` })).toBeNull()
   })
 
+  it('reports a sender\'s presents page without the login', () => {
+    for (const path of ['/from/mitten', '/from/mitten/', '/FROM/Mitten?x=1', '/from/mitten#presents', '//from/mitten', '/from%2Fmitten', '/%66rom/mitten']) {
+      expect(pageview(path), path).toBe(`${ORIGIN}/from/[login]`)
+    }
+  })
+
   it('reports a gift on the tree as the tree', () => {
     expect(pageview('/?gift=abc')).toBe(`${ORIGIN}/`)
     expect(pageview(`/?utm_source=x&gift=${ID}#${ID}`)).toBe(`${ORIGIN}/`)

@@ -1,0 +1,124 @@
+import type { OpenPresent, SenderPresents } from '../shared/types/gift'
+import { expect, fixtureGifts, fixtureServer, test } from './helpers'
+
+test.use({ nuxt: fixtureServer('small') })
+
+function ogImagePath(html: string): string {
+  const match = /<meta property="og:image" content="([^"]+)"/.exec(html)
+  return new URL(match![1]!.replaceAll('&amp;', '&')).pathname
+}
+
+async function sender(request: import('@playwright/test').APIRequestContext) {
+  const open = (await fixtureGifts(request)).filter((g): g is OpenPresent => g.kind === 'present' && !g.anonymous)
+  const login = open[0]!.from.login
+  const response = await request.get(`/_fixtures/api/small/senders/${login}`)
+  return await response.json() as SenderPresents
+}
+
+test.describe('sender page', () => {
+  test('lists the sender\'s open presents with their recipients, and a way to give one of your own', async ({ page, goto, request }) => {
+    const { sender: from, total, presents } = await sender(request)
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Presents from ${from.login}`)
+    await expect(page.getByRole('main')).toContainText(`${from.login} has put ${total} ${total === 1 ? 'present' : 'presents'} under the tree`)
+    const items = page.locator('.from__presents li')
+    await expect(items).toHaveCount(presents.length)
+    for (const present of presents.slice(0, 5)) {
+      await expect(page.locator(`a[href="/gift/${present.id}"]`)).toContainText(present.to.login)
+    }
+    await expect(page.getByRole('link', { name: 'Give a gift of your own' })).toHaveAttribute('href', '/discover')
+  })
+
+  test('shares a draft that names the sender and the page, and mentions nobody', async ({ page, goto, request }) => {
+    const { sender: from, total } = await sender(request)
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+    const url = new URL(`/from/${from.login}`, page.url()).href
+    const bluesky = new URL((await page.getByRole('link', { name: /Share on Bluesky/ }).getAttribute('href'))!)
+    const x = new URL((await page.getByRole('link', { name: /Share on X/ }).getAttribute('href'))!)
+    expect(`${bluesky.origin}${bluesky.pathname}`).toBe('https://bsky.app/intent/compose')
+    expect(`${x.origin}${x.pathname}`).toBe('https://x.com/intent/post')
+    const noun = total === 1 ? 'present' : 'presents'
+    for (const draft of [bluesky.searchParams.get('text')!, x.searchParams.get('text')!]) {
+      expect(draft).toBe(`${from.login} has put ${total} ${noun} under the tree for the people behind open source. 🎁\n\n${url}`)
+      expect(draft).not.toContain('@')
+    }
+    await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible()
+  })
+
+  test('is hidden from search engines and carries a presents share image, 1200 by 630', async ({ goto, request }) => {
+    const { sender: from } = await sender(request)
+    const response = await goto(`/from/${from.login}`)
+    const html = await response!.text()
+    expect(html).toMatch(/<meta name="robots" content="noindex/)
+    const path = ogImagePath(html)
+    expect(path).toContain(`login_${from.login}`)
+    expect(path).toContain('cache_300')
+
+    const image = await request.get(path)
+    expect(image.status()).toBe(200)
+    expect(image.headers()['content-type']).toContain('image/png')
+    const png = await image.body()
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
+  })
+
+  test('finds the sender whatever the case of the login, and redirects every spelling to one page', async ({ goto, request }) => {
+    const { sender: from, presents } = await sender(request)
+    const asWritten = await goto(`/from/${from.login}`)
+    expect(asWritten!.status()).toBe(200)
+    const image = ogImagePath(await asWritten!.text())
+    expect(image).toContain(`login_${from.login.toLowerCase()}`)
+
+    const upper = await request.get(`/from/${from.login.toUpperCase()}`, { maxRedirects: 0 })
+    expect(upper.status()).toBe(302)
+    expect(upper.headers().location).toBe(`/from/${from.login}`)
+    const last = presents.at(-1)!.id
+    const withCursor = await request.get(`/from/${from.login.toUpperCase()}?cursor=${last}`, { maxRedirects: 0 })
+    expect(withCursor.status()).toBe(302)
+    expect(withCursor.headers().location).toBe(`/from/${from.login}?cursor=${last}`)
+    const followed = await goto(`/from/${from.login.toUpperCase()}`)
+    expect(followed!.status()).toBe(200)
+    expect(ogImagePath(await followed!.text())).toBe(image)
+  })
+
+  test('ignores a back entry that is not a page, and keeps the last twenty', async ({ page, goto, request }) => {
+    const { sender: from } = await sender(request)
+    const previous = page.getByRole('link', { name: 'Previous page' })
+
+    await goto(`/from/${from.login}?back=not-a-page`)
+    await expect(previous).toHaveCount(0)
+
+    const one = 'a'.repeat(20)
+    await goto(`/from/${from.login}?back=${one}`)
+    expect(await previous.getAttribute('href')).toContain(`cursor=${one}`)
+
+    const many = Array.from({ length: 25 }, (_, i) => i.toString(16).padStart(20, '0'))
+    await goto(`/from/${from.login}?${many.map(id => `back=${id}`).join('&')}`)
+    const href = new URL((await previous.getAttribute('href'))!, 'http://127.0.0.1')
+    expect(href.searchParams.get('cursor')).toBe(many[24])
+    expect(href.searchParams.getAll('back')).toEqual(many.slice(5, 24))
+  })
+
+  test('stacks the avatar above the heading on a narrow screen', async ({ page, goto, request }) => {
+    const { sender: from } = await sender(request)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+    const avatar = (await page.locator('.from__avatar').boundingBox())!
+    const heading = (await page.getByRole('heading', { level: 1 }).boundingBox())!
+    expect(heading.y).toBeGreaterThanOrEqual(avatar.y + avatar.height)
+    expect(heading.width).toBeGreaterThan(250)
+  })
+
+  test('says nothing about more presents when it lists them all', async ({ page, goto, request }) => {
+    const { sender: from, total, presents } = await sender(request)
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+    await expect(page.locator('.from__presents li')).toHaveCount(presents.length)
+    await expect(page.getByText(/more under the tree/)).toHaveCount(total > presents.length ? 1 : 0)
+    await expect(page.getByRole('navigation', { name: 'Pages of presents' })).toHaveCount(total > presents.length ? 1 : 0)
+  })
+
+  test('responds with 404 for a login with no open present or no valid login', async ({ goto }) => {
+    expect((await goto('/from/nobody-at-all'))!.status()).toBe(404)
+    expect((await goto('/from/not--valid'))!.status()).toBe(404)
+  })
+})

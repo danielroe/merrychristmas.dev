@@ -1,5 +1,6 @@
 import { and, asc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
-import type { Gift, GiftKind, GiftPage, GiftParty, TreeSnapshot, TreeStats } from '../../shared/types/gift'
+import { SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
+import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
 import type { AccountGift, ReceivedGift, ReceivedGifts } from '../../shared/utils/account/types'
 import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
 import { gifts, recipientHandles } from '../database/schema'
@@ -9,6 +10,7 @@ import { handlesFresh, handlesOf } from './handles'
 import { isOptedOut } from './recipients'
 import { anonymousNonce, defaultPublishContext, publishAt } from './publish'
 import type { PublishContext } from './publish'
+import { resolveSenderAccount } from './sender-logins'
 
 export type GiftRow = typeof gifts.$inferSelect
 
@@ -75,6 +77,7 @@ export function toAccountGift(row: GiftRow, now: Date, view: GiftView = PRESETS_
     id: row.id,
     kind: row.kind,
     to: recipientOf(row),
+    from: senderOf(row),
     anonymous: row.anonymous,
     lockedAnonymous: row.lockedAnonymous,
     placedAt: row.placedAt.toISOString(),
@@ -159,12 +162,68 @@ export async function listGifts(db: Database, query: GiftQuery, now = new Date()
   }
 }
 
+function isOpenPresent(now: Date) {
+  return and(eq(gifts.kind, 'present'), eq(gifts.anonymous, false), isPublic(now))
+}
+
+/** Every open present one account has put under the tree. */
+function openPresentsOf(senderId: number, now: Date) {
+  return and(eq(gifts.senderId, senderId), isOpenPresent(now))
+}
+
+/**
+ * A page of the open, public presents of the account that recorded `login`. Anonymous gifts are
+ * never counted, so an account with only those has no presents to show, and neither does one whose
+ * presents are all still pending. Null when the account has no open presents at all.
+ */
+export async function getSenderPresents(db: Database, login: string, now = new Date(), cursor?: string): Promise<SenderPresents | null> {
+  const sender = await resolveSenderAccount(db, login)
+  if (!sender) {
+    return null
+  }
+  const open = openPresentsOf(sender.id, now)
+  const rows = await db.select().from(gifts)
+    .where(cursor === undefined ? open : and(open, gt(gifts.id, cursor)))
+    .orderBy(asc(gifts.id))
+    .limit(SENDER_PRESENTS_PAGE_SIZE + 1)
+  const page = rows.slice(0, SENDER_PRESENTS_PAGE_SIZE)
+  const [counts] = await db.select({
+    total: sql<number>`count(*)`.mapWith(Number),
+    through: sql<number>`count(*) filter (where ${gifts.id} <= ${page.at(-1)?.id ?? ''})`.mapWith(Number),
+  }).from(gifts).where(open)
+  const total = counts?.total ?? 0
+  if (total === 0) {
+    return null
+  }
+  const presents = page.map(row => toPublicGift(row)).filter((gift): gift is OpenPresent => gift?.kind === 'present' && !gift.anonymous)
+  return {
+    sender: { login: sender.login, type: sender.type, avatarUrl: sender.avatarUrl },
+    total,
+    remaining: page.length === 0 ? 0 : total - (counts?.through ?? 0),
+    presents,
+    nextCursor: rows.length > SENDER_PRESENTS_PAGE_SIZE ? page.at(-1)!.id : null,
+  }
+}
+
+/**
+ * A digest of the open presents an account has under the tree, or null when it has none. The
+ * presents share image is cached under it, so placing, publishing, removing or hiding one gives an
+ * image drawn again.
+ */
+export async function senderPresentsDigest(db: Database, senderId: number, now = new Date()): Promise<string | null> {
+  const [row] = await db.select({
+    total: sql<number>`count(*)`.mapWith(Number),
+    ids: sql<string>`coalesce(md5(string_agg(${gifts.id}, ',' order by ${gifts.id})), '')`,
+  }).from(gifts).where(openPresentsOf(senderId, now))
+  return row && row.total > 0 ? `${row.total}:${row.ids}` : null
+}
+
 export async function listAccountGifts(db: Database, senderId: number, now = new Date(), view = PRESETS_ONLY): Promise<AccountGift[]> {
   const rows = await db.select().from(gifts).where(eq(gifts.senderId, senderId)).orderBy(asc(gifts.seq))
   return rows.map(row => toAccountGift(row, now, view))
 }
 
-export type ChangeResult = { ok: true, gift: AccountGift } | { ok: false, reason: 'not-found' | 'locked' }
+export type ChangeResult = { ok: true, gift: AccountGift, changed: boolean } | { ok: false, reason: 'not-found' | 'locked' }
 
 /**
  * Switches one of the sender's own gifts between open and anonymous. The switch gives it a new
@@ -189,7 +248,7 @@ export async function setGiftAnonymous(
     return { ok: false, reason: 'locked' }
   }
   if (row.anonymous === anonymous) {
-    return { ok: true, gift: toAccountGift(row, context.now(), view) }
+    return { ok: true, gift: toAccountGift(row, context.now(), view), changed: false }
   }
   const nonce = anonymous ? anonymousNonce(context) : null
   const newId = await createGiftId(secret, row.kind, row.sourceHash, nonce)
@@ -197,7 +256,7 @@ export async function setGiftAnonymous(
   const [updated] = await db.update(gifts).set({ id: newId, anonymous, anonymousNonce: nonce, publishAt: publishAt(anonymous, context), ...dropCustomMessage })
     .where(and(eq(gifts.id, id), eq(gifts.senderId, senderId), sql`(${anonymous} or not ${gifts.lockedAnonymous})`))
     .returning()
-  return updated ? { ok: true, gift: toAccountGift(updated, context.now(), view) } : { ok: false, reason: 'not-found' }
+  return updated ? { ok: true, gift: toAccountGift(updated, context.now(), view), changed: true } : { ok: false, reason: 'not-found' }
 }
 
 /** Removes one of the sender's own gifts. */

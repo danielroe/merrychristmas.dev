@@ -52,4 +52,12 @@ export const migrations: Migration[] = [
     name: '0010_package_ecosystems',
     sql: 'ALTER TABLE "package_repos" ADD COLUMN "ecosystem" text DEFAULT \'npm\' NOT NULL;--> statement-breakpoint\nALTER TABLE "package_repos" DROP CONSTRAINT "package_repos_pkey";--> statement-breakpoint\nALTER TABLE "package_repos" ADD CONSTRAINT "package_repos_ecosystem_name_pk" PRIMARY KEY("ecosystem","name");',
   },
+  {
+    name: '0011_sender_logins',
+    sql: 'CREATE TABLE "sender_logins" (\n\t"login" text PRIMARY KEY NOT NULL,\n\t"account_id" bigint NOT NULL,\n\t"display_login" text NOT NULL,\n\t"avatar_url" text NOT NULL,\n\t"type" text NOT NULL,\n\t"confirmed_at" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT "sender_logins_type" CHECK ("sender_logins"."type" in (\'User\', \'Organization\'))\n);\n--> statement-breakpoint\nCREATE INDEX "sender_logins_account_idx" ON "sender_logins" USING btree ("account_id");--> statement-breakpoint\nINSERT INTO "sender_logins" ("login", "account_id", "display_login", "avatar_url", "type", "confirmed_at")\nSELECT DISTINCT ON (lower("sender_login")) lower("sender_login"), "sender_id", "sender_login", "sender_avatar_url", "sender_type", "placed_at"\nFROM "gifts"\nWHERE "kind" = \'present\' and not "anonymous" and "publish_at" <= now()\nORDER BY lower("sender_login"), "seq" DESC;\n',
+  },
+  {
+    name: '0012_sender_presents_queries',
+    sql: 'CREATE INDEX "gifts_sender_open_idx" ON "gifts" USING btree ("sender_id","id") WHERE "gifts"."kind" = \'present\' and not "gifts"."anonymous";',
+  },
 ]
