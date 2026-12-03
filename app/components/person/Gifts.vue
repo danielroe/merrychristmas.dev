@@ -128,7 +128,10 @@ function changePage() {
         >
           Sponsor {{ page.login }} on GitHub
         </a>
-        <NuxtLink to="/discover">
+        <NuxtLink
+          to="/discover"
+          class="button"
+        >
           Find the people you depend on
         </NuxtLink>
       </p>
@@ -230,11 +233,7 @@ function changePage() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1.25rem;
-}
-
-.person__links a {
-  font-weight: 700;
+  gap: 0.5rem;
 }
 
 .person__share {
