@@ -52,10 +52,15 @@ function pageBox(page: Page, login: string) {
   })
 }
 
+/** Whether a URL is a lookup of one of the signed-in user's sponsorships. */
+function isLookup(url: string | URL) {
+  return new URL(url).pathname.startsWith('/api/account/sponsorships/')
+}
+
 function sponsorshipChecks(page: Page) {
   const seen: Request[] = []
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/account/sponsorships') seen.push(request)
+    if (isLookup(request.url())) seen.push(request)
   })
   return seen
 }
@@ -232,6 +237,71 @@ test('says while waiting that GitHub can take up to 10 minutes, without moving a
   await expect(dialog.getByRole('status')).toHaveText(/^Waiting for your sponsorship of maintainer-one/)
 })
 
+test('finds a sponsorship GitHub does not list yet at the first check, and places it', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9602, login: 'give-lookup', type: 'User' })
+    world.codes['give-lookup'] = 'give-lookup'
+  })
+  await pasted(page, 'give-lookup')
+  const checks = sponsorshipChecks(page)
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  const dialog = page.getByRole('dialog')
+  server.updateWorld((world) => {
+    world.sponsorships['give-lookup'] = [{ id: 'S_kwDOLookupNew1', createdAt: '2026-12-02T18:00:22Z', to: 'maintainer-one', unlisted: true }]
+  })
+  const logged = server.requests().length
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' }).click()
+  await (await popup).close()
+  await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-one' })).toBeVisible({ timeout: WATCH_DELAYS_MS[0]! + 2000 })
+  expect(checks).toHaveLength(1)
+  const queries = server.requests().slice(logged).flatMap(request => request.query ?? [])
+  expect(queries.filter(query => query.includes('sponsorshipForViewerAsSponsor'))).toHaveLength(1)
+  expect(queries.filter(query => query.includes('sponsorshipsAsSponsor'))).toEqual([])
+  expect((await api(page, 'GET', '/api/account/sponsorships')).json).toEqual([])
+
+  await dialog.getByRole('button', { name: 'Place under the tree' }).click()
+  await expect(dialog.getByRole('status').first()).toHaveText('Placed. It is under the tree.')
+  await expect.poll(() => checks.length).toBe(2)
+  await page.waitForTimeout(500)
+  await expect(dialog.getByRole('status').first()).toHaveText('Placed. It is under the tree.')
+  await expect(dialog.getByRole('link', { name: 'Show it on the tree' })).toBeVisible()
+  expect(((await api(page, 'GET', '/api/account/gifts')).json as { to: { login: string } }[]).map(g => g.to.login)).toEqual(['maintainer-one'])
+})
+
+test('adds a sponsorship it finds to the list /me shows, keeping the rest', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9601, login: 'give-merge', type: 'User' })
+    world.codes['give-merge'] = 'give-merge'
+    world.sponsorships['give-merge'] = [{ id: 'S_kwDOMergeOne01', createdAt: '2025-01-01T00:00:00Z', to: 'maintainer-one' }]
+  })
+  await signIn(page, 'give-merge')
+  await expect(page.getByRole('region', { name: 'Your presents' }).getByText('maintainer-one').first()).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
+  const cachedLogins = () => page.evaluate(() => {
+    type Rows = { to: { login: string } }[] | undefined
+    const app = (window as unknown as { useNuxtApp: () => { _asyncData: Record<string, { data: { value: Rows } } | undefined>, payload: { data: Record<string, Rows> } } }).useNuxtApp()
+    return (app._asyncData['account-sponsorships']?.data.value ?? app.payload.data['account-sponsorships'] ?? []).map(s => s.to.login)
+  })
+  expect(await cachedLogins()).toEqual(['maintainer-one'])
+  await page.getByRole('link', { name: 'Discover' }).first().click()
+  const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
+  await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
+  await page.getByRole('button', { name: 'Scan the file' }).click()
+  await expect(page.getByRole('main').getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
+  await page.mouse.move(5, 5)
+
+  await row(page, 'maintainer-two').getByRole('button', { name: 'Give a present to maintainer-two' }).click()
+  const dialog = page.getByRole('dialog')
+  server.updateWorld((world) => {
+    world.sponsorships['give-merge']!.push({ id: 'S_kwDOMergeTwo01', createdAt: '2026-12-02T18:00:22Z', to: 'maintainer-two', unlisted: true })
+  })
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-two on GitHub' }).click()
+  await (await popup).close()
+  await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-two' })).toBeVisible({ timeout: 15_000 })
+  expect(await cachedLogins()).toEqual(['maintainer-one', 'maintainer-two'])
+})
+
 test('ignores a present address for someone who is not in the list', async ({ page }) => {
   await page.goto('/discover?give=maintainer-two')
   await expect(page.getByRole('heading', { level: 1, name: 'Discover who you depend on' })).toBeVisible()
@@ -273,7 +343,7 @@ test('locks a private sponsorship anonymous and says whose name it shows', async
 test('slows down on a rate limit without showing an error', async ({ page, context }) => {
   await scanned(page)
   let limited = 0
-  await page.route('**/api/account/sponsorships', async (route) => {
+  await page.route(isLookup, async (route) => {
     limited++
     await route.fulfill({ status: 429, contentType: 'application/json', headers: { 'retry-after': '40' }, body: JSON.stringify({ statusCode: 429, message: 'Too many requests. Wait a moment and try again.' }) })
   })
@@ -372,9 +442,9 @@ test('finds a new sponsorship by its recipient\'s account ID, not by its login',
     pending: false,
     declined: false,
   }
-  let served: unknown[] = [impostor]
+  let served: unknown = impostor
   const checks = sponsorshipChecks(page)
-  await page.route('**/api/account/sponsorships', route => route.fulfill({ json: served }))
+  await page.route(isLookup, route => route.fulfill({ json: served }))
   await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
   const dialog = page.getByRole('dialog')
   const popup = context.waitForEvent('page')
@@ -384,7 +454,7 @@ test('finds a new sponsorship by its recipient\'s account ID, not by its login',
   await expect(dialog.getByRole('heading', { name: 'Give a present to maintainer-one' })).toBeVisible()
   await expect(dialog.getByRole('status')).toHaveText(/^Waiting for your sponsorship of maintainer-one/)
 
-  served = [{ ...impostor, to: { ...impostor.to, login: 'Maintainer-One' }, recipientId: 2001 }]
+  served = { ...impostor, to: { ...impostor.to, login: 'Maintainer-One' }, recipientId: 2001 }
   await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-one' })).toBeVisible({ timeout: 15_000 })
   await expect(dialog.getByRole('status')).toHaveText('Your sponsorship of maintainer-one is here.')
 })
@@ -413,7 +483,7 @@ test('stops waiting for the sponsorship once /discover is left, even if the dial
 test('keeps a present the server accepted as placed when reading the sponsorships again fails', async ({ page, context }) => {
   await pasted(page, 'erin')
   let failReads = false
-  await page.route('**/api/account/sponsorships', route => failReads
+  await page.route(isLookup, route => failReads
     ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ statusCode: 503, message: 'The server is busy.' }) })
     : route.fallback())
   await row(page, 'tiny-org').getByRole('button', { name: 'Give a present to tiny-org' }).click()
@@ -427,7 +497,7 @@ test('keeps a present the server accepted as placed when reading the sponsorship
   await expect(dialog.getByRole('heading', { name: 'Your present for tiny-org' })).toBeVisible({ timeout: 15_000 })
 
   failReads = true
-  const refused = page.waitForResponse(response => new URL(response.url()).pathname === '/api/account/sponsorships' && response.status() === 503)
+  const refused = page.waitForResponse(response => isLookup(response.url()) && response.status() === 503)
   const gifts = page.waitForResponse(response => new URL(response.url()).pathname === '/api/account/gifts' && response.request().method() === 'GET')
   await dialog.getByRole('button', { name: 'Place under the tree' }).click()
   await Promise.all([refused, gifts])
@@ -456,7 +526,7 @@ for (const [sponsor, login, reread] of [['erin', 'maintainer-one', 503], ['bob',
       releaseStale = resolve
     })
     let reads = 0
-    await page.route('**/api/account/sponsorships', async (route) => {
+    await page.route(isLookup, async (route) => {
       if (++reads > 1) {
         if (reread === 503) await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ statusCode: 503, message: 'The server is busy.' }) })
         else await route.fallback()
@@ -466,12 +536,12 @@ for (const [sponsor, login, reread] of [['erin', 'maintainer-one', 503], ['bob',
       await staleHeld
       await route.fulfill({ response })
     })
-    const stale = page.waitForRequest(request => new URL(request.url()).pathname === '/api/account/sponsorships')
+    const stale = page.waitForRequest(request => isLookup(request.url()))
     await page.keyboard.press('Escape')
     await row(page, login).getByRole('button', { name: `Give a present to ${login}` }).click()
     const staleRequest = await stale
 
-    const reconciled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/account/sponsorships' && response.status() === reread)
+    const reconciled = page.waitForResponse(response => isLookup(response.url()) && response.status() === reread)
     const gifts = page.waitForResponse(response => new URL(response.url()).pathname === '/api/account/gifts' && response.request().method() === 'GET')
     await dialog.getByRole('button', { name: 'Place under the tree' }).click()
     await Promise.all([reconciled, gifts])
@@ -479,7 +549,7 @@ for (const [sponsor, login, reread] of [['erin', 'maintainer-one', 503], ['bob',
     await expect(dialog.getByRole('status').first()).toHaveText('Placed. It is under the tree.')
 
     releaseStale()
-    expect(((await (await staleRequest.response())!.json()) as { to: { login: string }, placed: boolean }[]).find(s => s.to.login === login)!.placed).toBe(false)
+    expect(((await (await staleRequest.response())!.json()) as { to: { login: string }, placed: boolean })).toMatchObject({ to: { login }, placed: false })
     await page.waitForTimeout(500)
     await expect(dialog.getByRole('status').first()).toHaveText('Placed. It is under the tree.')
     await expect(dialog.getByRole('button', { name: 'Place under the tree' })).toHaveCount(0)

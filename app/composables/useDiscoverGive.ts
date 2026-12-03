@@ -2,7 +2,7 @@ import type { InjectionKey } from 'vue'
 import type { PlaceRequest } from '~/composables/usePresentPlacement'
 import type { Gift, GiftParty } from '#shared/types/gift'
 import type { AccountSponsorship } from '#shared/utils/account/types'
-import { retryAfterMs, trackSponsorshipsRead } from '~/utils/sponsorships-read'
+import { retryAfterMs, trackSponsorshipLookup } from '~/utils/sponsorships-read'
 import { useSponsorshipsRead } from '~/composables/useSponsorshipsRead'
 import { createSponsorshipWatch } from '~/utils/sponsorship-watch'
 import type { SponsorshipWatch, WatchOutcome, WatchState } from '~/utils/sponsorship-watch'
@@ -79,8 +79,9 @@ export const DISCOVER_GIVE: InjectionKey<DiscoverGiveContext> = Symbol('discover
  * Giving a present to someone found on `/discover`, one recipient at a time: explaining, then
  * watching for the new sponsorship while the dialog is open and the tab visible, then placing it
  * through the same queue as `/me` once the visitor asks. Each recipient's progress is kept, so
- * closing and reopening the dialog carries on where it was. New sponsorships are matched by the
- * recipient's account ID. Call it in a page's setup.
+ * closing and reopening the dialog carries on where it was. Each check looks up the one
+ * sponsorship, and a sponsorship found is added to the list `/me` shows. New sponsorships are
+ * matched by the recipient's account ID. Call it in a page's setup.
  */
 export function useDiscoverGive() {
   const { user } = useUserSession()
@@ -93,29 +94,46 @@ export function useDiscoverGive() {
   const records = shallowReactive(new Map<number, FlowRecord>())
   const openId = ref<number | null>(null)
   const visible = ref(true)
-  /** Placements the server accepted from here, by sponsorship, each with how many reads of the sponsorships had started by then. */
+  /** Placements the server accepted from here, by sponsorship, each with how many lookups had started by then. */
   const accepted = shallowRef(new Map<string, { request: PlaceRequest, reads: number }>())
   let readsStarted = 0
-  let readShown = 0
+  /** The latest lookup shown for each recipient. */
+  const readShown = new Map<number, number>()
+  /** Recipients placed for since the last reconciliation. */
+  const placedFor = new Map<number, GiveRecipient>()
 
-  async function readSponsorships() {
+  function merge(list: AccountSponsorship[], row: AccountSponsorship) {
+    const index = list.findIndex(s => s.id === row.id)
+    return index === -1 ? [...list, row] : list.with(index, row)
+  }
+
+  async function lookUp(recipient: GiveRecipient) {
     const read = ++readsStarted
-    const list = await $fetch<AccountSponsorship[]>('/api/account/sponsorships', {
+    const found = await $fetch<AccountSponsorship | null>(`/api/account/sponsorships/${encodeURIComponent(recipient.login)}`, {
+      query: { type: recipient.type },
       retry: 0,
-      ...trackSponsorshipsRead(lastRead),
+      ...trackSponsorshipLookup(lastRead),
     })
-    if (read < readShown) return
-    readShown = read
-    sponsorships.value = list
-    cached.data.value = list
-    if ([...accepted.value.values()].some(entry => entry.reads < read)) {
-      accepted.value = new Map([...accepted.value].filter(([, entry]) => entry.reads >= read))
+    if (read < (readShown.get(recipient.id) ?? 0)) return
+    readShown.set(recipient.id, read)
+    if (!found) return
+    sponsorships.value = merge(sponsorships.value, found)
+    if (cached.data.value) cached.data.value = merge(cached.data.value, found)
+    const entry = accepted.value.get(found.id)
+    if (entry && entry.reads < read) {
+      accepted.value = new Map([...accepted.value].filter(([id]) => id !== found.id))
     }
+  }
+
+  function reconcile() {
+    const recipients = [...placedFor.values()]
+    placedFor.clear()
+    return Promise.all([refreshGifts(), ...recipients.map(recipient => lookUp(recipient).catch(() => {}))])
   }
 
   const placement = usePresentPlacement({
     sponsorships,
-    reconcile: () => Promise.all([refreshGifts(), readSponsorships().catch(() => {})]),
+    reconcile,
     onBatch: ({ requests, result }) => {
       const placed = requests.filter(request => result?.placed.includes(request.id))
       if (placed.length > 0) accepted.value = new Map([...accepted.value, ...placed.map(request => [request.id, { request, reads: readsStarted }] as const)])
@@ -126,16 +144,16 @@ export function useDiscoverGive() {
     return sponsorships.value.find(s => s.recipientId === id) ?? null
   }
 
-  async function check(id: number): Promise<WatchOutcome> {
+  async function check(recipient: GiveRecipient): Promise<WatchOutcome> {
     try {
-      await readSponsorships()
+      await lookUp(recipient)
     }
     catch (error) {
       const status = (error as { statusCode?: number, status?: number }).statusCode ?? (error as { status?: number }).status
       if (status === 401) return { type: 'failed' }
       return { type: 'slow', retryAfterMs: status === 429 ? retryAfterMs(error) : undefined }
     }
-    return sponsorshipOf(id) ? { type: 'found' } : { type: 'none' }
+    return sponsorshipOf(recipient.id) ? { type: 'found' } : { type: 'none' }
   }
 
   function record(recipient: GiveRecipient): FlowRecord {
@@ -147,7 +165,7 @@ export function useDiscoverGive() {
       watchState: 'idle',
       anonymous: false,
       watch: createSponsorshipWatch({
-        check: () => check(recipient.id),
+        check: () => check(recipient),
         active: () => openId.value === recipient.id && visible.value,
         onState: (state) => {
           const current = records.get(recipient.id)
@@ -237,7 +255,7 @@ export function useDiscoverGive() {
     const found = record(recipient)
     openId.value = recipient.id
     found.watch.resume()
-    if (sponsorshipOf(recipient.id)) void readSponsorships().catch(() => {})
+    if (sponsorshipOf(recipient.id)) void lookUp(recipient).catch(() => {})
   }
 
   function hide() {
@@ -268,7 +286,9 @@ export function useDiscoverGive() {
   function place() {
     const flow = current.value
     if (!flow?.sponsorship || flow.phase !== 'found' || flow.sponsorship.declined) return
-    void placement.place([{ id: flow.sponsorship.id, anonymous: flow.anonymous }])
+    const { id, to, recipientId } = flow.sponsorship
+    placedFor.set(flow.recipient.id, flow.recipient)
+    void placement.place([{ id, to: { id: recipientId, login: to.login, type: to.type }, anonymous: flow.anonymous }])
   }
 
   function onVisibility() {
