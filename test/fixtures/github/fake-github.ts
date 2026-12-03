@@ -105,6 +105,8 @@ export interface FakeWorld {
   expiredTokens?: string[]
   /** The OAuth codes whose refresh token GitHub has stopped accepting. */
   deadRefresh?: string[]
+  /** A status the token endpoint answers a refresh with, as a rate limit or an outage would. */
+  refreshStatus?: number
   /** How the fake decision model answers. */
   decisions?: {
     /** Words that make a message unkind. Defaults to `useless` and `hate`. */
@@ -670,6 +672,9 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
         ...world.tokenExpirySeconds ? { expires_in: world.tokenExpirySeconds, refresh_token_expires_in: 15_552_000 } : {},
       })
       if (params.grant_type === 'refresh_token') {
+        if (world.refreshStatus) {
+          return json({ message: 'API rate limit exceeded for this app.' }, { status: world.refreshStatus })
+        }
         const refreshToken = params.refresh_token ?? ''
         const code = refreshToken.replace(/^refresh_/, '').replace(/_[^_]+$/, '')
         if (!world.codes[code] || world.deadRefresh?.includes(code) || tradedRefreshTokens.has(refreshToken)) {

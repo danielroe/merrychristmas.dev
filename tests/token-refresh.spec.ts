@@ -14,6 +14,7 @@ function refreshable(changes: Partial<FakeWorld> = {}) {
     world.tokenExpirySeconds = 28800
     delete world.expiredTokens
     delete world.deadRefresh
+    delete world.refreshStatus
     Object.assign(world, changes)
   })
 }
@@ -78,6 +79,22 @@ test('trades the refresh token once for calls GitHub refuses at the same time', 
   ]))
   expect(statuses).toEqual([200, 200])
   expect(tradesSince(before)).toHaveLength(1)
+})
+
+test('keeps the sign-in when GitHub will not trade the refresh token just now', async ({ page }) => {
+  refreshable({ tokenExpirySeconds: 30 })
+  await signInQuietly(page, 'alice')
+  server.updateWorld((world) => {
+    world.refreshStatus = 429
+  })
+
+  expect((await api(page, 'GET', '/api/account/sponsorships')).status).toBe(502)
+  expect((await api(page, 'GET', '/api/_auth/session')).json.user.login).toBe('alice')
+
+  server.updateWorld((world) => {
+    delete world.refreshStatus
+  })
+  expect((await api(page, 'GET', '/api/account/sponsorships')).status).toBe(200)
 })
 
 test('signs the visitor out once GitHub refuses the refresh token too', async ({ page }) => {

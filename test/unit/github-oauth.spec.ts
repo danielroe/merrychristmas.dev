@@ -62,12 +62,22 @@ describe('refreshGitHubTokens', () => {
     expect(await refreshGitHubTokens(app, 'refresh_one', { fetch })).toEqual({ type: 'refused' })
   })
 
-  it.each([400, 401])('reports the %i GitHub answers with as a refusal', async (status) => {
-    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch: answer({}, status) })).toEqual({ type: 'refused' })
+  it.each([400, 401])('reports a refusal GitHub answers %i with, as it names it in the body', async (status) => {
+    const fetch = answer({ error: 'bad_refresh_token' }, status)
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch })).toEqual({ type: 'refused' })
   })
 
-  it.each([500, 502])('reports the %i GitHub answers with as unavailable', async (status) => {
-    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch: answer({}, status) })).toEqual({ type: 'unavailable' })
+  it.each([403, 429, 500, 502])('keeps the sign-in when GitHub answers %i', async (status) => {
+    const fetch = answer({ message: 'API rate limit exceeded' }, status)
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch })).toEqual({ type: 'unavailable' })
+  })
+
+  it('keeps the sign-in, and says so, when the app credentials are wrong', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetch = answer({ error: 'incorrect_client_credentials', error_description: 'The client_id and/or client_secret passed are incorrect.' }, 401)
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch })).toEqual({ type: 'unavailable' })
+    expect(warn).toHaveBeenCalledWith('[github] A token refresh was answered with incorrect_client_credentials.')
+    warn.mockRestore()
   })
 
   it('reports a request that never arrives as unavailable', async () => {

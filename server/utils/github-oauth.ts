@@ -1,4 +1,6 @@
 const TOKEN_URL = 'https://github.com/login/oauth/access_token'
+/** The error GitHub names when it will not trade the refresh token it was given. */
+const BAD_REFRESH_TOKEN = 'bad_refresh_token'
 
 /** Requests made within this of a token's expiry refresh it first, so a slow call does not outlive it. */
 export const REFRESH_MARGIN_MS = 60_000
@@ -56,8 +58,9 @@ export function readGitHubTokens(response: GitHubTokenResponse, now = Date.now()
 }
 
 /**
- * Trades a refresh token for new tokens, which replace the ones the visitor signed in with. GitHub
- * answers a refusal as `200` with an `error`, and accepts each refresh token only once.
+ * Trades a refresh token for new tokens, which replace the ones the visitor signed in with. Only a
+ * refresh token GitHub will not trade ends the sign-in, which it names in the body whatever the
+ * status. It accepts each refresh token once.
  */
 export async function refreshGitHubTokens(
   app: GitHubOAuthApp,
@@ -83,15 +86,18 @@ export async function refreshGitHubTokens(
   catch {
     return { type: 'unavailable' }
   }
-  if (!response.ok) {
-    return response.status >= 400 && response.status < 500 ? { type: 'refused' } : { type: 'unavailable' }
-  }
+  // GitHub names the reason in the body whatever the status is. Only a refresh token it will not
+  // trade ends the sign-in, so a rate limit or a bad client secret leaves the session in place.
   const body = await response.json().catch(() => null) as GitHubTokenResponse | null
-  if (!body) {
+  if (body?.error) {
+    if (body.error === BAD_REFRESH_TOKEN) {
+      return { type: 'refused' }
+    }
+    console.warn(`[github] A token refresh was answered with ${body.error}.`)
     return { type: 'unavailable' }
   }
-  if (body.error) {
-    return { type: 'refused' }
+  if (!response.ok || !body) {
+    return { type: 'unavailable' }
   }
   const tokens = readGitHubTokens(body, options.now?.())
   return tokens ? { type: 'tokens', tokens } : { type: 'unavailable' }
