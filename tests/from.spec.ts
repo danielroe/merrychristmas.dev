@@ -62,15 +62,23 @@ test.describe('sender page', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
   })
 
-  test('finds the sender whatever the case of the login, and gives both the one share image', async ({ goto, request }) => {
-    const { sender: from } = await sender(request)
+  test('finds the sender whatever the case of the login, and redirects every spelling to one page', async ({ goto, request }) => {
+    const { sender: from, presents } = await sender(request)
     const asWritten = await goto(`/from/${from.login}`)
     expect(asWritten!.status()).toBe(200)
-    const upper = await goto(`/from/${from.login.toUpperCase()}`)
-    expect(upper!.status()).toBe(200)
     const image = ogImagePath(await asWritten!.text())
     expect(image).toContain(`login_${from.login.toLowerCase()}`)
-    expect(ogImagePath(await upper!.text())).toBe(image)
+
+    const upper = await request.get(`/from/${from.login.toUpperCase()}`, { maxRedirects: 0 })
+    expect(upper.status()).toBe(302)
+    expect(upper.headers().location).toBe(`/from/${from.login}`)
+    const last = presents.at(-1)!.id
+    const withCursor = await request.get(`/from/${from.login.toUpperCase()}?cursor=${last}`, { maxRedirects: 0 })
+    expect(withCursor.status()).toBe(302)
+    expect(withCursor.headers().location).toBe(`/from/${from.login}?cursor=${last}`)
+    const followed = await goto(`/from/${from.login.toUpperCase()}`)
+    expect(followed!.status()).toBe(200)
+    expect(ogImagePath(await followed!.text())).toBe(image)
   })
 
   test('stacks the avatar above the heading on a narrow screen', async ({ page, goto, request }) => {

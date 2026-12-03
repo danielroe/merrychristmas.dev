@@ -4,6 +4,7 @@ import { isGitHubLogin } from '#shared/utils/account/validation'
 import { avatarSources } from '#shared/utils/avatar'
 import { presentsShareLink } from '#shared/utils/share'
 
+
 const route = useRoute()
 const login = computed(() => String(route.params.login))
 
@@ -30,6 +31,9 @@ if (error.value) {
 }
 
 const current = computed(() => data.value!)
+if (login.value !== current.value.sender.login) {
+  await navigateTo({ path: `/from/${current.value.sender.login}`, query: route.query }, { redirectCode: 302, replace: true })
+}
 const noun = computed(() => current.value.total === 1 ? 'present' : 'presents')
 const summary = computed(() => `${current.value.sender.login} has put ${current.value.total} ${noun.value} under the tree for the people behind open source.`)
 
