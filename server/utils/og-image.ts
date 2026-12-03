@@ -1,4 +1,5 @@
 import { GIFT_ID_PATTERN } from '../../shared/types/gift'
+import { isGitHubLogin } from '../../shared/utils/account/validation'
 
 const OG_IMAGE_PATH = /^\/_og\/[ds]\/([^/.]+)\.png$/
 /**
@@ -15,12 +16,15 @@ const KEY_ALIASES: Record<string, string> = { c: 'component' }
 /** Image components that show no gift. */
 const UNGATED_COMPONENTS = new Set(['Home'])
 
+/** What a share image shows: one gift by its ID, or the open presents of one sender by login. */
+export type OgImageSubject = { gift: string } | { sender: string }
+
 /**
- * The gift a share image URL is for. `undefined` when the URL is not under `/_og/` or is an
- * image that shows no gift, and `null` for any other URL under `/_og/`, including one this
- * function cannot read.
+ * What a share image URL is for. `undefined` when the URL is not under `/_og/` or is an image
+ * that shows no gift, and `null` for any other URL under `/_og/`, including one this function
+ * cannot read.
  */
-export function giftIdOfOgImage(pathname: string): string | null | undefined {
+export function ogImageSubject(pathname: string): OgImageSubject | null | undefined {
   if (!pathname.startsWith('/_og/')) {
     return undefined
   }
@@ -57,15 +61,19 @@ export function giftIdOfOgImage(pathname: string): string | null | undefined {
   if (component !== undefined && UNGATED_COMPONENTS.has(component)) {
     return undefined
   }
+  if (component === 'Presents') {
+    const login = params.get('login')
+    return login !== undefined && isGitHubLogin(login) ? { sender: login } : null
+  }
   if (component !== 'Gift') {
     return null
   }
   const id = params.get('id')
-  return id !== undefined && GIFT_ID_PATTERN.test(id) ? id : null
+  return id !== undefined && GIFT_ID_PATTERN.test(id) ? { gift: id } : null
 }
 
 /**
- * Share images for gifts are checked against the gift's current state on every request, so a
+ * Share images for gifts and senders are checked against their current state on every request, so a
  * shared cache must revalidate before reusing one.
  */
 export const GIFT_IMAGE_CACHE_CONTROL = 'public, no-cache'

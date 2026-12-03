@@ -35,6 +35,7 @@ export const gifts = pgTable('gifts', {
   publishAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, table => [
   index('gifts_sender_idx').on(table.senderId),
+  index('gifts_sender_login_idx').on(sql`lower(${table.senderLogin})`),
   index('gifts_publish_at_idx').on(table.publishAt),
   check('gifts_kind_fields', sql`(${table.kind} = 'present' and ${table.sinceYear} is not null and ${table.message} is null) or (${table.kind} = 'ornament' and ${table.message} is not null and ${table.sinceYear} is null)`),
   check('gifts_locked_anonymous', sql`not ${table.lockedAnonymous} or ${table.anonymous}`),

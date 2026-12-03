@@ -82,4 +82,16 @@ export interface GiftPage {
   nextCursor: string | null
 }
 
+/** Response of `GET /api/senders/:login`: the open presents one account has put under the tree. */
+export interface SenderPresents {
+  sender: GiftParty
+  /** How many open presents the sender has, which may be more than `presents` holds. */
+  total: number
+  /** At most {@link MAX_SENDER_PRESENTS} of them, ordered by ID, which says nothing about when they were placed. */
+  presents: OpenPresent[]
+}
+
+/** The most presents `GET /api/senders/:login` returns. */
+export const MAX_SENDER_PRESENTS = 100
+
 export const GIFT_ID_PATTERN = /^[0-9a-f]{20}$/

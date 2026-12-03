@@ -186,6 +186,14 @@ export function parseDiscoverBody(body: unknown): ParsedPackage[] {
   return [...packages].map(([name, direct]) => ({ name, direct }))
 }
 
+/** Validates a sender login route parameter. */
+export function parseSenderLoginParam(login: string | undefined): string {
+  if (!isGitHubLogin(login)) {
+    throw createError({ status: 404, message: 'Sender not found.' })
+  }
+  return login
+}
+
 /** Validates a gift ID route parameter. */
 export function parseGiftIdParam(id: string | undefined): string {
   if (!isGiftId(id)) {

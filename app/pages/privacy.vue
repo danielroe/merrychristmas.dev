@@ -27,6 +27,10 @@ const contact = useRuntimeConfig().public.removalContact
         When a sponsorship is placed, its amount is added to a running total. No amount is kept with a gift or an account.
       </p>
       <p>
+        Every public present you place also appears on a page of its own at <code>/from/&lt;your login&gt;</code>, which lists the people you sponsor under the tree and has a share image of the presents. Anonymous presents are never on it, and the page is hidden from search engines.
+        If none of your presents is public, the page and its image do not exist.
+      </p>
+      <p>
         If you remove a gift for you, the site keeps a coded record of it, so the same person cannot place it again. If you turn gifts off, it keeps your account ID.
       </p>
       <p>
@@ -42,7 +46,7 @@ const contact = useRuntimeConfig().public.removalContact
       <p>
         Visits are counted with Vercel Web Analytics, which sets no cookies.
         Each page view records the page, the site you came from, and your country, browser, operating system and device type.
-        Every gift page counts as the same page, and nothing about your account is sent.
+        Every gift page counts as the same page, as does every page of presents from one sender, and nothing about your account is sent.
       </p>
     </section>
 

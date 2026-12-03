@@ -1,0 +1,1 @@
+CREATE INDEX "gifts_sender_login_idx" ON "gifts" USING btree (lower("sender_login"));
