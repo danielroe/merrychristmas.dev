@@ -469,8 +469,5 @@ test('separates the footer items with small pixel snowflakes on one line', async
 test('the privacy page says how to ask for a removal', async ({ page }) => {
   await page.goto('/privacy')
   await expect(page).toHaveTitle('Privacy and removal · merrychristmas.dev')
-  await expect(page.getByRole('link', { name: 'daniel@roe.dev' })).toHaveAttribute('href', 'mailto:daniel@roe.dev')
-  const headings = await page.getByRole('main').getByRole('heading', { level: 2 }).allTextContents()
-  expect(headings.at(-1)!.trim()).toBe('Trademarks')
-  await expect(page.getByRole('region', { name: 'Trademarks' })).toContainText('Vercel, the Vercel design, Next.js and related marks, designs and logos are trademarks or registered trademarks of Vercel, Inc. or its affiliates in the US and other countries.')
+  await expect(page.getByRole('region', { name: 'Removing a gift for you' }).getByRole('link', { name: 'daniel@roe.dev' })).toHaveAttribute('href', 'mailto:daniel@roe.dev')
 })

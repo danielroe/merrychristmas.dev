@@ -15,25 +15,92 @@ const contact = useRuntimeConfig().public.removalContact
       Privacy and removal
     </h1>
 
-    <section aria-labelledby="stored-heading">
-      <h2 id="stored-heading">
-        What this site stores
+    <section aria-labelledby="sign-in-heading">
+      <h2 id="sign-in-heading">
+        Signing in
       </h2>
       <p>
-        When you sign in with GitHub, your account ID, login and avatar are kept in an encrypted cookie, with the token GitHub issues for the session.
-        The token is never written to the database. Signing out deletes the cookie.
+        Signing in with GitHub gives the site read-only access to your profile.
+        Your account ID, login and avatar are kept in an encrypted cookie, with a GitHub token the site uses to read from GitHub for you.
+        The token is never saved to the database. Signing out deletes the cookie.
+      </p>
+    </section>
+
+    <section aria-labelledby="gifts-heading">
+      <h2 id="gifts-heading">
+        Presents and ornaments
+      </h2>
+      <p>
+        For each gift, the site stores the GitHub account (ID, login and avatar) of the person who sent it and the person it is for, whether it is anonymous, and when it was placed.
+        A present also keeps the year the sponsorship started. An ornament keeps its message.
       </p>
       <p>
-        For each present or ornament, the site stores the GitHub account of the sender and of the recipient, whether it is public or anonymous, when it was placed, and either the year the sponsorship started or the ornament's message.
-        If you write your own message, it is sent to a model on Vercel AI Gateway, run by Baseten, which checks that it is kind before it is hung. The site keeps how sure the model was, and the site's admins can read and hide it.
-        When a sponsorship is placed, its amount is added to a running total. No amount is kept with a gift or an account.
+        A sponsorship's amount is added to a running total when its present is placed. The amount is not stored with the gift or with your account.
       </p>
       <p>
-        If you remove a gift for you, the site keeps a coded record of it, so the same person cannot place it again. If you turn gifts off, it keeps your account ID.
+        To suggest who to mention when you share a gift, the site keeps the Bluesky and X handles listed on the recipient's public GitHub profile.
+      </p>
+    </section>
+
+    <section aria-labelledby="messages-heading">
+      <h2 id="messages-heading">
+        Writing your own message
+      </h2>
+      <p>
+        A message you write for an ornament is sent to a model run by Baseten, through Vercel AI Gateway, which checks that it is kind.
+        If it passes, the message is stored with the model's score, and the site's admins can read it and hide it.
       </p>
       <p>
-        A lockfile you paste is read in your browser. Only package names are sent, and scans are not stored against you.
-        Public details about repositories and their contributors are kept for up to 14 days and shared between scans.
+        A message that does not pass is not stored, but the site counts how many your account has had turned down. If admins stop an account from writing its own messages, its account ID is kept.
+      </p>
+    </section>
+
+    <section aria-labelledby="anonymous-heading">
+      <h2 id="anonymous-heading">
+        Anonymous gifts
+      </h2>
+      <p>
+        An anonymous gift names the person it is for and says it is from Santa.
+        Your name is not shown on the tree, in the list, on the gift's page or in its share image, and neither is the year your sponsorship started.
+        A private sponsorship can only be placed anonymously.
+      </p>
+      <p>
+        An anonymous gift appears at a random time between one and six hours after you place it, so the time it appears does not point to you.
+        The person it is for sees the gift and the day it appeared, but not who sent it.
+        The site still records who placed it, so you can change or remove it later.
+      </p>
+      <p>
+        Making a gift anonymous gives it a new link, and the old link and share image stop working at once. An ornament with your own message switches to one of the site's messages.
+        A share image that Bluesky, X or anyone else has already fetched cannot be recalled.
+      </p>
+    </section>
+
+    <section aria-labelledby="removal-heading">
+      <h2 id="removal-heading">
+        Removing a gift for you
+      </h2>
+      <p>
+        Sign in and open <NuxtLink to="/me">your gifts</NuxtLink>. Under “Gifts for you”, you can remove any present or ornament on the tree for you, and it disappears at once.
+        The site keeps a record of the removed gift so the same person cannot place it for you again, and its sender sees that you removed it.
+      </p>
+      <p>
+        To refuse every gift, turn on “No gifts for me” in the same place. This removes every gift for you, including ones not yet on the tree, and keeps your account ID so new ones are refused.
+        If you turn it off again, gifts can be placed for you again, including the ones it removed.
+      </p>
+      <p>
+        For a gift to an organisation, email <a :href="`mailto:${contact}`">{{ contact }}</a> with a link to its page.
+      </p>
+    </section>
+
+    <section aria-labelledby="discover-heading">
+      <h2 id="discover-heading">
+        Discovering who you depend on
+      </h2>
+      <p>
+        Lockfiles are not stored. One you paste is read in your browser, and one from your repositories is read through the site without being kept. Only package names are sent for a scan, and scans are not stored against you.
+      </p>
+      <p>
+        Public details about packages, repositories and their contributors are shared between everyone's scans, and are looked up again after up to 14 days.
       </p>
     </section>
 
@@ -45,46 +112,6 @@ const contact = useRuntimeConfig().public.removalContact
         Visits are counted with Vercel Web Analytics, which sets no cookies.
         Each page view records the page, the site you came from, and your country, browser, operating system and device type.
         Every gift page counts as the same page, and nothing about your account is sent.
-      </p>
-    </section>
-
-    <section aria-labelledby="anonymous-heading">
-      <h2 id="anonymous-heading">
-        What anonymous hides
-      </h2>
-      <p>
-        An anonymous gift names the person it is for, and says it is from Santa. Your name is not on the tree, in the list, on its page or in its share image.
-        It hides when your sponsorship started, and it appears between one and six hours after you place it, so the time does not point to you.
-      </p>
-      <p>
-        The person it is for sees the gift and the day it appeared, but not who sent it.
-        The site still knows who placed it, so you can change or remove it.
-      </p>
-      <p>
-        Switching a gift to anonymous gives it a new link and stops the old link and image at once.
-        A share image that Bluesky, X or anyone else has already fetched cannot be recalled.
-      </p>
-    </section>
-
-    <section aria-labelledby="removal-heading">
-      <h2 id="removal-heading">
-        Removing a gift
-      </h2>
-      <p>
-        If a present or ornament for you is on the tree and you want it gone, sign in and remove it under “Gifts for you” on your page. It disappears at once, and the same person cannot place it for you again.
-        To refuse every gift, turn on “No gifts for me” there.
-      </p>
-      <p>
-        For a gift to an organisation, email <a :href="`mailto:${contact}`">{{ contact }}</a> with a link to its page.
-      </p>
-    </section>
-
-    <section aria-labelledby="trademarks-heading">
-      <h2 id="trademarks-heading">
-        Trademarks
-      </h2>
-      <p>
-        Vercel, the Vercel design, Next.js and related marks, designs and logos are trademarks or registered trademarks of Vercel, Inc. or its affiliates in the US and other countries.
       </p>
     </section>
   </div>
