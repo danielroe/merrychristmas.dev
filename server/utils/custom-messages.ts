@@ -59,9 +59,15 @@ export async function requireAdmin(event: RequestEvent): Promise<number> {
   return session.user.id
 }
 
-/** The AI Gateway credential: `AI_GATEWAY_API_KEY`, or the deployment's OIDC token. */
+/**
+ * The AI Gateway credential: `AI_GATEWAY_API_KEY`, or the deployment's OIDC token. The token is read
+ * from the request only on Vercel, which sets its header.
+ */
 export function gatewayToken(event: RequestEvent): string | null {
-  return process.env.AI_GATEWAY_API_KEY || event.req.headers.get('x-vercel-oidc-token') || process.env.VERCEL_OIDC_TOKEN || null
+  return process.env.AI_GATEWAY_API_KEY
+    || (process.env.VERCEL ? event.req.headers.get('x-vercel-oidc-token') : null)
+    || process.env.VERCEL_OIDC_TOKEN
+    || null
 }
 
 export interface MessageDecision {
