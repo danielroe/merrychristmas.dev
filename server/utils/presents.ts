@@ -140,6 +140,8 @@ async function verifyEach(db: Database, github: GitHubClient, secret: string, ac
   const notFound: string[] = []
   for (const request of requests) {
     const lookup = lookups.get(`${request.to.type}:${request.to.login.toLowerCase()}`)!
+    assertViewer(lookup.viewer, account)
+    viewer = lookup.viewer
     if (lookup.state === 'missing') {
       notFound.push(request.id)
       continue
@@ -150,8 +152,6 @@ async function verifyEach(db: Database, github: GitHubClient, secret: string, ac
       notFound.push(request.id)
       continue
     }
-    assertViewer(lookup.viewer, account)
-    viewer = lookup.viewer
     const sponsorship = checked!.sponsorship
     if (!sponsorship || sponsorship.to.id !== request.to.id || sponsorship.to.type !== request.to.type) {
       notFound.push(request.id)
@@ -170,7 +170,9 @@ async function verifyListed(github: GitHubClient, secret: string, account: Sessi
   const notFound: string[] = []
   for (const request of requests) {
     const sponsorship = byRef.get(request.id)
-    if (sponsorship) verified.push({ request, sponsorship })
+    const to = request.to
+    const named = !to || (sponsorship?.to.id === to.id && sponsorship.to.type === to.type)
+    if (sponsorship && named) verified.push({ request, sponsorship })
     else notFound.push(request.id)
   }
   return { viewer, verified, notFound }

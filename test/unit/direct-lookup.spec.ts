@@ -229,6 +229,7 @@ describe('placing one sponsorship found by its recipient', () => {
   it('refuses a session that does not match the token\'s account', async () => {
     const { db, github } = await setup()
     await expect(placePresents(db, github('bob'), SECRET, ALICE, [{ id: await refOf('S_kwDOBobOne0001'), to: ONE, anonymous: false }], ctx)).rejects.toMatchObject({ status: 401 })
+    await expect(placePresents(db, github('bob'), SECRET, ALICE, [{ id: '0123456789abcdef0123', to: ONE, anonymous: false }], ctx)).rejects.toMatchObject({ status: 401 })
     expect(await listAccountGifts(db, BOB.id, NOW)).toEqual([])
   })
 
@@ -334,6 +335,15 @@ describe('placing one sponsorship found by its recipient', () => {
     expect(result.notFound).toEqual([])
     expect(lookups(queries)).toBe(0)
     expect(listReads(queries)).toBeLessThanOrEqual(10)
+  })
+
+  it('refuses a named request whose recipient is not the sponsorship\'s, even in a batch read through the list', async () => {
+    const { db, github } = await setup()
+    const listed = (await listAccountSponsorships(db, github('dave'), SECRET, DAVE, NOW)).slice(0, 11)
+    const requests = listed.map((s, i) => ({ id: s.id, to: { id: i === 0 ? 9999 : s.recipientId, login: s.to.login, type: s.to.type }, anonymous: false }))
+    const result = await placePresents(db, github('dave'), SECRET, DAVE, requests, ctx)
+    expect(result.notFound).toEqual([requests[0]!.id])
+    expect(result.placed).toHaveLength(10)
   })
 
   it('fails as unreadable, placing nothing, when the node ID is unusable', async () => {
