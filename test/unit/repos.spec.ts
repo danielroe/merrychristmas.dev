@@ -3,13 +3,24 @@ import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest } from '../fixtures/github/fake-github'
 import { createWorld } from '../fixtures/github/world'
 import { createGitHubClient } from '../../server/utils/github'
-import { searchPublicRepos } from '../../server/utils/repos'
+import { readRepoManifests, searchPublicRepos } from '../../server/utils/repos'
 
 function client(requests: FakeRequest[] = []) {
   return createGitHubClient('gho_alice', {
     fetch: createFakeFetch(createWorld(), { onRequest: request => requests.push(request) }),
   })
 }
+
+describe('readRepoManifests', () => {
+  it('reads one lockfile and manifest of each ecosystem at the root', async () => {
+    const world = createWorld()
+    const names = ['package-lock.json', 'yarn.lock', 'package.json', 'Cargo.lock', 'requirements.txt', 'uv.lock', 'pyproject.toml', 'go.mod', 'README.md', 'docs/requirements.txt']
+    world.repos.push({ owner: 'alice', name: 'mixed', files: Object.fromEntries(names.map(name => [name, `contents of ${name}`])) })
+    const github = createGitHubClient('gho_alice', { fetch: createFakeFetch(world) })
+    const manifests = await readRepoManifests(github, 'alice', 'mixed')
+    expect(manifests).toEqual(['yarn.lock', 'package.json', 'Cargo.lock', 'uv.lock', 'pyproject.toml', 'go.mod'].map(name => ({ name, content: `contents of ${name}` })))
+  })
+})
 
 describe('searchPublicRepos', () => {
   it('finds public repositories by part of their name', async () => {

@@ -48,7 +48,7 @@ describe('what the database stores', () => {
     await setGiftOptOut(db, 4003, true)
     expect(await claimScanSlot(db, ALICE.id, 'storage-scan')).toBe(true)
     let marked = 0
-    for await (const event of discover([{ name: 'one-core', direct: true }, { name: 'four-lib', direct: false }], { db, github, fetch, now: () => NOW, sleep: async () => {}, hideSponsored: true, optedOut: () => readOptedOutAccounts(db) })) {
+    for await (const event of discover([{ ecosystem: 'npm', name: 'one-core', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }], { db, github, fetch, now: () => NOW, sleep: async () => {}, hideSponsored: true, optedOut: () => readOptedOutAccounts(db) })) {
       if (JSON.stringify(event).includes('acceptsGifts')) marked++
     }
     expect(marked).toBeGreaterThan(0)

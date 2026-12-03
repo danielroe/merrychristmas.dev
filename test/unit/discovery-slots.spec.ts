@@ -84,7 +84,7 @@ describe('scan slots', () => {
       await new Promise(resolve => setTimeout(resolve, 40))
       return await fake(input, init)
     }
-    const packages = Array.from({ length: 60 }, (_, i) => ({ name: `pkg-${i}`, direct: false }))
+    const packages = Array.from({ length: 60 }, (_, i) => ({ ecosystem: 'npm' as const, name: `pkg-${i}`, direct: false }))
     world.packages = Object.fromEntries(packages.map((p, i) => [p.name, `owner-${i}/repo-${i}`]))
     world.repos.push(...packages.map((_, i) => ({ owner: `owner-${i}`, name: `repo-${i}`, contributors: [{ login: 'helper', weeklyCommits: [1, 1] }] })))
 

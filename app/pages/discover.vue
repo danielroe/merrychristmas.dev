@@ -2,7 +2,7 @@
 import type { LocationQuery } from 'vue-router'
 import type { AccountRepo, RepoManifest } from '#shared/utils/account/types'
 import { selectPackages } from '#shared/utils/discovery/lockfile/select'
-import type { ParsedPackage } from '#shared/utils/discovery/lockfile/types'
+import type { ManifestFormat, ParsedPackage } from '#shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '#shared/utils/discovery/types'
 import type { DiscoverParseRequest, ManifestSummary } from '~/composables/useDiscoverParser'
 import { DISCOVER_GIVE } from '~/composables/useDiscoverGive'
@@ -13,6 +13,19 @@ useSeoMeta({ title: 'Discover who you depend on' })
 useHead({ noscript: [{ innerHTML: '<style>.noscript-note{display:block!important}</style>' }] })
 
 const PAGE_SIZE = 50
+/** The manifests that list direct dependencies only, by format. */
+const MANIFEST_NAMES: Partial<Record<ManifestFormat, string>> = {
+  'package-json': 'package.json',
+  'pyproject': 'pyproject.toml',
+  'composer-json': 'composer.json',
+}
+/** The manifest that marks which packages are direct, for each lockfile that does not. */
+const COMPANION_MANIFESTS: Partial<Record<ManifestFormat, string>> = {
+  'npm': 'package.json',
+  'yarn-classic': 'package.json',
+  'poetry': 'pyproject.toml',
+  'composer': 'composer.json',
+}
 /** Bulbs on the string of lights that shows how far a scan has got. */
 const BULBS = 24
 
@@ -132,8 +145,10 @@ function closeGive() {
 
 const selected = computed(() => selectPackages(packages.value, MAX_SCAN_PACKAGES))
 const directCount = computed(() => packages.value.filter(p => p.direct).length)
-const onlyPackageJson = computed(() => manifests.value.length > 0 && manifests.value.every(m => m.format === 'package-json'))
+const onlyManifests = computed(() => manifests.value.length > 0 && manifests.value.every(m => m.format in MANIFEST_NAMES))
 const missingDirect = computed(() => manifests.value.length > 0 && manifests.value.every(m => !m.knowsDirect))
+const missingManifests = computed(() => [...new Set(manifests.value.map(m => COMPANION_MANIFESTS[m.format]).filter(Boolean))].join(' or '))
+const manifestNames = computed(() => [...new Set(manifests.value.map(m => MANIFEST_NAMES[m.format]).filter(Boolean))].join(' and '))
 /** Everyone the scan found so far, counted while it runs and listed once, ranked, when it ends. */
 const foundPeople = computed(() => scan.ranking.value.people.filter(person => person.listed))
 const listedPeople = computed(() => ended.value ? foundPeople.value : [])
@@ -228,9 +243,12 @@ async function goToChoose() {
   await router.push({ path: current.path, query, hash: current.hash })
 }
 
-/** Reads the packages from `sources` in the browser and scans them at once. */
+/**
+ * Reads the packages from `sources` in the browser and scans them at once. A file read from a
+ * repository that is not a supported format is left out, as long as another one is.
+ */
 async function scanParsed(sources: DiscoverParseRequest['sources'], source: string, repo: string | null = null) {
-  const parsed = await parseDiscoverSources({ sources })
+  const parsed = await parseDiscoverSources({ sources, skipUnsupported: repo !== null })
   if (parsed.packages.length === 0) {
     sourceError.value = 'No packages were found in that file.'
     return
@@ -282,7 +300,7 @@ async function readPasted() {
     texts.push({ name: 'The pasted text', content: pasted.value })
   }
   if (texts.length === 0) {
-    sourceError.value = 'Paste a lockfile or package.json, or choose a file.'
+    sourceError.value = 'Paste a lockfile or manifest, or choose a file.'
     return
   }
   if (reading.value) return
@@ -512,13 +530,13 @@ function formatTime(iso: string | null) {
             @submit.prevent="readPasted"
           >
             <h3 id="paste-heading">
-              A lockfile or package.json
+              A lockfile or manifest
             </h3>
             <p
               id="paste-hint"
               class="hint"
             >
-              For private repositories. pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock and package.json all work.
+              For private repositories. Lockfiles and manifests from npm, Python, Rust, Ruby, Go and PHP all work, such as pnpm-lock.yaml, uv.lock, Cargo.lock, Gemfile.lock, go.mod or composer.lock.
               The file stays in your browser. Only package names are sent.
             </p>
             <p class="field">
@@ -543,7 +561,7 @@ function formatTime(iso: string | null) {
                 type="file"
                 name="files"
                 multiple
-                accept=".yaml,.yml,.json,.lock,application/json,text/yaml,text/plain"
+                accept=".yaml,.yml,.json,.lock,.toml,.txt,.mod,application/json,text/yaml,text/plain"
               >
             </p>
             <p>
@@ -690,11 +708,16 @@ function formatTime(iso: string | null) {
                   A scan covers up to {{ MAX_SCAN_PACKAGES }} packages, so only the first {{ MAX_SCAN_PACKAGES }} are scanned, direct dependencies first.
                 </template>
               </p>
-              <p v-if="onlyPackageJson">
-                A package.json only lists direct dependencies. Add the lockfile to scan the whole tree.
+              <p v-if="onlyManifests">
+                <template v-if="manifestNames.includes(' and ')">
+                  {{ manifestNames }} only list direct dependencies. Add the lockfiles to scan the whole tree.
+                </template>
+                <template v-else>
+                  A {{ manifestNames }} only lists direct dependencies. Add the lockfile to scan the whole tree.
+                </template>
               </p>
               <p v-else-if="missingDirect">
-                This lockfile does not say which packages are direct dependencies. Add the package.json to rank them first.
+                This lockfile does not say which packages are direct dependencies. Add the {{ missingManifests }} to rank them first.
               </p>
             </div>
             <div class="progress__notes">
@@ -745,7 +768,7 @@ function formatTime(iso: string | null) {
             />
             <p>
               Nobody has committed to these repositories in the last year.
-              <template v-if="onlyPackageJson">
+              <template v-if="onlyManifests">
                 A lockfile covers every dependency, not just the direct ones, so it may find more people.
               </template>
             </p>

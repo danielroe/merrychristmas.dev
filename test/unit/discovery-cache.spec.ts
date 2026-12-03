@@ -14,7 +14,7 @@ import type { FakeRequest, FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
 const DAY = 24 * 60 * 60 * 1000
-const PACKAGES = [{ name: 'two-utils', direct: true }, { name: 'four-lib', direct: true }]
+const PACKAGES = [{ ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: true }]
 
 async function scanAs(db: Database, world: FakeWorld, login: string, now = NOW) {
   const requests: FakeRequest[] = []
@@ -218,7 +218,7 @@ describe('the shared profile and named account cache', () => {
 
   async function scan(db: Database, login: string, fetch: typeof globalThis.fetch) {
     const events: DiscoverEvent[] = []
-    for await (const event of discover([{ name: 'four-lib', direct: true }], { db, github: createGitHubClient(`gho_${login}`, { fetch }), fetch, now: () => NOW, sleep: async () => {} })) {
+    for await (const event of discover([{ ecosystem: 'npm', name: 'four-lib', direct: true }], { db, github: createGitHubClient(`gho_${login}`, { fetch }), fetch, now: () => NOW, sleep: async () => {} })) {
       events.push(event)
     }
     return events
@@ -254,7 +254,7 @@ describe('the scanning account', () => {
   async function scanAs(db: Database, world: FakeWorld, login: string, id: number) {
     const fetch = createFakeFetch(world)
     const events: DiscoverEvent[] = []
-    for await (const event of discover([{ name: 'four-lib', direct: true }], { db, github: createGitHubClient(`gho_${login}`, { fetch }), fetch, now: () => NOW, sleep: async () => {}, viewer: { id, login } })) {
+    for await (const event of discover([{ ecosystem: 'npm', name: 'four-lib', direct: true }], { db, github: createGitHubClient(`gho_${login}`, { fetch }), fetch, now: () => NOW, sleep: async () => {}, viewer: { id, login } })) {
       events.push(event)
     }
     return events
@@ -331,7 +331,7 @@ describe('field errors inside a profile or account', () => {
     const db = await createPgliteDatabase()
     const { fetch, state } = partialFailures()
     const events: DiscoverEvent[] = []
-    for await (const event of discover([{ name: 'four-lib', direct: true }], { db, github: createGitHubClient('gho_alice', { fetch }), fetch, now: () => NOW, sleep: async () => {} })) {
+    for await (const event of discover([{ ecosystem: 'npm', name: 'four-lib', direct: true }], { db, github: createGitHubClient('gho_alice', { fetch }), fetch, now: () => NOW, sleep: async () => {} })) {
       events.push(event)
     }
     expect(events.some(e => e.type === 'sponsors' || e.type === 'accounts')).toBe(false)
@@ -339,7 +339,7 @@ describe('field errors inside a profile or account', () => {
     state.failing = false
     state.requests = []
     const second: DiscoverEvent[] = []
-    for await (const event of discover([{ name: 'four-lib', direct: true }], { db, github: createGitHubClient('gho_bob', { fetch }), fetch, now: () => NOW, sleep: async () => {} })) {
+    for await (const event of discover([{ ecosystem: 'npm', name: 'four-lib', direct: true }], { db, github: createGitHubClient('gho_bob', { fetch }), fetch, now: () => NOW, sleep: async () => {} })) {
       second.push(event)
     }
     expect(state.requests.sort()).toEqual(['nodes', 'owners'])
@@ -368,7 +368,7 @@ describe('the shared package cache', () => {
     const requests: FakeRequest[] = []
     const fetch = createFakeFetch(world, { onRequest: request => requests.push(request) })
     const events: DiscoverEvent[] = []
-    for await (const event of discover([{ name: 'not-on-npm', direct: true }, { name: 'no-repo', direct: true }], { db, github: createGitHubClient('gho_alice', { fetch }), fetch, now: () => now, sleep: async () => {} })) {
+    for await (const event of discover([{ ecosystem: 'npm', name: 'not-on-npm', direct: true }, { ecosystem: 'npm', name: 'no-repo', direct: true }], { db, github: createGitHubClient('gho_alice', { fetch }), fetch, now: () => now, sleep: async () => {} })) {
       events.push(event)
     }
     const registry = requests.filter(r => r.url.startsWith('https://registry.npmjs.org/')).map(r => new URL(r.url).pathname)
@@ -389,5 +389,30 @@ describe('the shared package cache', () => {
     const nextDay = await scanPackages(db, world, new Date(NOW.getTime() + DAY + 60_000))
     expect(nextDay.registry).toEqual(['/not-on-npm/latest'])
     expect(nextDay.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'] })
+  })
+
+  it('keeps packages of the same name in different ecosystems apart', async () => {
+    const db = await createPgliteDatabase()
+    const world = createWorld()
+    world.ecosystemPackages = { 'pypi:no-repo': 'https://github.com/four/lib' }
+    async function scan() {
+      const requests: FakeRequest[] = []
+      const fetch = createFakeFetch(world, { onRequest: request => requests.push(request) })
+      const events: DiscoverEvent[] = []
+      const packages = [{ ecosystem: 'npm' as const, name: 'no-repo', direct: true }, { ecosystem: 'pypi' as const, name: 'no-repo', direct: true }]
+      for await (const event of discover(packages, { db, github: createGitHubClient('gho_alice', { fetch }), fetch, now: () => NOW, sleep: async () => {} })) {
+        events.push(event)
+      }
+      return { events, lookups: requests.filter(r => !r.url.startsWith('https://api.github.com')).map(r => r.url) }
+    }
+
+    const first = await scan()
+    expect(first.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'] })
+    expect(first.lookups.sort()).toEqual(['https://packages.ecosyste.ms/api/v1/registries/pypi.org/packages/no-repo/codemeta', 'https://registry.npmjs.org/no-repo/latest'])
+
+    const second = await scan()
+    expect(second.lookups).toEqual([])
+    expect(second.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'] })
+    expect(second.events).toContainEqual({ type: 'repo', repo: expect.objectContaining({ repo: 'four/lib', packages: ['no-repo'] }) })
   })
 })

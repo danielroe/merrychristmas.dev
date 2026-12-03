@@ -156,6 +156,10 @@ export function createWorld(): FakeWorld {
       'gitlab-thing': 'gitlab:someone/thing',
       'no-repo': null,
     },
+    ecosystemPackages: {
+      'cargo:one-core': 'https://github.com/one/core',
+      'cargo:four-lib': 'https://github.com/four/lib',
+    },
     rateLimitRemaining: { carol: 20 },
     scopes: {},
   }

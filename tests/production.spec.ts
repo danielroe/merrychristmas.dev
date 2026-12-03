@@ -157,7 +157,8 @@ test('the discover page leaves its lockfile parsers unloaded until there is some
   const parsers: string[] = []
   page.on('response', async (response) => {
     if (!response.url().endsWith('.js')) return
-    if ((await response.text()).includes('This is not a pnpm-lock.yaml')) parsers.push(response.url())
+    const code = await response.text()
+    if (code.includes('This is not a supported file') || code.includes('Invalid TOML document')) parsers.push(response.url())
   })
   await goto('/discover', { waitUntil: 'hydration' })
   await page.waitForLoadState('networkidle')
@@ -227,7 +228,7 @@ for (const interaction of ['hover', 'focus'] as const) {
 test('reads lockfiles in a worker of under 40 KB, with the main-thread fallback under 40 KB too', () => {
   const dir = join(useTestContext().options.nuxtConfig.nitro!.output!.dir!, 'public/_nuxt')
   const chunks = readdirSync(dir).filter(file => file.endsWith('.js')).map(file => readFileSync(join(dir, file), 'utf8'))
-  const parsers = chunks.filter(code => code.includes('This is not a pnpm-lock.yaml'))
+  const parsers = chunks.filter(code => code.includes('This is not a supported file'))
   expect(parsers).toHaveLength(2)
   for (const code of parsers) {
     expect(Buffer.byteLength(code)).toBeLessThan(40 * 1024)

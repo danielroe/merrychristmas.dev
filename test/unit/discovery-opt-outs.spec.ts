@@ -9,7 +9,7 @@ import { readOptedOutAccounts, setGiftOptOut } from '../../server/utils/recipien
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
-const PACKAGES = [{ name: 'one-core', direct: true }, { name: 'two-utils', direct: true }, { name: 'four-lib', direct: false }]
+const PACKAGES = [{ ecosystem: 'npm', name: 'one-core', direct: true }, { ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }]
 const MAINTAINER_ONE = 2001
 
 async function scan(db: Database, optedOut: () => Promise<ReadonlySet<number>>) {
