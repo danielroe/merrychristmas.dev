@@ -208,6 +208,9 @@ test('builds the same artefact when VERCEL enables the prerender', async () => {
     expectStaticHome(out)
     expectRuleAgrees(out)
     expectRuleFunction(out)
+    const html = readFrom(out, 'static/index.html')
+    expect(html, 'the share image keeps its signed URL').toContain('/_og/d/')
+    expect(html).not.toContain('/_og/s/')
   }
   finally {
     rmSync(out, { recursive: true, force: true })

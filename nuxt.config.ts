@@ -87,8 +87,9 @@ export default defineNuxtConfig({
   },
   compatibilityDate: '2025-09-03',
   nitro: {
-    // Keeps the share image on the signed URL the server renders, and out of the prerendered static files.
-    prerender: { ignore: ['/_og'] },
+    // Vercel has the secret to sign the home share image; a static generate has none, so it may
+    // prerender the hash-mode image instead.
+    prerender: { ignore: onVercel ? ['/_og'] : [] },
     // A deploy requires `DATABASE_URL`, so its database is never the in-process one, and the WASM
     // client does not need to ship in every function.
     alias: onVercel
