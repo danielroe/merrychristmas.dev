@@ -236,15 +236,15 @@ export function personCard(login: string, items: Gift[]): PersonCard {
   }
 }
 
-export interface HomeCard {
+/** A sample tree on the night scene, drawn at the size of a share image. */
+export interface SceneCard {
   unit: number
   scene: GiftImage
 }
 
-/** A sample tree on the night scene, filling the right of the home page's share image. */
-export function homeCard(): HomeCard {
+function sampleCard(seed: string): SceneCard {
   const unit = 2
-  const sample = (kind: string, i: number) => [0, 1, 2].map(k => hashString(`og-sample:${kind}:${i}:${k}`).toString(16).padStart(8, '0')).join('').slice(0, 20)
+  const sample = (kind: string, i: number) => [0, 1, 2].map(k => hashString(`${seed}:${kind}:${i}:${k}`).toString(16).padStart(8, '0')).join('').slice(0, 20)
   const scene = new TreeScene(
     Array.from({ length: 60 }, (_, i) => sample('present', i)),
     Array.from({ length: 30 }, (_, i) => sample('ornament', i)),
@@ -257,6 +257,16 @@ export function homeCard(): HomeCard {
   const bottom = layout.groundY + layout.pileDepth + 24
   const treeX = Math.round(columns * 0.76)
   return { unit, scene: artRenderer.sceneImage(scene, { x: -treeX, y: bottom - rows, width: columns, height: rows }, 1) }
+}
+
+/** A sample tree on the night scene, filling the right of the home page's share image. */
+export function homeCard(): SceneCard {
+  return sampleCard('og-sample')
+}
+
+/** The same scene as the home page's card, with a sample tree of its own for a scan result's card. */
+export function resultCard(seed: string): SceneCard {
+  return sampleCard(`og-result:${seed}`)
 }
 
 export interface PresentsCard {

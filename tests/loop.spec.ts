@@ -159,7 +159,7 @@ test('hangs an ornament and finds it on the tree, in the list and on its page', 
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   await page.getByRole('button', { name: 'Scan the file' }).click()
-  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
+  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   const person = page.getByRole('list', { name: 'People and organisations' }).getByRole('listitem')
     .filter({ has: page.getByRole('link', { name: 'maintainer-two', exact: true }) }).first()
   await person.getByRole('button', { name: 'Hang an ornament for maintainer-two' }).click()

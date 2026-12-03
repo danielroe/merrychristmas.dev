@@ -1,5 +1,7 @@
 import { GIFT_ID_PATTERN } from '../../shared/types/gift'
 import { isGitHubLogin } from '../../shared/utils/account/validation'
+import type { ResultCard } from '../../shared/utils/result-card'
+import { RESULT_CARD_TOKEN } from '../../shared/utils/result-card'
 
 const OG_IMAGE_PATH = /^\/_og\/[ds]\/([^/]+)\.png$/
 /**
@@ -12,19 +14,21 @@ const OG_IMAGE_HASH_PATH = /^\/_og\/s\/o_[a-z0-9]+\.[a-z0-9]+$/i
 const ENCODED_COMMA = /%2c/gi
 const PARAM_SEPARATOR = /,(?=\w+_)/
 const KEY_SEPARATOR = /(^|[^_])_(?!_)/
+/** A value's own underscores, which `nuxt-og-image` escapes by doubling. */
+const ESCAPED_UNDERSCORE = /__/g
 const KEY_ALIASES: Record<string, string> = { c: 'component' }
 /** Image components that show no gift or person. */
 const UNGATED_COMPONENTS = new Set(['Home'])
+const RESULT_COMPONENT = 'Result'
 
-/** What a share image shows: one gift by its ID, one recipient's page by login, or the open presents of one sender by login. */
-export type OgImageSubject = { gift: string } | { sender: string } | { person: string }
+/** What a share image shows: one gift by its ID, one recipient's page by login, the open presents of one sender by login, or a scan card by its signed token. */
+export type OgImageSubject = { gift: string } | { sender: string } | { person: string } | { card: string }
 
 /**
- * What a share image URL is for. `undefined` when the URL is not under `/_og/` or is an image
- * that shows no gift, and `null` for any other URL under `/_og/`, including one this function
- * cannot read.
+ * The parameters a share image URL names. `undefined` when the URL is outside `/_og/` or is a
+ * prerendered image, and `null` for any other URL under `/_og/` that this function cannot read.
  */
-export function ogImageSubject(pathname: string): OgImageSubject | null | undefined {
+function imageParams(pathname: string): Map<string, string> | null | undefined {
   if (!pathname.startsWith('/_og/')) {
     return undefined
   }
@@ -48,14 +52,24 @@ export function ogImageSubject(pathname: string): OgImageSubject | null | undefi
       return null
     }
     try {
-      params.set(name, decodeURIComponent(part.slice(index + 1)))
+      params.set(name, decodeURIComponent(part.slice(index + 1)).replace(ESCAPED_UNDERSCORE, '_'))
     }
     catch {
       return null
     }
   }
-  if (params.has('props')) {
-    return null
+  return params.has('props') ? null : params
+}
+
+/**
+ * What a share image URL is for. `undefined` when the URL is not under `/_og/` or is an image
+ * that shows no gift, and `null` for any other URL under `/_og/`, including one this function
+ * cannot read.
+ */
+export function ogImageSubject(pathname: string): OgImageSubject | null | undefined {
+  const params = imageParams(pathname)
+  if (params === undefined || params === null) {
+    return params
   }
   const component = params.get('component')
   if (component !== undefined && UNGATED_COMPONENTS.has(component)) {
@@ -72,6 +86,10 @@ export function ogImageSubject(pathname: string): OgImageSubject | null | undefi
     }
     return { person: login }
   }
+  if (component === RESULT_COMPONENT) {
+    const card = params.get('card')
+    return card !== undefined && RESULT_CARD_TOKEN.test(card) ? { card } : null
+  }
   if (component !== 'Gift') {
     return null
   }
@@ -80,7 +98,15 @@ export function ogImageSubject(pathname: string): OgImageSubject | null | undefi
 }
 
 /**
- * Share images for gifts, people and senders are checked against their current state on every
- * request, so a shared cache must revalidate before reusing one.
+ * What a card adds to its image's cache key, so an image is rendered again when the people the card
+ * lists change, whatever the cache holds under its URL.
+ */
+export function cardImageKey(card: ResultCard): string {
+  return JSON.stringify({ thanked: card.thanked, logins: card.thankedLogins })
+}
+
+/**
+ * Share images for gifts, people, senders and scan cards are checked against their current state on
+ * every request, so a shared cache must revalidate before reusing one.
  */
 export const GIFT_IMAGE_CACHE_CONTROL = 'public, no-cache'

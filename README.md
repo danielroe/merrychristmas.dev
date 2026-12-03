@@ -20,7 +20,7 @@ The development server starts on `http://localhost:3000`. If you want to sign-in
 
 | Variable | Needed | What it does |
 | --- | --- | --- |
-| `NUXT_APP_SECRET` | In production | Signs share image URLs and seals sign-in sessions. Generate one with `openssl rand -base64 32`. |
+| `NUXT_APP_SECRET` | In production | Signs share image URLs and scan cards, and seals sign-in sessions. Generate one with `openssl rand -base64 32`. |
 | `NUXT_GIFT_ID_SECRET` | In production | Keys every gift's public ID. Never change it once gifts exist, or every gift's ID and link changes. |
 | `NUXT_OAUTH_GITHUB_CLIENT_ID` | For sign-in | The GitHub OAuth app's client ID. |
 | `NUXT_OAUTH_GITHUB_CLIENT_SECRET` | For sign-in | The GitHub OAuth app's client secret. |

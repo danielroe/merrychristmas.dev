@@ -273,6 +273,28 @@ export async function listAccountGifts(db: Database, senderId: number, now = new
   return rows.map(row => toAccountGift(row, now, view))
 }
 
+/**
+ * The logins among `candidates` that this sender has a public gift to now, sorted. An anonymous
+ * gift is left out, so a share card can never name the person one was for, and a gift its recipient
+ * removed, declined or opted out of is no longer in the table to be found.
+ */
+export async function publicGiftLogins(db: Database, senderId: number, candidates: readonly string[], now = new Date()): Promise<string[]> {
+  if (candidates.length === 0) {
+    return []
+  }
+  const wanted = new Set(candidates.map(login => login.toLowerCase()))
+  const rows = await db.select({ login: gifts.recipientLogin }).from(gifts)
+    .where(and(eq(gifts.senderId, senderId), eq(gifts.anonymous, false), isPublic(now)))
+  const found = new Map<string, string>()
+  for (const row of rows) {
+    const key = row.login.toLowerCase()
+    if (wanted.has(key)) {
+      found.set(key, row.login)
+    }
+  }
+  return [...found.values()].sort((a, b) => a.localeCompare(b))
+}
+
 export type ChangeResult = { ok: true, gift: AccountGift, changed: boolean } | { ok: false, reason: 'not-found' | 'locked' }
 
 /**

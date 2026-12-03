@@ -118,6 +118,9 @@ const contact = useRuntimeConfig().public.removalContact
       <p>
         Public details about packages, repositories and their contributors are shared between everyone's scans, and are looked up again after up to 14 days.
       </p>
+      <p>
+        A scan's share card carries its numbers, and whichever name, repository and people you leave on it, in its own link. It can only name people you thanked in public, and a card without your name names nobody. The site keeps nothing of the card, so anyone with the link can read what is on it, and a link you have shared cannot be recalled.
+      </p>
     </section>
 
     <section aria-labelledby="visits-heading">

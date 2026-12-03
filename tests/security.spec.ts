@@ -17,6 +17,7 @@ const MUTATIONS: [method: string, path: string, body?: unknown][] = [
   ['DELETE', `/api/account/received/${SOME_ID}`],
   ['PUT', '/api/account/opt-out', { optedOut: true }],
   ['POST', '/api/discover', { packages: [{ name: 'one-core', direct: true }] }],
+  ['POST', '/api/cards', { people: 1, packages: 1, thanked: 0, name: false }],
   ['DELETE', '/api/_auth/session'],
 ]
 

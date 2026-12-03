@@ -415,5 +415,5 @@ export function useDiscoverGive() {
   onDeactivated(leave)
   onBeforeUnmount(leave)
 
-  return { current, phaseOf, presentDeclined, ornamentOf, refreshGifts, loadSponsorships, show, hide, followed, checkAgain, setAnonymous, place }
+  return { current, phaseOf, presentDeclined, ornamentOf, gifts, refreshGifts, loadSponsorships, show, hide, followed, checkAgain, setAnonymous, place }
 }

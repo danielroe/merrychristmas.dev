@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ogImageSubject } from '../../server/utils/og-image'
+import { cardImageKey, ogImageSubject } from '../../server/utils/og-image'
 
 const ID = '07f719621079d2d589bb'
 const SIGNED = `c_Gift%2Cid_${ID}%2Cp_Ii9naWZ0LzA3ZjcxOTYyMTA3OWQyZDU4OWJiIg%2Cw_1200%2Ch_630%2Cs_QBCJnrgRA5--3rir`
@@ -108,5 +108,42 @@ describe('ogImageSubject', () => {
     expect(ogImageSubject(`/gift/${ID}`)).toBeUndefined()
     expect(ogImageSubject('/from/mitten')).toBeUndefined()
     expect(ogImageSubject('/_ogx/d/c_Gift.png')).toBeUndefined()
+  })
+})
+
+describe('scan card images', () => {
+  const CARD = 'eyJwIjoyMTQsImsiOjg4LCJ0Ijo2fQ~MDEyMzQ1Njc4OWFiY2RlZg'
+
+  it('reads the signed card from a scan result image URL', () => {
+    expect(ogImageSubject(`/_og/d/c_Result,card_${CARD}.png`)).toEqual({ card: CARD })
+    expect(ogImageSubject(`/_og/s/c_Result,card_${CARD}.png`)).toEqual({ card: CARD })
+    expect(ogImageSubject(`/_og/d/c_Result%2Ccard_${CARD}.png`)).toEqual({ card: CARD })
+    expect(ogImageSubject(`/_og/d/component_Result,card_${CARD}.png`)).toEqual({ card: CARD })
+  })
+
+  it('reads a card the image module escaped underscores in', () => {
+    const escaped = 'ab_cd~MDEyMzQ1Njc4OWFiY2RlZg'
+    expect(ogImageSubject(`/_og/d/c_Result,card_${escaped.replaceAll('_', '__')}.png`)).toEqual({ card: escaped })
+  })
+
+  it('marks a scan result image without a card, or with one that is not a token', () => {
+    expect(ogImageSubject('/_og/d/c_Result.png')).toBeNull()
+    expect(ogImageSubject('/_og/d/c_Result,card_nope.png')).toBeNull()
+    expect(ogImageSubject(`/_og/d/c_Result,card_${CARD}x.png`)).toBeNull()
+    expect(ogImageSubject(`/_og/d/c_Result,card_${CARD},card_${CARD}.png`)).toBeNull()
+    expect(ogImageSubject(`/_og/d/c_Result,card_${CARD},props_eyJ9.png`)).toBeNull()
+    expect(ogImageSubject(`/_og/d/c_Result,card_${CARD}`)).toBeNull()
+    expect(ogImageSubject('/_og/d/c_Result,card_%E0%A4%A.png')).toBeNull()
+    expect(ogImageSubject(`/_og/d/c_Result,id_${ID}.png`)).toBeNull()
+  })
+})
+
+describe('cardImageKey', () => {
+  const card = { people: 214, packages: 88, thanked: 2, login: 'alice', thankedLogins: ['helper', 'maintainer-one'], repo: 'alice/app' }
+
+  it('changes when the people a card lists do, and not otherwise', () => {
+    expect(cardImageKey(card)).toBe(cardImageKey({ ...card }))
+    expect(cardImageKey(card)).not.toBe(cardImageKey({ ...card, thankedLogins: ['helper'] }))
+    expect(cardImageKey(card)).not.toBe(cardImageKey({ ...card, thanked: 0, thankedLogins: [] }))
   })
 })

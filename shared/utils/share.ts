@@ -1,4 +1,5 @@
 import type { Gift, GiftParty } from '../types/gift'
+import type { ResultCard } from './result-card'
 import { giftRandom } from './art/random'
 import { isBlueskyHandle, isXHandle } from './social'
 
@@ -65,4 +66,20 @@ export function presentsDraft(sender: GiftParty, total: number, pageUrl: string)
 /** The platform's compose link, prefilled with the draft for a sender's presents page. */
 export function presentsShareLink(sender: GiftParty, total: number, platform: SharePlatform, pageUrl: string): string {
   return composeLink(platform, presentsDraft(sender, total, pageUrl))
+}
+
+/**
+ * The text of a draft sharing a scan card: the people behind what was scanned, what was thanked of
+ * them, then the card's page, the only link in it.
+ */
+export function resultDraft(card: Pick<ResultCard, 'people' | 'repo' | 'thanked'>, pageUrl: string): string {
+  const people = `${card.people.toLocaleString('en-GB')} ${card.people === 1 ? 'person' : 'people'}`
+  const verb = card.people === 1 ? 'stands' : 'stand'
+  const thanks = card.thanked > 0 ? `I’ve thanked ${card.thanked.toLocaleString('en-GB')} of them this Christmas.` : 'Merry Christmas!'
+  return `${people} ${verb} behind ${card.repo ?? 'my dependencies'}. ${thanks} 🎄\n\n${pageUrl}`
+}
+
+/** The platform's compose link, prefilled with the draft for a scan card. */
+export function resultShareLink(card: Pick<ResultCard, 'people' | 'repo' | 'thanked'>, platform: SharePlatform, pageUrl: string): string {
+  return composeLink(platform, resultDraft(card, pageUrl))
 }

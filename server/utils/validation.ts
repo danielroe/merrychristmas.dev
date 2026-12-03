@@ -4,6 +4,8 @@ import { isEcosystem, isEcosystemPackageName } from '../../shared/utils/discover
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
 import { CUSTOM_MESSAGE_FALLBACK, customMessageProblem, isOrnamentMessageKey, normaliseCustomMessage } from '../../shared/utils/ornament-messages'
+import type { ResultCardRequest } from '../../shared/utils/result-card'
+import { isRepoFullName, MAX_CARD_CANDIDATES, MAX_CARD_PACKAGES, MAX_CARD_PEOPLE, uniqueLogins } from '../../shared/utils/result-card'
 import type { GiftQuery, PersonGiftQuery } from './gifts'
 import type { HangOrnamentRequest } from './ornaments'
 import type { PlacePresentRecipient, PlacePresentRequest } from './presents'
@@ -151,6 +153,47 @@ function parseRecipient(to: unknown): PlacePresentRecipient {
     invalid('A present\'s `to` needs the recipient\'s `id`, `login` and `type`.')
   }
   return { id: to.id, login: to.login, type: to.type }
+}
+
+/** Validates the body of `POST /api/cards`. */
+export function parseCardBody(body: unknown): ResultCardRequest {
+  if (!isRecord(body)) {
+    invalid('Send the scan\'s `people`, `packages` and `name`.')
+  }
+  const people = body.people
+  const packages = body.packages
+  if (!isCount(people, 1, MAX_CARD_PEOPLE) || !isCount(packages, 1, MAX_CARD_PACKAGES)) {
+    invalid('`people` and `packages` must be counts from one scan.')
+  }
+  if (typeof body.name !== 'boolean') {
+    invalid('`name` must be true or false.')
+  }
+  if (body.logins !== undefined) {
+    if (!Array.isArray(body.logins) || body.logins.length > MAX_CARD_CANDIDATES || !body.logins.every(isGitHubLogin)) {
+      invalid(`\`logins\` must be up to ${MAX_CARD_CANDIDATES} GitHub logins.`)
+    }
+    if (uniqueLogins(body.logins).length !== body.logins.length) {
+      invalid('`logins` must list each person once.')
+    }
+  }
+  if (body.repo !== undefined && !isRepoFullName(body.repo)) {
+    invalid('`repo` must be a repository as `owner/name`.')
+  }
+  if (body.listThanks !== undefined && typeof body.listThanks !== 'boolean') {
+    invalid('`listThanks` must be true or false.')
+  }
+  return {
+    people,
+    packages,
+    name: body.name,
+    logins: body.logins,
+    listThanks: body.listThanks === true,
+    repo: body.repo,
+  }
+}
+
+function isCount(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
 }
 
 function isAccountId(value: unknown): value is number {

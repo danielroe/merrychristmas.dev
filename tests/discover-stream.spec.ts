@@ -105,7 +105,7 @@ test('lists nobody while the scan runs, then the whole ranking at once, in an or
   await expect(focused).toBeFocused()
   await page.waitForTimeout(1000)
   await expect(people(page).first().locator('p a').first()).toHaveText(first!)
-  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText(/^Scan finished: \d+ people and 12 projects\.$/)
+  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status').first()).toHaveText(/^Scan finished: \d+ people and 12 projects\.$/)
 })
 
 test('says how far the scan has got, and that the ranked list comes at the end', async ({ page }) => {
@@ -148,6 +148,6 @@ test('says a scan was replaced at once, in the progress area, and lists what it 
   })
   await expect(page.getByRole('alert')).toHaveText('A newer scan from your account took over, so this one stopped.', { timeout: SCAN_TIMEOUT })
   await streamEnded
-  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText(/^The scan stopped early\./)
+  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status').first()).toHaveText(/^The scan stopped early\./)
   await other.close()
 })

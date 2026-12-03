@@ -22,7 +22,7 @@ async function scanned(page: Page) {
   await signIn(page, 'dave')
   await page.goto('/discover')
   await scanRepo(page, 'dave/app')
-  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
+  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   await page.mouse.move(5, 5)
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
   // The results panel slides in as the scan can already be done, so rows are measured once it stands still.
@@ -37,7 +37,7 @@ async function pasted(page: Page, login: string) {
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
   await page.getByLabel('Paste the file').fill(world.repos.find((r: { name: string }) => r.name === 'app').files['pnpm-lock.yaml'])
   await page.getByRole('button', { name: 'Scan the file' }).click()
-  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
+  await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status').first()).toHaveText(/^Scan finished/, { timeout: FIRST_LOAD_TIMEOUT })
   await page.mouse.move(5, 5)
 }
 

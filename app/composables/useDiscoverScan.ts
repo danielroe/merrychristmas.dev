@@ -8,6 +8,8 @@ export type DiscoverScanState = 'idle' | 'scanning' | 'done' | 'failed'
 /** Streams a dependency scan from `POST /api/discover` and ranks the results as they arrive. */
 export function useDiscoverScan() {
   const state = ref<DiscoverScanState>('idle')
+  /** The sample scan being shown, or null when the ranking in hand came from the visitor's own scan. */
+  const sample = ref<string | null>(null)
   const repoTotal = ref(0)
   const unresolved = ref<string[]>([])
   const repos = shallowRef<ScannedRepo[]>([])
@@ -66,6 +68,7 @@ export function useDiscoverScan() {
   function reset() {
     controller?.abort()
     state.value = 'idle'
+    sample.value = null
     repoTotal.value = 0
     unresolved.value = []
     repos.value = []
@@ -80,6 +83,7 @@ export function useDiscoverScan() {
   /** Shows an example scan from `pnpm examples`, ranked as the scan that produced it was. */
   function loadExample(example: DiscoverExample) {
     reset()
+    sample.value = example.slug
     state.value = 'done'
     repoTotal.value = example.repoTotal
     scanned.value = example.repoTotal
@@ -141,5 +145,5 @@ export function useDiscoverScan() {
 
   onScopeDispose(() => controller?.abort())
 
-  return { state, repoTotal, scanned, unresolved, repos, profiles, stopped, failure, ranking, start, loadExample, reset }
+  return { state, sample, repoTotal, scanned, unresolved, repos, profiles, stopped, failure, ranking, start, loadExample, reset }
 }

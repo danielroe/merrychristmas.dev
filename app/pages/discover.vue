@@ -55,6 +55,8 @@ const packages = shallowRef<ParsedPackage[]>([])
 const shownPeople = ref(PAGE_SIZE)
 /** What the packages being scanned were read from: a repository, a file, or the pasted text. */
 const scanSource = ref('')
+/** The public repository the scan read through GitHub, when it read one rather than a file. */
+const scannedRepo = computed(() => /^[\w.-]+\/[\w.-]+$/.test(scanSource.value) ? scanSource.value : '')
 
 const scan = useDiscoverScan()
 const exampleSlug = computed(() => typeof route.query.example === 'string' ? route.query.example : '')
@@ -194,6 +196,23 @@ const manifestNames = computed(() => [...new Set(manifests.value.map(m => MANIFE
 const foundPeople = computed(() => scan.ranking.value.people.filter(person => person.listed))
 const listedPeople = computed(() => ended.value ? foundPeople.value : [])
 const listedProjects = computed(() => ended.value ? scan.ranking.value.projects : [])
+/**
+ * The people the scan found whom the account has thanked with a public gift, by login. The card
+ * names the account beside them, so an anonymous gift, or one not public yet, is left out.
+ */
+const thankedPeople = computed(() => {
+  const found = new Set(listedPeople.value.map(person => person.login.toLowerCase()))
+  const logins = new Set<string>()
+  for (const gift of give.gifts.value) {
+    if (gift.anonymous || gift.pending) {
+      continue
+    }
+    if (found.has(gift.to.login.toLowerCase())) {
+      logins.add(gift.to.login)
+    }
+  }
+  return [...logins].sort((a, b) => a.localeCompare(b))
+})
 const scannedCount = computed(() => scan.scanned.value)
 const settledSummary = computed(() => {
   const totals = exampleTotals.value
@@ -207,6 +226,8 @@ const settledSummary = computed(() => {
 })
 /** Nothing was found before the scan failed, so there are no results to show. */
 const failedEmpty = computed(() => scan.state.value === 'failed' && scannedCount.value === 0)
+/** A card says what the visitor's own scan found, so a sample scan does not offer one. */
+const shareable = computed(() => !scan.sample.value && ended.value && !failedEmpty.value && listedPeople.value.length > 0)
 const litBulbs = computed(() => scan.state.value === 'done' ? BULBS : scan.repoTotal.value > 0 ? Math.floor((scannedCount.value / scan.repoTotal.value) * BULBS) : 0)
 const stopMessage = computed(() => {
   const stopped = scan.stopped.value
@@ -1004,6 +1025,13 @@ function formatDate(iso: string) {
           >
             {{ scan.unresolved.value.length }} packages have no GitHub repository, so they are not included.
           </p>
+          <DiscoverShareResult
+            v-if="shareable"
+            :people="listedPeople.length"
+            :packages="selected.length"
+            :thanked="thankedPeople"
+            :repo="scannedRepo || undefined"
+          />
 
           <h3
             v-if="!failedEmpty && ended"

@@ -42,7 +42,7 @@ function optionNames(page: Page) {
 }
 
 function status(page: Page) {
-  return page.getByRole('region', { name: 'The people behind it' }).getByRole('status')
+  return page.getByRole('region', { name: 'The people behind it' }).getByRole('status').first()
 }
 
 test('lists the repositories the visitor can access, in their namespace and beyond', async ({ page }) => {

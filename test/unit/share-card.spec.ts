@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
 import { INK } from '../../shared/utils/art/pixel/palette'
-import { boldWidth, fitLogin, giftCard, homeCard, MAX_PILE_PRESENTS, personCard, presentsCard, SHARE_CARD } from '../../shared/utils/art/share-card'
+import { boldWidth, fitLogin, giftCard, homeCard, MAX_PILE_PRESENTS, personCard, presentsCard, resultCard, SHARE_CARD } from '../../shared/utils/art/share-card'
 import type { PiledPresent } from '../../shared/utils/art/share-card'
 import type { GiftImage } from '../../shared/utils/art/renderer'
 import { CUSTOM_MESSAGE_MAX_LENGTH, ORNAMENT_MESSAGES } from '../../shared/utils/ornament-messages'
@@ -292,5 +292,15 @@ describe('personCard', () => {
     expect(card.night.width * card.unit).toBe(SHARE_CARD.width)
     expect(card.night.height * card.unit).toBeGreaterThanOrEqual(SHARE_CARD.height)
     expect(personCard('snowdrift', items)).toEqual(card)
+  })
+})
+
+describe('resultCard', () => {
+  it('covers the whole image with a scene of its own', () => {
+    const card = resultCard('a-card')
+    expect(card.scene.width * card.unit).toBe(SHARE_CARD.width)
+    expect(card.scene.height * card.unit).toBeGreaterThanOrEqual(SHARE_CARD.height)
+    expect(resultCard('a-card')).toEqual(card)
+    expect(resultCard('another-card')).not.toEqual(card)
   })
 })

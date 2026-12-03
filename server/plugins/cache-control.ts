@@ -3,7 +3,8 @@ import { GIFT_IMAGE_CACHE_CONTROL, ogImageSubject } from '../utils/og-image'
 
 /**
  * Every HTML response, error pages included, can carry the signed-in account in the header and
- * the payload, so no shared cache may keep one. Gift, person and presents share images must be revalidated.
+ * the payload, so no shared cache may keep one. Gift, person, presents and card share images must
+ * be revalidated.
  */
 export default definePlugin((nitroApp) => {
   nitroApp.hooks.hook('response', (response, event) => {

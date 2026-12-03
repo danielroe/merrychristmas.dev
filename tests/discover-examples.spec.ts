@@ -186,3 +186,15 @@ test('clears the sample it leaves when another is chosen', async ({ page }) => {
   await expect(people(page).getByRole('listitem').first()).toBeVisible()
   await page.unroute('**/api/discover/examples/vue')
 })
+
+test('offers no card to share for a sample scan, signed out or in', async ({ page }) => {
+  await page.goto('/discover?example=nuxt')
+  await expect(results(page).getByRole('status').first()).toHaveText(/^Scan finished: /)
+  await expect(page.getByRole('region', { name: 'Share your result' })).toHaveCount(0)
+
+  await signIn(page, 'alice')
+  await page.goto('/discover?example=nuxt')
+  await expect(results(page).getByRole('status').first()).toHaveText(/^Scan finished: /)
+  await expect(page.getByRole('region', { name: 'Share your result' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Copy link' })).toHaveCount(0)
+})

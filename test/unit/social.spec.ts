@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
-import { GREETING_EMOJI, greetingEmoji, presentsDraft, presentsShareLink, recipientShareDraft, recipientShareLink, shareDraft, shareLink } from '../../shared/utils/share'
+import { GREETING_EMOJI, greetingEmoji, presentsDraft, presentsShareLink, recipientShareDraft, recipientShareLink, resultDraft, resultShareLink, shareDraft, shareLink } from '../../shared/utils/share'
 import { blueskyHandleFromUrl, handlesFromProfile, isBlueskyHandle, isXHandle, xHandleFromUrl } from '../../shared/utils/social'
 
 describe('handles', () => {
@@ -193,6 +193,23 @@ describe('presents share drafts', () => {
     expect(`${x.origin}${x.pathname}`).toBe('https://x.com/intent/post')
     expect([...x.searchParams.keys()]).toEqual(['text'])
     expect(x.searchParams.get('text')).toBe(presentsDraft(sender, 3, URL))
+  })
+})
+
+describe('scan card share drafts', () => {
+  const URL = 'https://merrychristmas.dev/result/abc~def'
+
+  it('names what was scanned and what was thanked, and names nobody', () => {
+    expect(resultDraft({ people: 214, repo: 'nuxt/nuxt', thanked: 6 }, URL)).toBe(`214 people stand behind nuxt/nuxt. I’ve thanked 6 of them this Christmas. 🎄\n\n${URL}`)
+    expect(resultDraft({ people: 1, repo: null, thanked: 0 }, URL)).toBe(`1 person stands behind my dependencies. Merry Christmas! 🎄\n\n${URL}`)
+    expect(resultDraft({ people: 214, repo: 'nuxt/nuxt', thanked: 6 }, URL)).not.toContain('@')
+  })
+
+  it('prefills each compose link with the draft alone', () => {
+    const card = { people: 214, repo: 'nuxt/nuxt', thanked: 6 }
+    for (const platform of ['bluesky', 'x'] as const) {
+      expect(new globalThis.URL(resultShareLink(card, platform, URL)).searchParams.get('text')).toBe(resultDraft(card, URL))
+    }
   })
 })
 
