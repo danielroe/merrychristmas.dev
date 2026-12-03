@@ -405,6 +405,21 @@ test('a cookie that does not unseal is never replaced with an empty session', as
   }
 })
 
+test('still records who placed a present after the token has been refreshed', async ({ page, context }) => {
+  refreshable({ tokenExpirySeconds: 30, refreshedTokenExpirySeconds: 28800 })
+  await signInWithoutPage(page, 'alice')
+  const signedIn = await sessionCookie(context)
+
+  const listed = (await api(page, 'GET', '/api/account/sponsorships')).json as { id: string, to: { login: string } }[]
+  expect((await sessionCookie(context)).value).not.toBe(signedIn.value)
+  const placed = await api(page, 'POST', '/api/account/presents', { presents: [{ id: listed[0]!.id, anonymous: false }] })
+  expect(placed.status, placed.text).toBe(200)
+
+  const sender = await api(page, 'GET', '/api/senders/alice')
+  expect(sender.status, sender.text).toBe(200)
+  expect((sender.json.presents as { to: { login: string } }[]).map(present => present.to.login)).toContain(listed[0]!.to.login)
+})
+
 test('refreshing the token does not move the session end', async ({ page, context }) => {
   refreshable({ tokenExpirySeconds: 30 })
   await signInQuietly(page, 'erin')
