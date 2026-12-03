@@ -135,6 +135,15 @@ describe('gift page', () => {
     expect(useGiftText().summary(present)).toBe('Present for reindeer-games from cocoa-lover, sponsoring since 2021, new this Christmas.')
   })
 
+  it('shows the day it was placed on a ribbon across the stage', async () => {
+    const page = await mountSuspended(GiftPage, { route: `/gift/${present.id}` })
+    const ribbon = page.find('.gift__stage time')
+    expect(ribbon.attributes('datetime')).toBe(present.placedAt)
+    expect(ribbon.find('[aria-hidden="true"]').text()).toBe('Dec 2')
+    expect(ribbon.find('.visually-hidden').text()).toBe('Placed on 2 December 2026')
+    expect(page.find('.gift__meta').text()).not.toContain('Placed on')
+  })
+
   it('links to sponsoring the recipient of a present, and to finding the people you depend on', async () => {
     const page = await mountSuspended(GiftPage, { route: `/gift/${present.id}` })
     const links = page.findAll('.gift__actions a')

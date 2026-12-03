@@ -20,6 +20,7 @@ const size = computed(() => artRenderer.giftSize(giftDescription(gift.id, gift.k
       class="gift-card__art"
       :class="`gift-card__art--${gift.kind}`"
     >
+      <GiftRibbon :placed-at="gift.placedAt" />
       <div class="gift-card__hang">
         <TreeSprite
           :id="gift.id"
@@ -35,9 +36,6 @@ const size = computed(() => artRenderer.giftSize(giftDescription(gift.id, gift.k
         :gift="gift"
         :heading-level="headingLevel"
       />
-      <p class="gift-card__meta">
-        Placed on {{ text.placedOn(gift) }}.
-      </p>
       <p class="gift-card__meta gift-card__links">
         <NuxtLink
           :to="`/gift/${gift.id}`"
@@ -69,6 +67,8 @@ const size = computed(() => artRenderer.giftSize(giftDescription(gift.id, gift.k
 
 .gift-card__art {
   container-type: size;
+  position: relative;
+  overflow: hidden;
   display: grid;
   place-items: end center;
   aspect-ratio: 1;

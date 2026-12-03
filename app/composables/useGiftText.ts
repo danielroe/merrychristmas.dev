@@ -43,9 +43,14 @@ export function useGiftText() {
     return `${gift.to.login}’s ${gift.kind}`
   }
 
-  function placedOn(gift: Gift): string {
-    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(gift.placedAt))
+  function placedOn(placedAt: string): string {
+    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(placedAt))
   }
 
-  return { kindName, sender, message, summary, tagLine, title, pageTitle, placedOn }
+  /** The month and day alone, as on a gift's ribbon. */
+  function placedDay(placedAt: string): string {
+    return new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(placedAt))
+  }
+
+  return { kindName, sender, message, summary, tagLine, title, pageTitle, placedOn, placedDay }
 }

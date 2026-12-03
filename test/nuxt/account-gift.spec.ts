@@ -43,6 +43,15 @@ describe('a gift on the account page', () => {
     })
   }
 
+  it('shows the day it was placed on a ribbon, outside the name its controls are labelled by', async () => {
+    const wrapper = await mountSuspended(GiftItem, { props: { gift: gift('present', false), busy: false } })
+    const ribbon = wrapper.find('time')
+    expect(ribbon.attributes('datetime')).toBe('2026-12-04T00:00:00.000Z')
+    expect(ribbon.find('[aria-hidden="true"]').text()).toBe('Dec 4')
+    expect(ribbon.find('.visually-hidden').text()).toBe('Placed on 4 December 2026')
+    expect(wrapper.find('.account-row__title').text()).toBe('Present for snow-angel')
+  })
+
   it('shows an ornament\'s own message, and says making it anonymous replaces it with the preset', async () => {
     const own: AccountGift = { ...gift('ornament', false), anonymous: false, message: 'thanks', customMessage: 'Your router saved my launch.' }
     const wrapper = await mountSuspended(GiftItem, { props: { gift: own, busy: false } })

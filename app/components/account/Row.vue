@@ -2,6 +2,8 @@
 defineProps<{
   /** Id of the element that names the row, for the controls inside it. */
   titleId?: string
+  /** When the row's gift was placed, shown on a ribbon across its top-right corner. */
+  placedAt?: string
 }>()
 </script>
 
@@ -25,11 +27,18 @@ defineProps<{
       </ul>
       <slot />
     </div>
+    <GiftRibbon
+      v-if="placedAt"
+      :placed-at="placedAt"
+      corner="right"
+    />
   </li>
 </template>
 
 <style scoped>
 .account-row {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 4.5rem minmax(0, 1fr);
   gap: 1rem;
@@ -64,6 +73,7 @@ defineProps<{
 }
 
 .account-row__title {
+  padding-inline-end: 2.5rem;
   font-weight: 700;
   overflow-wrap: anywhere;
 }

@@ -70,7 +70,10 @@ watch(() => props.busy, async (busy) => {
 </script>
 
 <template>
-  <AccountRow :title-id="`${id}-name`">
+  <AccountRow
+    :title-id="`${id}-name`"
+    :placed-at="gift.placedAt"
+  >
     <template #art>
       <svg
         v-if="gift.pending"

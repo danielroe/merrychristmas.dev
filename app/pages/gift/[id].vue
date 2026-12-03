@@ -44,6 +44,7 @@ defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appea
       class="gift__stage"
       :class="`gift__stage--${current.kind}`"
     >
+      <GiftRibbon :placed-at="current.placedAt" />
       <div class="gift__hang">
         <TreeSprite
           :id="current.id"
@@ -63,7 +64,7 @@ defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appea
         :titled="false"
       />
       <p class="gift__meta">
-        {{ appearance }}. Placed on {{ text.placedOn(current) }}.
+        {{ appearance }}.
       </p>
       <div class="gift__actions">
         <NuxtLink
@@ -100,7 +101,9 @@ defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appea
 }
 
 .gift__stage {
+  --ribbon-size: 1.5rem;
   container-type: inline-size;
+  position: relative;
   display: grid;
   place-items: end center;
   padding: 3rem 1rem 1.75rem;
