@@ -97,8 +97,8 @@ export function useDiscoverGive() {
   /** Placements the server accepted from here, by sponsorship, each with how many lookups had started by then. */
   const accepted = shallowRef(new Map<string, { request: PlaceRequest, reads: number }>())
   let readsStarted = 0
-  /** The latest lookup shown for each recipient. */
-  const readShown = new Map<number, number>()
+  /** The latest lookup of each recipient, and how many lookups had started when it did. */
+  const latest = new Map<number, { read: number, row: AccountSponsorship | null }>()
   /** Recipients placed for since the last reconciliation. */
   const placedFor = new Map<number, GiveRecipient>()
 
@@ -131,9 +131,14 @@ export function useDiscoverGive() {
       retry: 0,
       ...trackSponsorshipsRead(lastRead),
     })
-    sponsorships.value = list
-    cached.data.value = list
-    return list
+    // The list lags behind a lookup, so the last lookup of each recipient is kept over it.
+    const rows = [...latest].reduce(
+      (rows, [recipientId, found]) => placeRow(rows, recipientId, found.row),
+      list,
+    )
+    sponsorships.value = rows
+    cached.data.value = rows
+    return rows
   }
 
   async function lookUp(recipient: GiveRecipient) {
@@ -151,8 +156,8 @@ export function useDiscoverGive() {
       // GitHub has no account by the login the row showed; the list gives the account's current one.
       found = (await readList()).find(s => s.recipientId === recipient.id) ?? null
     }
-    if (read < (readShown.get(recipient.id) ?? 0)) return
-    readShown.set(recipient.id, read)
+    if (read < (latest.get(recipient.id)?.read ?? 0)) return
+    latest.set(recipient.id, { read, row: found })
     sponsorships.value = placeRow(sponsorships.value, recipient.id, found)
     if (cached.data.value) cached.data.value = placeRow(cached.data.value, recipient.id, found)
     if (!found) {

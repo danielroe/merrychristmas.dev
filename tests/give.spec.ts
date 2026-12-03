@@ -277,11 +277,7 @@ test('adds a sponsorship it finds to the list /me shows, keeping the rest', asyn
   })
   await signIn(page, 'give-merge')
   await expect(page.getByRole('region', { name: 'Your presents' }).getByText('maintainer-one').first()).toBeVisible({ timeout: FIRST_LOAD_TIMEOUT })
-  const cachedLogins = () => page.evaluate(() => {
-    type Rows = { to: { login: string } }[] | undefined
-    const app = (window as unknown as { useNuxtApp: () => { _asyncData: Record<string, { data: { value: Rows } } | undefined>, payload: { data: Record<string, Rows> } } }).useNuxtApp()
-    return (app._asyncData['account-sponsorships']?.data.value ?? app.payload.data['account-sponsorships'] ?? []).map(s => s.to.login)
-  })
+  const cachedLogins = () => cachedSponsorshipLogins(page)
   expect(await cachedLogins()).toEqual(['maintainer-one'])
   await page.getByRole('link', { name: 'Discover' }).first().click()
   const world = JSON.parse(readFileSync(server.nuxt.env.FAKE_GITHUB_WORLD, 'utf8'))
@@ -459,6 +455,15 @@ test('finds a new sponsorship by its recipient\'s account ID, not by its login',
   await expect(dialog.getByRole('status')).toHaveText('Your sponsorship of maintainer-one is here.')
 })
 
+/** The recipients of the rows the dialog and `/me` share, as the page's cached list holds them. */
+function cachedSponsorshipLogins(page: Page) {
+  return page.evaluate(() => {
+    type Rows = { to: { login: string } }[] | undefined
+    const app = (window as unknown as { useNuxtApp: () => { _asyncData: Record<string, { data: { value: Rows } } | undefined>, payload: { data: Record<string, Rows> } } }).useNuxtApp()
+    return (app._asyncData['account-sponsorships']?.data.value ?? app.payload.data['account-sponsorships'] ?? []).map(s => s.to.login)
+  })
+}
+
 /** A sponsorship row as the account API gives it, for a route that serves one. */
 function rowFor(id: string, login: string, recipientId: number, since: number) {
   return {
@@ -529,6 +534,43 @@ test('reads the list once when GitHub has no account by the login the row showed
   await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-one' })).toBeVisible({ timeout: 15_000 })
   await expect(dialog.locator('.tree-tag:visible')).toContainText('Sponsoring since 2026')
   expect(listReads).toBe(1)
+})
+
+test('keeps a sponsorship found by its lookup when a later list read lags behind it', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9606, login: 'give-lag', type: 'User' })
+    world.codes['give-lag'] = 'give-lag'
+  })
+  await pasted(page, 'give-lag')
+  await page.route(isLookup, route => new URL(route.request().url()).pathname.endsWith('/tiny-org')
+    ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ statusCode: 404, message: 'GitHub has no account by that login.' }) })
+    : route.fallback())
+  server.updateWorld((world) => {
+    world.sponsorships['give-lag'] = [{ id: 'S_kwDOLagOne001', createdAt: '2026-12-02T18:00:22Z', to: 'maintainer-one', unlisted: true }]
+  })
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  const dialog = page.getByRole('dialog')
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' }).click()
+  await (await popup).close()
+  await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-one' })).toBeVisible({ timeout: 15_000 })
+  await dialog.getByRole('button', { name: 'Place under the tree' }).click()
+  await expect(dialog.getByRole('status').first()).toHaveText('Placed. It is under the tree.')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(row(page, 'maintainer-one').getByRole('button', { name: 'Your present for maintainer-one' })).toBeVisible()
+
+  const listed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/account/sponsorships' && response.request().method() === 'GET')
+  await row(page, 'tiny-org').getByRole('button', { name: 'Give a present to tiny-org' }).click()
+  const other = page.getByRole('dialog', { name: 'Give a present to tiny-org' })
+  const otherPopup = context.waitForEvent('page')
+  await other.getByRole('link', { name: 'Sponsor tiny-org on GitHub' }).click()
+  await (await otherPopup).close()
+  await listed
+  await page.keyboard.press('Escape')
+  await expect(other).toBeHidden()
+  await expect(row(page, 'maintainer-one').getByRole('button', { name: 'Your present for maintainer-one' })).toBeVisible()
+  expect(await cachedSponsorshipLogins(page)).toEqual(['maintainer-one'])
 })
 
 test('stops waiting for the sponsorship once /discover is left, even if the dialog never reports closing', async ({ page, context }) => {
