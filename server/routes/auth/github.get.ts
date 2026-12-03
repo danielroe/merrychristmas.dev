@@ -1,6 +1,8 @@
 import { defineHandler, deleteCookie, getCookie, getQuery, sendRedirect, setCookie } from 'nuxt/server'
 import { signInReturn } from '#shared/utils/account/sign-in'
 import { isAdmin } from '../../utils/custom-messages'
+import { useDatabase } from '../../utils/database'
+import { confirmSenderLogin, refreshSenderGifts } from '../../utils/sender-logins'
 import { canReadTotals } from '../../utils/totals'
 
 const FAILURE_PAGE = '/me?signin=failed'
@@ -14,6 +16,11 @@ const github = defineOAuthGitHubEventHandler({
       user: { id: user.id, login: user.login, avatarUrl: user.avatar_url, ...(canReadTotals(user.id) ? { readsTotals: true as const } : {}), ...(isAdmin(user.id) ? { moderates: true as const } : {}) },
       secure: { githubToken: tokens.access_token },
     })
+    // A GitHub sign-in is a person, never an organisation.
+    const account = { id: user.id, login: user.login, type: 'User' as const, avatarUrl: user.avatar_url }
+    const db = await useDatabase()
+    await confirmSenderLogin(db, account)
+    await refreshSenderGifts(db, account)
     return sendRedirect(event, signInReturn(event.context.signInReturn))
   },
   onError(event) {

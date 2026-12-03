@@ -36,6 +36,7 @@ export const gifts = pgTable('gifts', {
   publishAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 }, table => [
   index('gifts_sender_idx').on(table.senderId),
+  index('gifts_sender_open_idx').on(table.senderId, table.id).where(sql`${table.kind} = 'present' and not ${table.anonymous}`),
   index('gifts_publish_at_idx').on(table.publishAt),
   check('gifts_kind_fields', sql`(${table.kind} = 'present' and ${table.sinceYear} is not null and ${table.message} is null) or (${table.kind} = 'ornament' and ${table.message} is not null and ${table.sinceYear} is null)`),
   check('gifts_locked_anonymous', sql`not ${table.lockedAnonymous} or ${table.anonymous}`),
@@ -58,6 +59,26 @@ export const declinedSources = pgTable('declined_sources', {
   recipientLogin: text(),
 }, table => [
   index('declined_sources_sender_idx').on(table.senderHash),
+])
+
+/**
+ * A login a sender has signed in with, and the account that most recently confirmed it. A sender's
+ * presents page resolves its login here, so a public, signed-out request needs no GitHub call, and
+ * a login another account has taken since goes to the account that holds it now.
+ */
+export const senderLogins = pgTable('sender_logins', {
+  /** Lowercased login. */
+  login: text().primaryKey(),
+  /** GitHub account ID, as `gifts.sender_id`. */
+  accountId: bigint({ mode: 'number' }).notNull(),
+  /** The login as GitHub writes it. */
+  displayLogin: text().notNull(),
+  avatarUrl: text().notNull(),
+  type: text({ enum: ['User', 'Organization'] }).notNull(),
+  confirmedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  index('sender_logins_account_idx').on(table.accountId),
+  check('sender_logins_type', sql`${table.type} in ('User', 'Organization')`),
 ])
 
 /** Accounts that refuse every gift. */

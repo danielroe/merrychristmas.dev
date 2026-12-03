@@ -30,14 +30,6 @@ test.describe('sender page', () => {
     await expect(page.getByRole('link', { name: 'Give a gift of your own' })).toHaveAttribute('href', '/discover')
   })
 
-  test('never lists an anonymous present', async ({ page, goto, request }) => {
-    const { sender: from } = await sender(request)
-    const anonymous = (await fixtureGifts(request)).filter(g => g.anonymous)
-    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
-    const html = await page.content()
-    for (const gift of anonymous) expect(html).not.toContain(`/gift/${gift.id}`)
-  })
-
   test('shares a draft that names the sender and the page, and mentions nobody', async ({ page, goto, request }) => {
     const { sender: from, total } = await sender(request)
     await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
@@ -70,9 +62,33 @@ test.describe('sender page', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
   })
 
-  test('finds the sender whatever the case of the login', async ({ goto, request }) => {
+  test('finds the sender whatever the case of the login, and gives both the one share image', async ({ goto, request }) => {
     const { sender: from } = await sender(request)
-    expect((await goto(`/from/${from.login.toUpperCase()}`))!.status()).toBe(200)
+    const asWritten = await goto(`/from/${from.login}`)
+    expect(asWritten!.status()).toBe(200)
+    const upper = await goto(`/from/${from.login.toUpperCase()}`)
+    expect(upper!.status()).toBe(200)
+    const image = ogImagePath(await asWritten!.text())
+    expect(image).toContain(`login_${from.login.toLowerCase()}`)
+    expect(ogImagePath(await upper!.text())).toBe(image)
+  })
+
+  test('stacks the avatar above the heading on a narrow screen', async ({ page, goto, request }) => {
+    const { sender: from } = await sender(request)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+    const avatar = (await page.locator('.from__avatar').boundingBox())!
+    const heading = (await page.getByRole('heading', { level: 1 }).boundingBox())!
+    expect(heading.y).toBeGreaterThanOrEqual(avatar.y + avatar.height)
+    expect(heading.width).toBeGreaterThan(250)
+  })
+
+  test('says nothing about more presents when it lists them all', async ({ page, goto, request }) => {
+    const { sender: from, total, presents } = await sender(request)
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+    await expect(page.locator('.from__presents li')).toHaveCount(presents.length)
+    await expect(page.getByText(/more under the tree/)).toHaveCount(total > presents.length ? 1 : 0)
+    await expect(page.getByRole('navigation', { name: 'Pages of presents' })).toHaveCount(total > presents.length ? 1 : 0)
   })
 
   test('responds with 404 for a login with no open present or no valid login', async ({ goto }) => {

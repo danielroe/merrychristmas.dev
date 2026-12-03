@@ -11,8 +11,16 @@ if (!isGitHubLogin(login.value)) {
   throw createError({ status: 404, statusText: 'Sender not found', fatal: true })
 }
 
+const cursor = computed(() => typeof route.query.cursor === 'string' && route.query.cursor ? route.query.cursor : undefined)
+const back = computed(() => {
+  const value = route.query.back
+  return (Array.isArray(value) ? value : value === undefined ? [] : [value]).filter((entry): entry is string => typeof entry === 'string')
+})
+
 const base = useGiftApiBase()
-const { data, error } = await useFetch<SenderPresents>(() => `${base}/senders/${login.value}`, { key: `sender-${login.value.toLowerCase()}` })
+const { data, error } = await useFetch<SenderPresents>(() => `${base}/senders/${login.value}`, {
+  query: computed(() => ({ cursor: cursor.value })),
+})
 
 if (error.value?.status === 404 || (!error.value && !data.value)) {
   throw createError({ status: 404, statusText: 'Sender not found', fatal: true })
@@ -24,7 +32,6 @@ if (error.value) {
 const current = computed(() => data.value!)
 const noun = computed(() => current.value.total === 1 ? 'present' : 'presents')
 const summary = computed(() => `${current.value.sender.login} has put ${current.value.total} ${noun.value} under the tree for the people behind open source.`)
-const more = computed(() => current.value.total - current.value.presents.length)
 
 const origin = useRequestURL().origin
 const pageUrl = computed(() => new URL(`/from/${current.value.sender.login}`, origin).href)
@@ -33,14 +40,27 @@ const links = computed(() => [
   { name: 'X', href: presentsShareLink(current.value.sender, current.value.total, 'x', pageUrl.value) },
 ])
 
+const nextLink = computed(() => current.value.nextCursor
+  ? { query: { cursor: current.value.nextCursor, back: [...back.value, cursor.value ?? '-'] } }
+  : undefined)
+
+const previousLink = computed(() => {
+  if (back.value.length === 0) {
+    return undefined
+  }
+  const previous = back.value.at(-1)!
+  return { query: { cursor: previous === '-' ? undefined : previous, back: back.value.slice(0, -1) } }
+})
+
 useSeoMeta({
   title: () => `${current.value.sender.login}’s presents`,
   description: () => summary.value,
   ogTitle: () => `Presents from ${current.value.sender.login}`,
   robots: 'noindex',
 })
-// Keep periods out of the alt text: it goes into the image URL as it is, and a URL with a period in it is refused.
-defineOgImage('Presents', { login: current.value.sender.login }, { cacheMaxAgeSeconds: 300, alt: `Presents from ${current.value.sender.login}: ${current.value.total} under the tree` })
+// The alt text goes into the image URL as it is, and a URL with a period in it is refused.
+// One image serves every case of a login, so the path carries the login lowercased.
+defineOgImage('Presents', { login: current.value.sender.login.toLowerCase() }, { cacheMaxAgeSeconds: 300, alt: `Presents from ${current.value.sender.login}: ${current.value.total} under the tree` })
 </script>
 
 <template>
@@ -55,7 +75,7 @@ defineOgImage('Presents', { login: current.value.sender.login }, { cacheMaxAgeSe
         decoding="async"
         referrerpolicy="no-referrer"
       >
-      <div>
+      <div class="from__intro">
         <h1 class="display">
           Presents from {{ current.sender.login }}
         </h1>
@@ -83,11 +103,32 @@ defineOgImage('Presents', { login: current.value.sender.login }, { cacheMaxAgeSe
       </li>
     </ul>
     <p
-      v-if="more > 0"
+      v-if="current.remaining > 0"
       class="from__more"
     >
-      And {{ more }} more under the tree.
+      And {{ current.remaining }} more under the tree.
     </p>
+
+    <nav
+      v-if="previousLink || nextLink"
+      class="from__pages"
+      aria-label="Pages of presents"
+    >
+      <NuxtLink
+        v-if="previousLink"
+        class="button"
+        :to="previousLink"
+      >
+        Previous page
+      </NuxtLink>
+      <NuxtLink
+        v-if="nextLink"
+        class="button button--primary"
+        :to="nextLink"
+      >
+        Next page
+      </NuxtLink>
+    </nav>
 
     <div class="from__actions">
       <NuxtLink
@@ -134,8 +175,19 @@ defineOgImage('Presents', { login: current.value.sender.login }, { cacheMaxAgeSe
   image-rendering: pixelated;
 }
 
+.from__intro {
+  min-width: 0;
+}
+
 .from__header h1 {
   overflow-wrap: anywhere;
+}
+
+@media (width < 30rem) {
+  .from__header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .from__presents {
@@ -168,6 +220,12 @@ defineOgImage('Presents', { login: current.value.sender.login }, { cacheMaxAgeSe
 
 .from__more {
   color: var(--color-text-soft);
+}
+
+.from__pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
 .from__actions {

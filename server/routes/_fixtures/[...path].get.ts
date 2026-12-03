@@ -1,6 +1,6 @@
 import { createError, defineHandler } from 'nuxt/server'
 import type { Gift, GiftPage, GiftParty, OpenPresent, SenderPresents, TreeSnapshot } from '#shared/types/gift'
-import { GIFT_ID_PATTERN, MAX_SENDER_PRESENTS } from '#shared/types/gift'
+import { GIFT_ID_PATTERN, SENDER_PRESENTS_PAGE_SIZE } from '#shared/types/gift'
 import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
 import { hashString, mix32 } from '#shared/utils/art/random'
@@ -165,10 +165,15 @@ function listGifts(data: Dataset, query: URLSearchParams): GiftPage {
   return { items, nextCursor: next < matches.length ? next.toString(36) : null }
 }
 
-function senderPresents(data: Dataset, login: string): SenderPresents | undefined {
-  const presents = data.listed.filter((gift): gift is OpenPresent => gift.kind === 'present' && !gift.anonymous && gift.from.login.toLowerCase() === login.toLowerCase())
-  if (presents.length === 0) return undefined
-  return { sender: presents[0]!.from, total: presents.length, presents: presents.slice(0, MAX_SENDER_PRESENTS) }
+function senderPresents(data: Dataset, login: string, query: URLSearchParams): SenderPresents | undefined {
+  const cursor = query.get('cursor')
+  if (cursor !== null && !GIFT_ID_PATTERN.test(cursor)) throw createError({ status: 400, statusText: 'Invalid cursor' })
+  const open = data.listed.filter((gift): gift is OpenPresent => gift.kind === 'present' && !gift.anonymous && gift.from.login.toLowerCase() === login.toLowerCase())
+  if (open.length === 0) return undefined
+  const after = cursor === null ? open : open.filter(gift => gift.id > cursor)
+  const presents = after.slice(0, SENDER_PRESENTS_PAGE_SIZE)
+  const remaining = after.length - presents.length
+  return { sender: open[0]!.from, total: open.length, remaining, presents, nextCursor: remaining > 0 ? presents.at(-1)!.id : null }
 }
 
 function avatar(login: string): Response {
@@ -224,7 +229,7 @@ export default defineHandler((event) => {
     return gift
   }
   if (resource === 'senders' && id !== undefined && rest.length === 0) {
-    const found = senderPresents(data, id)
+    const found = senderPresents(data, id, event.url.searchParams)
     if (!found) throw createError({ status: 404, statusText: 'Sender not found' })
     return found
   }

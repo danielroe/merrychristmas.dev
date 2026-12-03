@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
 import './database-timeout'
-import { MAX_SENDER_PRESENTS } from '../../shared/types/gift'
+import { SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
 import { gifts } from '../../server/database/schema'
 import { createPgliteDatabase } from '../../server/utils/database'
-import { getSenderPresents, hasSenderPresents, listAccountGifts, removeGift, setGiftAnonymous } from '../../server/utils/gifts'
+import { getSenderPresents, listAccountGifts, removeGift, senderPresentsDigest, setGiftAnonymous } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
 import { hangOrnament } from '../../server/utils/ornaments'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
 import type { PublishContext } from '../../server/utils/publish'
+import { confirmSenderLogin, refreshSenderGifts, resolveSenderAccount } from '../../server/utils/sender-logins'
+import type { SenderAccount } from '../../server/utils/sender-logins'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
@@ -15,6 +18,7 @@ const SECRET = 'sender-presents-test-secret-long-enough'
 const DAY = 24 * 60 * 60 * 1000
 const ALICE = { id: 1001, login: 'alice', type: 'User' as const, avatarUrl: 'https://avatars.githubusercontent.com/u/1001?v=4' }
 const BOB = { id: 1002, login: 'bob', type: 'User' as const, avatarUrl: 'https://avatars.githubusercontent.com/u/1002?v=4' }
+const NEWCOMER = { id: 3001, login: 'newcomer', type: 'User' as const, avatarUrl: 'https://avatars.githubusercontent.com/u/3001?v=4' }
 
 const context: PublishContext = { now: () => NOW, random: () => 0.5, nonce: () => '0'.repeat(32) }
 const github = (login: string) => createGitHubClient(`gho_${login}`, { fetch: createFakeFetch(createWorld()) })
@@ -22,7 +26,29 @@ const github = (login: string) => createGitHubClient(`gho_${login}`, { fetch: cr
 async function place(db: Awaited<ReturnType<typeof createPgliteDatabase>>, recipients: Record<string, boolean>) {
   const sponsorships = await listAccountSponsorships(db, github('alice'), SECRET, ALICE)
   const requests = Object.entries(recipients).map(([login, anonymous]) => ({ id: sponsorships.find(s => s.to.login === login)!.id, anonymous }))
+  await confirmSenderLogin(db, ALICE, NOW)
   await placePresents(db, github('alice'), SECRET, ALICE, requests, context)
+}
+
+/** A present an account placed, as the site stores it. */
+function placedBy(sender: SenderAccount, i: number) {
+  return {
+    id: i.toString(16).padStart(20, '0'),
+    kind: 'present' as const,
+    senderId: sender.id,
+    senderLogin: sender.login,
+    senderType: sender.type,
+    senderAvatarUrl: sender.avatarUrl,
+    recipientId: 3000 + i,
+    recipientLogin: `maintainer-${i}`,
+    recipientType: 'User' as const,
+    recipientAvatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
+    anonymous: false,
+    sinceYear: 2020,
+    placedAt: NOW,
+    publishAt: NOW,
+    sourceHash: `source-${sender.id}-${i}`,
+  }
 }
 
 describe('the presents a sender has put under the tree', () => {
@@ -34,6 +60,7 @@ describe('the presents a sender has put under the tree', () => {
     expect(found).toEqual({
       sender: { login: 'alice', type: 'User', avatarUrl: ALICE.avatarUrl },
       total: 1,
+      remaining: 0,
       presents: [{
         id: expect.stringMatching(/^[0-9a-f]{20}$/),
         kind: 'present',
@@ -44,6 +71,7 @@ describe('the presents a sender has put under the tree', () => {
         since: 2022,
         isNew: false,
       }],
+      nextCursor: null,
     })
     expect(JSON.stringify(found)).not.toContain('tiny-org')
   })
@@ -52,7 +80,8 @@ describe('the presents a sender has put under the tree', () => {
     const db = await createPgliteDatabase()
     await place(db, { 'maintainer-one': false })
     expect((await getSenderPresents(db, 'ALICE', NOW))?.sender.login).toBe('alice')
-    expect(await hasSenderPresents(db, 'Alice', NOW)).toBe(true)
+    expect((await resolveSenderAccount(db, 'Alice'))?.id).toBe(ALICE.id)
+    expect(await getSenderPresents(db, 'Alice', NOW)).not.toBeNull()
   })
 
   it('has nothing for an account with no open present', async () => {
@@ -63,7 +92,22 @@ describe('the presents a sender has put under the tree', () => {
     const later = new Date(NOW.getTime() + DAY)
     for (const login of ['alice', 'bob', 'nobody']) {
       expect(await getSenderPresents(db, login, later)).toBeNull()
-      expect(await hasSenderPresents(db, login, later)).toBe(false)
+    }
+    expect(await senderPresentsDigest(db, ALICE.id, later)).toBeNull()
+  })
+
+  it('never lists an anonymous present, before or after it becomes public', async () => {
+    const db = await createPgliteDatabase()
+    await confirmSenderLogin(db, ALICE, NOW)
+    await place(db, { 'maintainer-one': false, 'tiny-org': true })
+    const digest = await senderPresentsDigest(db, ALICE.id, NOW)
+
+    for (const later of [new Date(NOW.getTime() + 30 * 60 * 1000), new Date(NOW.getTime() + DAY)]) {
+      const found = await getSenderPresents(db, 'alice', later)
+      expect(found?.total).toBe(1)
+      expect(found?.presents.map(p => p.to.login)).toEqual(['maintainer-one'])
+      expect(JSON.stringify(found)).not.toContain('tiny-org')
+      expect(await senderPresentsDigest(db, ALICE.id, later)).toBe(digest)
     }
   })
 
@@ -71,11 +115,12 @@ describe('the presents a sender has put under the tree', () => {
     const db = await createPgliteDatabase()
     await place(db, { 'maintainer-one': false })
     const [present] = await listAccountGifts(db, ALICE.id, NOW)
-    expect(await hasSenderPresents(db, 'alice', NOW)).toBe(true)
+    expect(await senderPresentsDigest(db, ALICE.id, NOW)).not.toBeNull()
 
     await setGiftAnonymous(db, SECRET, ALICE.id, present!.id, true, context)
     expect(await getSenderPresents(db, 'alice', NOW)).toBeNull()
     expect(await getSenderPresents(db, 'alice', new Date(NOW.getTime() + DAY))).toBeNull()
+    expect(await senderPresentsDigest(db, ALICE.id, new Date(NOW.getTime() + DAY))).toBeNull()
   })
 
   it('stops showing a present once it is removed', async () => {
@@ -84,59 +129,103 @@ describe('the presents a sender has put under the tree', () => {
     const [present] = await listAccountGifts(db, ALICE.id, NOW)
 
     await removeGift(db, ALICE.id, present!.id)
-    expect(await hasSenderPresents(db, 'alice', NOW)).toBe(false)
+    expect(await getSenderPresents(db, 'alice', NOW)).toBeNull()
   })
 
-  it('shows the account that most recently used a login, not one that used it before', async () => {
+  it('follows an account that renames, and leaves its old login with nothing', async () => {
     const db = await createPgliteDatabase()
     await place(db, { 'maintainer-one': false })
-    await db.insert(gifts).values({
-      id: 'f'.repeat(20),
-      kind: 'present',
-      senderId: 5555,
-      senderLogin: 'Alice',
-      senderType: 'User',
-      senderAvatarUrl: 'https://avatars.githubusercontent.com/u/5555?v=4',
-      recipientId: 2002,
-      recipientLogin: 'maintainer-two',
-      recipientType: 'User',
-      recipientAvatarUrl: 'https://avatars.githubusercontent.com/u/2002?v=4',
-      anonymous: false,
-      sinceYear: 2020,
-      placedAt: NOW,
-      publishAt: NOW,
-      sourceHash: 'newer-holder',
-    })
+    const before = await getSenderPresents(db, 'alice', NOW)
 
-    const found = await getSenderPresents(db, 'alice', NOW)
-    expect(found?.sender).toMatchObject({ login: 'Alice', avatarUrl: expect.stringContaining('5555') })
-    expect(found?.presents.map(p => p.to.login)).toEqual(['maintainer-two'])
+    const renamed = { ...ALICE, login: 'alice-renamed' }
+    await confirmSenderLogin(db, renamed, NOW)
+    await refreshSenderGifts(db, renamed)
+
+    expect(await getSenderPresents(db, 'alice', NOW)).toBeNull()
+    const after = await getSenderPresents(db, 'alice-renamed', NOW)
+    expect(after?.sender.login).toBe('alice-renamed')
+    expect(after?.presents.map(p => p.id)).toEqual(before?.presents.map(p => p.id))
+    expect(after?.presents.map(p => p.from.login)).toEqual(['alice-renamed'])
+    expect((await listAccountGifts(db, ALICE.id, NOW)).map(gift => gift.to.login)).toEqual(['maintainer-one'])
   })
 
-  it('returns at most the first presents by ID, and counts them all', async () => {
+  it('does not serve a previous holder\'s presents to the account that took their old login', async () => {
     const db = await createPgliteDatabase()
-    const count = MAX_SENDER_PRESENTS + 5
-    const id = (i: number) => i.toString(16).padStart(20, '0')
-    await db.insert(gifts).values(Array.from({ length: count }, (_, i) => ({
-      id: id(i),
-      kind: 'present' as const,
-      senderId: 1001,
-      senderLogin: 'alice',
-      senderType: 'User' as const,
-      senderAvatarUrl: ALICE.avatarUrl,
-      recipientId: 3000 + i,
-      recipientLogin: `maintainer-${i}`,
-      recipientType: 'User' as const,
-      recipientAvatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
-      anonymous: false,
-      sinceYear: 2020,
-      placedAt: NOW,
-      publishAt: NOW,
-      sourceHash: `source-${i}`,
-    })))
+    await place(db, { 'maintainer-one': false })
+    const renamed = { ...ALICE, login: 'alice-renamed' }
+    await confirmSenderLogin(db, renamed, NOW)
+    await refreshSenderGifts(db, renamed)
 
-    const found = await getSenderPresents(db, 'alice', NOW)
-    expect(found?.total).toBe(count)
-    expect(found?.presents.map(p => p.id)).toEqual(Array.from({ length: MAX_SENDER_PRESENTS }, (_, i) => id(i)))
+    const taker = { ...NEWCOMER, login: 'alice' }
+    await confirmSenderLogin(db, taker, NOW)
+
+    expect(await getSenderPresents(db, 'alice', NOW)).toBeNull()
+    expect((await getSenderPresents(db, 'alice-renamed', NOW))?.presents.map(p => p.to.login)).toEqual(['maintainer-one'])
+  })
+
+  it('gives a login both accounts held in turn to the account that holds it now', async () => {
+    const db = await createPgliteDatabase()
+    await db.insert(gifts).values(placedBy(BOB, 1))
+    await confirmSenderLogin(db, BOB, NOW)
+
+    const renamed = { ...BOB, login: 'robert' }
+    await confirmSenderLogin(db, renamed, NOW)
+    await refreshSenderGifts(db, renamed)
+
+    const taker = { ...NEWCOMER, login: 'bob' }
+    await db.insert(gifts).values(placedBy(taker, 2))
+    await confirmSenderLogin(db, taker, NOW)
+    expect((await getSenderPresents(db, 'bob', NOW))?.presents.map(p => p.to.login)).toEqual(['maintainer-2'])
+
+    const takerRenamed = { ...taker, login: 'carol' }
+    await confirmSenderLogin(db, takerRenamed, NOW)
+    await refreshSenderGifts(db, takerRenamed)
+
+    expect(await getSenderPresents(db, 'bob', NOW)).toBeNull()
+    expect((await getSenderPresents(db, 'carol', NOW))?.presents.map(p => p.to.login)).toEqual(['maintainer-2'])
+    expect((await getSenderPresents(db, 'robert', NOW))?.presents.map(p => p.to.login)).toEqual(['maintainer-1'])
+  })
+
+  it('pages through the presents by ID, and gives the count of the rest', async () => {
+    const db = await createPgliteDatabase()
+    const count = SENDER_PRESENTS_PAGE_SIZE * 2 + 5
+    await db.insert(gifts).values(Array.from({ length: count }, (_, i) => placedBy(ALICE, i)))
+    await confirmSenderLogin(db, ALICE, NOW)
+
+    const first = await getSenderPresents(db, 'alice', NOW)
+    expect(first?.total).toBe(count)
+    expect(first?.presents.map(p => p.id)).toEqual(Array.from({ length: SENDER_PRESENTS_PAGE_SIZE }, (_, i) => i.toString(16).padStart(20, '0')))
+    expect(first?.remaining).toBe(count - SENDER_PRESENTS_PAGE_SIZE)
+    expect(first?.nextCursor).toBe(first?.presents.at(-1)!.id)
+
+    const second = await getSenderPresents(db, 'alice', NOW, first!.nextCursor!)
+    expect(second?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE)
+    expect(second?.remaining).toBe(5)
+    expect(second?.presents[0]!.id > first!.presents.at(-1)!.id).toBe(true)
+
+    const last = await getSenderPresents(db, 'alice', NOW, second!.nextCursor!)
+    expect(last?.presents).toHaveLength(5)
+    expect(last?.remaining).toBe(0)
+    expect(last?.nextCursor).toBeNull()
+
+    const past = await getSenderPresents(db, 'alice', NOW, last!.presents.at(-1)!.id)
+    expect(past?.presents).toEqual([])
+    expect(past?.remaining).toBe(0)
+    expect(past?.nextCursor).toBeNull()
+  })
+
+  it('keys the share image on the set of presents it draws', async () => {
+    const db = await createPgliteDatabase()
+    await place(db, { 'maintainer-one': false })
+    const key = await senderPresentsDigest(db, ALICE.id, NOW)
+    expect(key).toMatch(/^1:[0-9a-f]{32}$/)
+    expect(await senderPresentsDigest(db, ALICE.id, NOW)).toBe(key)
+
+    const added = placedBy(ALICE, 99)
+    await db.insert(gifts).values(added)
+    expect(await senderPresentsDigest(db, ALICE.id, NOW)).not.toBe(key)
+
+    await db.delete(gifts).where(eq(gifts.id, added.id))
+    expect(await senderPresentsDigest(db, ALICE.id, NOW)).toBe(key)
   })
 })

@@ -236,6 +236,15 @@ export function parseDiscoverBody(body: unknown): ParsedPackage[] {
   return [...packages.values()]
 }
 
+/** Validates the query of `GET /api/senders/:login`. */
+export function parseSenderPresentsQuery(query: Record<string, unknown>): { cursor?: string } {
+  const cursor = single(query.cursor)
+  if (cursor !== undefined && !isGiftId(cursor)) {
+    invalid('`cursor` is not a valid cursor.')
+  }
+  return { cursor }
+}
+
 /** Validates a sender login route parameter. */
 export function parseSenderLoginParam(login: string | undefined): string {
   if (!isGitHubLogin(login)) {
