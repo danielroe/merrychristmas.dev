@@ -2,10 +2,29 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { isCommandLineClient } from '../server/utils/terminal'
 import { buildApp, configuredRouteRules } from './helpers'
 
 const APP_SECRET = 'visible-app-secret-value-0123456789abcdef'
 const GIFT_SECRET = 'a-gift-id-secret-that-is-long-enough-0123'
+const OAUTH = {
+  NUXT_OAUTH_GITHUB_CLIENT_ID: 'visible-client-id',
+  NUXT_OAUTH_GITHUB_CLIENT_SECRET: 'visible-oauth-client-secret-value',
+}
+
+interface HeaderTest {
+  type: string
+  key: string
+  value?: string
+}
+
+interface Route {
+  src?: string
+  handle?: string
+  has?: HeaderTest[]
+  missing?: HeaderTest[]
+  dest?: string
+}
 
 test.describe.configure({ mode: 'serial' })
 
@@ -18,8 +37,7 @@ test.beforeAll(async () => {
     NITRO_PRESET: 'vercel',
     NUXT_APP_SECRET: APP_SECRET,
     NUXT_GIFT_ID_SECRET: GIFT_SECRET,
-    NUXT_OAUTH_GITHUB_CLIENT_ID: 'visible-client-id',
-    NUXT_OAUTH_GITHUB_CLIENT_SECRET: 'visible-oauth-client-secret-value',
+    ...OAUTH,
   }, {
     // The build has no Postgres, so the home page is prerendered with the in-process database.
     routeRules: { '/': { prerender: true } },
@@ -31,31 +49,90 @@ test.afterAll(() => {
 })
 
 function read(path: string) {
-  return readFileSync(join(dir, 'output', 'static', path), 'utf8')
+  return readFileSync(join(dir, 'output', path), 'utf8')
 }
 
+/** The Vercel routes, from the artefact a deployment reads. */
+function routes(): Route[] {
+  return (JSON.parse(read('config.json')) as { routes: Route[] }).routes
+}
+
+/** The home page's terminal rule, found rather than assumed to be first. */
+function terminalRule(all: Route[]): Route {
+  const rule = all.find(route => route.src === '^/$' && route.has?.some(item => item.key === 'user-agent'))
+  expect(rule, 'the home page has a terminal rule').toBeTruthy()
+  return rule!
+}
+
+function matches(rule: Route, headers: Headers, full: boolean) {
+  const expression = (value: string) => {
+    const source = value.replace(/^\(\?i\)/, '')
+    return new RegExp(full ? `^(?:${source})$` : source, 'i')
+  }
+  for (const item of rule.has ?? []) {
+    const value = headers.get(item.key)
+    if (value === null) return false
+    if (item.value && !expression(item.value).test(value)) return false
+  }
+  for (const item of rule.missing ?? []) {
+    const value = headers.get(item.key)
+    if (value === null) continue
+    if (!item.value || expression(item.value).test(value)) return false
+  }
+  return true
+}
+
+const BROWSER_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+
+/** The clients the rule and the request middleware have to agree on. */
+const CLIENTS: [string, Record<string, string>][] = [
+  ['curl', { 'user-agent': 'curl/8.5.0', 'accept': '*/*' }],
+  ['curl with an upper-case agent', { 'user-agent': 'CURL/8.5.0', 'accept': '*/*' }],
+  ['wget', { 'user-agent': 'Wget/1.21.4', 'accept': '*/*' }],
+  ['wget2', { 'user-agent': 'wget2/2.1.0', 'accept': '*/*' }],
+  ['HTTPie', { 'user-agent': 'HTTPie/3.2.2', 'accept': 'application/json, */*;q=0.5' }],
+  ['xh', { 'user-agent': 'xh/0.22.0', 'accept': '*/*' }],
+  ['curl without an accept header', { 'user-agent': 'curl/8.5.0' }],
+  ['curl asking for HTML', { 'user-agent': 'curl/8.5.0', 'accept': 'text/html' }],
+  ['curl asking for HTML among others', { 'user-agent': 'curl/8.5.0', 'accept': 'application/json, text/html' }],
+  ['curl asking for text/htmlx', { 'user-agent': 'curl/8.5.0', 'accept': 'text/htmlx' }],
+  ['curl asking for XHTML', { 'user-agent': 'curl/8.5.0', 'accept': 'application/xhtml+xml' }],
+  ['curl from a browser context', { 'user-agent': 'curl/8.5.0', 'accept': '*/*', 'sec-fetch-mode': 'navigate' }],
+  ['curl from a page fetch', { 'user-agent': 'curl/8.5.0', 'accept': '*/*', 'sec-fetch-dest': 'empty' }],
+  ['curl with no version', { 'user-agent': 'curl/', 'accept': '*/*' }],
+  ['a user agent that only mentions curl', { 'user-agent': 'Mozilla/5.0 curl/8.5.0', 'accept': '*/*' }],
+  ['Chrome', { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'accept': BROWSER_ACCEPT, 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }],
+  ['Firefox', { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0', 'accept': BROWSER_ACCEPT }],
+  ['Googlebot', { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'accept': BROWSER_ACCEPT }],
+  ['the Bluesky preview fetcher', { 'user-agent': 'Mozilla/5.0 (compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app)', 'accept': '*/*' }],
+  ['the X preview fetcher', { 'user-agent': 'Twitterbot/1.0', 'accept': '*/*' }],
+  ['the Slack preview fetcher', { 'user-agent': 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)', 'accept': '*/*' }],
+  ['the Discord preview fetcher', { 'user-agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)', 'accept': '*/*' }],
+  ['the Facebook preview fetcher', { 'user-agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'accept': '*/*' }],
+  ['no user agent', { accept: '*/*' }],
+]
+
 test('prerenders the home page without an account, with the session secret in the build environment', () => {
-  for (const file of ['index.html', '_payload.json']) {
+  for (const file of ['static/index.html', 'static/_payload.json']) {
     const content = read(file)
     expect(content, file).not.toContain('alice')
     expect(content, file).not.toContain('avatarUrl')
     expect(content, file).toContain('prerenderedAt')
   }
-  expect(read('index.html')).toContain('<h1')
+  expect(read('static/index.html')).toContain('<h1')
 })
 
-test('puts the command-line route first, with the same tests as the request middleware', () => {
-  const config = JSON.parse(read('../config.json')) as { routes: unknown[] }
-  expect(config.routes[0]).toEqual({
-    src: '^/$',
-    has: [{ type: 'header', key: 'user-agent', value: '(?i)^(?:curl|wget2?|httpie|xh)/\\S' }],
-    missing: [
-      { type: 'header', key: 'accept', value: '(?i)text/html|application/xhtml\\+xml' },
-      { type: 'header', key: 'sec-fetch-mode' },
-      { type: 'header', key: 'sec-fetch-dest' },
-    ],
-    dest: '/index',
-  })
+test('sends exactly the command-line clients to the server function', () => {
+  const all = routes()
+  const rule = terminalRule(all)
+  const filesystem = all.findIndex(route => route.handle === 'filesystem')
+  expect(filesystem, 'the filesystem route is in the routes').toBeGreaterThanOrEqual(0)
+  expect(all.indexOf(rule), 'the terminal rule is ahead of the filesystem').toBeLessThan(filesystem)
+  for (const [name, headers] of CLIENTS) {
+    const expected = isCommandLineClient(new Headers(headers))
+    expect(matches(rule, new Headers(headers), false), `${name}, searched`).toBe(expected)
+    expect(matches(rule, new Headers(headers), true), `${name}, full match`).toBe(expected)
+  }
 })
 
 test('prerenders the home page only with VERCEL', async () => {

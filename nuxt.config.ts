@@ -104,9 +104,9 @@ export default defineNuxtConfig({
           // Vercel's build config accepts `has` and `missing`, which Nitro's type omits.
           {
             src: '^/$',
-            has: [{ type: 'header', key: 'user-agent', value: '(?i)^(?:curl|wget2?|httpie|xh)/\\S' }],
+            has: [{ type: 'header', key: 'user-agent', value: '(?i)^(?:curl|wget2?|httpie|xh)/\\S.*$' }],
             missing: [
-              { type: 'header', key: 'accept', value: '(?i)text/html|application/xhtml\\+xml' },
+              { type: 'header', key: 'accept', value: '(?i)^.*\\b(?:text/html|application/xhtml\\+xml)\\b.*$' },
               { type: 'header', key: 'sec-fetch-mode' },
               { type: 'header', key: 'sec-fetch-dest' },
             ],
