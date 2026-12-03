@@ -4,6 +4,7 @@ import { GIFT_ID_PATTERN } from '#shared/types/gift'
 import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
 import { hashString, mix32 } from '#shared/utils/art/random'
+import { renderTreeForTerminal } from '#shared/utils/art/terminal'
 
 const PRESETS: Record<string, [presents: number, ornaments: number]> = {
   empty: [0, 0],
@@ -189,6 +190,8 @@ function avatar(login: string): Response {
  * - `/_fixtures/api/<size>/tree`, `/tree/stats`, `/gifts` and `/gifts/<id>` follow the gift API contract.
  *   `<size>` is a preset (`empty`, `one`, `small`, `medium`, `large`), `<presents>x<ornaments>`,
  *   or `<presents>x<ornaments>x<new>` to set how many presents are new this Christmas.
+ * - `/_fixtures/api/<size>/terminal` renders the dataset as the text `curl` gets, which the
+ *   screenshot script uses for the README's terminal image.
  * - `/_fixtures/avatars/<login>.svg` serves a generated avatar.
  */
 export default defineHandler((event) => {
@@ -202,6 +205,10 @@ export default defineHandler((event) => {
   if (segments[0] !== 'api' || segments.length < 3) throw createError({ status: 404 })
   const data = dataset(segments[1]!)
   const [, , resource, id, ...rest] = segments
+  if (resource === 'terminal' && id === undefined) {
+    const text = `${renderTreeForTerminal(data.snapshot, { colour: !event.url.searchParams.has('plain') })}\n`
+    return new Response(text, { headers: { 'content-type': 'text/plain; charset=utf-8' } })
+  }
   if (resource === 'tree' && id === undefined) return data.snapshot
   if (resource === 'tree' && id === 'stats' && rest.length === 0) return data.snapshot.stats
   if (resource === 'gifts' && id === undefined) return listGifts(data, event.url.searchParams)

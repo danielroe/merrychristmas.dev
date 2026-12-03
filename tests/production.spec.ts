@@ -19,6 +19,7 @@ test('serves no fixture dataset unless the server asks for one', async ({ reques
   for (const path of [
     '/_fixtures/api/small/tree',
     '/_fixtures/api/small/gifts',
+    '/_fixtures/api/small/terminal',
     '/_fixtures/api/large/tree',
     '/_fixtures/avatars/mitten.svg',
   ]) {

@@ -4,7 +4,7 @@ Merry Christmas and much love!
 
 Sign in with GitHub, and you can place GitHub sponsorships as pixel-art presents under a tree, or thank-yous as ornaments.
 
-![The merrychristmas.dev home page: a pixel-art Christmas tree hung with ornaments on a snowy night, presents piled under it, a Make a gift button, and a panel counting 330 new sponsorships this Christmas, 2,000 sponsorships in all and 1,000 thank-yous.](.github/assets/tree.webp)
+![The merrychristmas.dev home page: a pixel-art Christmas tree hung with ornaments on a snowy night, presents piled under it, a Make a gift button, and a panel counting 328 new sponsorships this Christmas, 2,000 sponsorships in all, 1,000 thank-yous and a tree 8.7 m tall.](.github/assets/tree.webp)
 
 ## Setup
 
@@ -106,6 +106,8 @@ Browser snapshots are (re)generated on Linux, which you can do via Docker locall
 ```bash
 pnpm test:browser:update
 ```
+
+`pnpm screenshots` regenerates the README images in `.github/assets/` from the fixture dataset, so they show the current site without carrying a day's real counts. Pass a preset size to use another dataset, such as `pnpm screenshots small`.
 
 ## Deploying
 
