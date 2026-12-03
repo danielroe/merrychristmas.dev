@@ -11,7 +11,7 @@ export interface CachedAccount {
   avatarUrl: string
 }
 
-/** Whether a value is the three fields a page shows for an account, as the pre-hydration script also checks. */
+/** Whether a value has the three fields a page shows for an account. */
 export function isAccount(value: unknown): value is CachedAccount {
   if (!value || typeof value !== 'object') return false
   const account = value as Record<string, unknown>

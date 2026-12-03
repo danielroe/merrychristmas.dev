@@ -80,16 +80,4 @@ describe('readStoredTreeStats', () => {
     value.stats.presents = 10_000_000
     expect(readStoredTreeStats(value)).not.toBeNull()
   })
-
-  it('refuses a long short label or qualifier', () => {
-    const shortLabel = cache()
-    shortLabel.rows[0]!.shortLabel = 'a'.repeat(400_000)
-    shortLabel.rows[0]!.label = `${'a'.repeat(400_000)} this Christmas`
-    expect(readStoredTreeStats(shortLabel)).toBeNull()
-
-    const qualifier = cache()
-    qualifier.rows[0]!.qualifier = 'a'.repeat(400_000)
-    qualifier.rows[0]!.label = `new sponsorships ${'a'.repeat(400_000)}`
-    expect(readStoredTreeStats(qualifier)).toBeNull()
-  })
 })

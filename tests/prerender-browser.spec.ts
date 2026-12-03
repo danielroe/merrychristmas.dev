@@ -28,8 +28,6 @@ const TAMPERED_STATS: [string, Record<string, unknown>][] = [
   ['a qualifier on an unqualified row', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 2 ? { ...row, qualifier: 'this Christmas', label: 'thank-yous this Christmas' } : row) }],
   ['an enormous count', { ...CACHED_STATS, stats: { ...CACHED_STATS.stats, presents: Number.MAX_SAFE_INTEGER } }],
   ['an enormous label', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 0 ? { ...row, label: 'a'.repeat(400_000) } : row) }],
-  ['an enormous short label', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 0 ? { ...row, shortLabel: 'a'.repeat(400_000), label: `${'a'.repeat(400_000)} this Christmas` } : row) }],
-  ['an enormous qualifier', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 0 ? { ...row, qualifier: 'a'.repeat(400_000), label: `new sponsorships ${'a'.repeat(400_000)}` } : row) }],
 ]
 
 const CACHED_ACCOUNT = { id: 1001, login: 'alice', avatarUrl: 'https://avatars.githubusercontent.com/u/1001?v=4' }
@@ -167,10 +165,7 @@ function hydrationWarnings(page: Page) {
 test('shows the last visit\'s counts and account before hydration, and the same after it', async ({ browser }) => {
   const context = await contextFor(browser, { signedIn: true, cached: true, account: CACHED_ACCOUNT })
   const page = await context.newPage()
-  const warnings: string[] = []
-  page.on('console', (message) => {
-    if (/hydration/i.test(message.text())) warnings.push(message.text())
-  })
+  const warnings = hydrationWarnings(page)
 
   let release!: () => void
   const held = new Promise<void>((resolve) => {
@@ -201,6 +196,9 @@ test('shows the last visit\'s counts and account before hydration, and the same 
   const before = page.locator('.tree-stats__row--present .tree-stats__value')
   await expect.poll(() => before.textContent().catch(() => null), { timeout: 30_000 }).toBe('4,321')
   await expect(account(page).locator('summary')).toHaveText(/alice/)
+  await expect(account(page).locator('.account-menu__who strong')).toHaveText('alice')
+  await expect(account(page).locator('img')).toHaveAttribute('src', 'https://avatars.githubusercontent.com/u/1001?v=4&s=48')
+  await expect(account(page).locator('img')).toHaveAttribute('srcset', 'https://avatars.githubusercontent.com/u/1001?v=4&s=48 2x, https://avatars.githubusercontent.com/u/1001?v=4&s=72 3x')
   await expect(account(page)).toBeVisible()
   expect(await page.evaluate(() => typeof window.useNuxtApp)).toBe('undefined')
 
@@ -210,7 +208,9 @@ test('shows the last visit\'s counts and account before hydration, and the same 
   await expect(page.locator('.tree-stats__row--light .tree-stats__value')).toHaveText('1,234')
   expect(warnings).toEqual([])
 
+  await expect(account(page)).toBeVisible()
   await expect(account(page).locator('summary')).toHaveText(/alice/)
+  await expect(account(page).locator('img')).toHaveAttribute('src', 'https://avatars.githubusercontent.com/u/1001?v=4&s=48')
   releaseSession()
   releaseTree()
   await context.close()

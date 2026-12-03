@@ -56,14 +56,13 @@ function routesIn(root: string): Route[] {
   return (JSON.parse(readFrom(root, 'config.json')) as { routes: Route[] }).routes
 }
 
-/** The home page's terminal rule, found rather than assumed to be first. */
+/** The home page's terminal rule. */
 function terminalRule(all: Route[]): Route {
   const rule = all.find(route => route.src === '^/$' && route.has?.some(item => item.key === 'user-agent'))
   expect(rule, 'the home page has a terminal rule').toBeTruthy()
   return rule!
 }
 
-/** The rule's index, and the filesystem route it has to come before. */
 function rulePosition(root: string) {
   const all = routesIn(root)
   const rule = terminalRule(all)
