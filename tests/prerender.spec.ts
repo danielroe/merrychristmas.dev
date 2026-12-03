@@ -113,13 +113,17 @@ const CLIENTS: [string, Record<string, string>][] = [
 ]
 
 test('prerenders the home page without an account, with the session secret in the build environment', () => {
-  for (const file of ['static/index.html', 'static/_payload.json']) {
-    const content = read(file)
+  const html = read('static/index.html')
+  const payload = read('static/_payload.json')
+  for (const [file, content] of [['static/index.html', html], ['static/_payload.json', payload]] as const) {
     expect(content, file).not.toContain('alice')
-    expect(content, file).not.toContain('avatarUrl')
-    expect(content, file).toContain('prerenderedAt')
+    expect(content, file).not.toContain('avatars.githubusercontent.com')
   }
-  expect(read('static/index.html')).toContain('<h1')
+  expect(html, 'the account menu is hidden and empty').toMatch(/id="account-controls"[^>]*style="display:none;"/)
+  expect(html).toMatch(/<span class="account-menu__login"[^>]*><\/span>/)
+  expect(html).not.toMatch(/"login":"/)
+  expect(html).toContain('prerenderedAt')
+  expect(html).toContain('<h1')
 })
 
 test('sends exactly the command-line clients to the server function', () => {

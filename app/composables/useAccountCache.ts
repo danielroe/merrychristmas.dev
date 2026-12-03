@@ -11,7 +11,8 @@ export interface CachedAccount {
   avatarUrl: string
 }
 
-function isAccount(value: unknown): value is CachedAccount {
+/** Whether a value is the three fields a page shows for an account, as the pre-hydration script also checks. */
+export function isAccount(value: unknown): value is CachedAccount {
   if (!value || typeof value !== 'object') return false
   const account = value as Record<string, unknown>
   return typeof account.id === 'number' && Number.isSafeInteger(account.id) && account.id > 0
@@ -22,18 +23,6 @@ function isAccount(value: unknown): value is CachedAccount {
 /** The account a prerendered page shows until the session arrives, shared by the shell and the cache plugin. */
 export function useRememberedAccount() {
   return useState<CachedAccount | null>('remembered-account', () => null)
-}
-
-/** The account the last visit left in this browser, for a prerendered page to show before the session loads. */
-export function cachedAccount(): CachedAccount | null {
-  if (import.meta.server) return null
-  try {
-    const stored = JSON.parse(localStorage.getItem(ACCOUNT_KEY) ?? 'null') as unknown
-    return isAccount(stored) ? stored : null
-  }
-  catch {
-    return null
-  }
 }
 
 /** Remembers the signed-in account, and only the three fields the page shows. */

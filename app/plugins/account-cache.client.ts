@@ -1,4 +1,4 @@
-import { cachedAccount, forgetAccount, rememberAccount, useRememberedAccount } from '~/composables/useAccountCache'
+import { forgetAccount, isAccount, rememberAccount, useRememberedAccount } from '~/composables/useAccountCache'
 
 /**
  * Keeps the signed-in account in this browser so a prerendered tree can show the account menu
@@ -13,7 +13,13 @@ export default defineNuxtPlugin((nuxtApp) => {
     remembered.value = account
   }
 
-  if (user.value) remember(user.value)
+  const stored = window.__mcAccount
+  if (user.value) {
+    remember(user.value)
+  }
+  else if (nuxtApp.payload.prerenderedAt && isAccount(stored)) {
+    remembered.value = stored
+  }
 
   watch(user, (account, previous) => {
     if (account) remember(account)
@@ -28,10 +34,4 @@ export default defineNuxtPlugin((nuxtApp) => {
     forgetAccount()
     remembered.value = null
   }, { immediate: true })
-
-  if (nuxtApp.payload.prerenderedAt) {
-    nuxtApp.hook('app:mounted', () => {
-      if (!user.value && !remembered.value) remembered.value = cachedAccount()
-    })
-  }
 })

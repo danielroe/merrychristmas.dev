@@ -67,6 +67,40 @@ if (import.meta.server && prerendered) {
 })()`,
     }],
   })
+  onPrehydrate(() => {
+    try {
+      const raw = localStorage.getItem('mc:account')
+      const account = raw ? JSON.parse(raw) : null
+      const valid = !!account && typeof account === 'object'
+        && typeof account.id === 'number' && Number.isSafeInteger(account.id) && account.id > 0
+        && typeof account.login === 'string' && /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(account.login)
+        && typeof account.avatarUrl === 'string' && /^https:\/\/avatars\.githubusercontent\.com\/[^\s"'<>]+$/.test(account.avatarUrl)
+      if (!valid) {
+        if (raw !== null) localStorage.removeItem('mc:account')
+        return
+      }
+      const nav = document.querySelector<HTMLElement>('#account-controls')
+      if (!nav) return
+      for (const element of nav.querySelectorAll('.account-menu__login, .account-menu__who strong')) {
+        element.textContent = account.login
+      }
+      const avatar = nav.querySelector('img')
+      if (avatar) {
+        const at = (scale: number) => {
+          const url = new URL(account.avatarUrl)
+          url.searchParams.set('s', String(24 * scale))
+          return url.href
+        }
+        avatar.src = at(2)
+        avatar.srcset = `${at(2)} 2x, ${at(3)} 3x`
+      }
+      nav.style.display = ''
+      window.__mcAccount = { id: account.id, login: account.login, avatarUrl: account.avatarUrl }
+    }
+    catch {
+      // Storage that is blocked or full leaves the page as it is.
+    }
+  })
 }
 
 if (import.meta.server) {

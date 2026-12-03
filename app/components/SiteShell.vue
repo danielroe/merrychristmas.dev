@@ -2,17 +2,20 @@
 import { themeCss } from '#shared/utils/art/renderer'
 import { siteTheme } from '#shared/utils/art/style'
 import { WORDMARK } from '#shared/utils/wordmark'
+import type { CachedAccount } from '~/composables/useAccountCache'
 import { useRememberedAccount } from '~/composables/useAccountCache'
+
+/** A transparent pixel, so the empty menu's avatar element is valid markup before the script fills it. */
+const PLACEHOLDER_AVATAR = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 
 const route = useRoute()
 const { user } = useUserSession()
 const remembered = useRememberedAccount()
-const hydrated = shallowRef(import.meta.server)
-onMounted(() => {
-  hydrated.value = true
-})
-const account = computed(() => user.value ?? (hydrated.value ? remembered.value : null))
+const account = computed(() => user.value ?? remembered.value)
 const onTree = computed(() => route.path === '/')
+// A prerendered page holds the menu empty for the pre-hydration script to fill.
+const prerendered = Boolean(useNuxtApp().payload.prerenderedAt)
+const placeholder: CachedAccount = { id: 0, login: '', avatarUrl: PLACEHOLDER_AVATAR }
 
 // The tree draws the account's own gifts in its panels and tags, so only that page reads them before rendering.
 const { publicIds, ready } = useAccountGifts({ eager: onTree.value })
@@ -43,13 +46,14 @@ const links = [
     >Skip to content</a>
     <template v-if="onTree">
       <nav
-        v-if="account"
+        v-if="prerendered || account"
+        v-show="account"
         id="account-controls"
         class="site__corner"
         aria-label="Account"
       >
         <div class="site__account site__account--surface frame">
-          <AccountControls :user="account" />
+          <AccountControls :user="account ?? placeholder" />
         </div>
       </nav>
     </template>

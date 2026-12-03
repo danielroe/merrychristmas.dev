@@ -22,6 +22,14 @@ const CACHED_STATS = {
   ],
 }
 
+const CACHED_ACCOUNT = { id: 1001, login: 'alice', avatarUrl: 'https://avatars.githubusercontent.com/u/1001?v=4' }
+
+const TAMPERED_ACCOUNTS = [
+  { id: 1001, login: '<img src=x onerror=alert(1)>', avatarUrl: 'https://avatars.githubusercontent.com/u/1001?v=4' },
+  { id: 1001, login: 'a'.repeat(40), avatarUrl: 'https://avatars.githubusercontent.com/u/1001?v=4' },
+  { id: 1001, login: 'alice', avatarUrl: 'https://evil.example/u/1001.png' },
+]
+
 let dir: string
 let base: string
 let server: ReturnType<typeof spawn>
@@ -108,16 +116,22 @@ function shiftRecorder() {
   }
 }
 
-async function contextFor(browser: Browser, options: { signedIn?: boolean, cached?: boolean }) {
+async function contextFor(browser: Browser, options: { signedIn?: boolean, cached?: boolean, account?: Record<string, unknown> | null }) {
   const storageState = options.signedIn
-    ? { cookies: signedIn.cookies, origins: options.cached ? signedIn.origins : [] }
+    ? { cookies: signedIn.cookies, origins: options.cached || options.account !== undefined ? signedIn.origins : [] }
     : { cookies: [], origins: [] }
   const context = await browser.newContext({ storageState, baseURL: base })
   await context.addInitScript(shiftRecorder())
-  await context.addInitScript(({ cached }) => {
+  await context.addInitScript(({ cached, account, removeAccount }) => {
     if (cached) localStorage.setItem('mc:stats', JSON.stringify(cached))
     else localStorage.removeItem('mc:stats')
-  }, { cached: options.cached ? CACHED_STATS : null })
+    if (removeAccount) localStorage.removeItem('mc:account')
+    else if (account) localStorage.setItem('mc:account', JSON.stringify(account))
+  }, {
+    cached: options.cached ? CACHED_STATS : null,
+    account: options.account ?? null,
+    removeAccount: options.account === null,
+  })
   return context
 }
 
@@ -132,8 +146,16 @@ async function layoutShift(page: Page) {
   return await page.evaluate(() => (window as unknown as { __shifts__: number[] }).__shifts__.reduce((sum, value) => sum + value, 0))
 }
 
-test('shows the last visit\'s counts before hydration, and the same counts after it', async ({ browser }) => {
-  const context = await contextFor(browser, { signedIn: true, cached: true })
+function hydrationWarnings(page: Page) {
+  const warnings: string[] = []
+  page.on('console', (message) => {
+    if (/hydration/i.test(message.text())) warnings.push(message.text())
+  })
+  return warnings
+}
+
+test('shows the last visit\'s counts and account before hydration, and the same after it', async ({ browser }) => {
+  const context = await contextFor(browser, { signedIn: true, cached: true, account: CACHED_ACCOUNT })
   const page = await context.newPage()
   const warnings: string[] = []
   page.on('console', (message) => {
@@ -168,6 +190,8 @@ test('shows the last visit\'s counts before hydration, and the same counts after
   await page.goto(base + '/', { waitUntil: 'commit' })
   const before = page.locator('.tree-stats__row--present .tree-stats__value')
   await expect.poll(() => before.textContent().catch(() => null), { timeout: 30_000 }).toBe('4,321')
+  await expect(account(page).locator('summary')).toHaveText(/alice/)
+  await expect(account(page)).toBeVisible()
   expect(await page.evaluate(() => typeof window.useNuxtApp)).toBe('undefined')
 
   release()
@@ -216,7 +240,7 @@ test('takes a change to the page after the pre-hydration pass as a mismatch', as
 })
 
 test('keeps no account in the page, and keeps the account in storage between visits', async ({ browser }) => {
-  const context = await contextFor(browser, { signedIn: true, cached: true })
+  const context = await contextFor(browser, { signedIn: true, cached: true, account: CACHED_ACCOUNT })
   const page = await context.newPage()
   await loaded(page)
   const stored = await page.evaluate(() => localStorage.getItem('mc:account'))
@@ -241,18 +265,18 @@ test('keeps no account in the page, and keeps the account in storage between vis
     const app = (document.querySelector('#__nuxt') as unknown as { __vue_app__: { config: { globalProperties: { $nuxt: { payload: { state: Record<string, unknown> } } } } } }).__vue_app__
     app.config.globalProperties.$nuxt.payload.state['$snuxt-session'] = {}
   })
-  await expect(account(page)).toHaveCount(0)
+  await expect(account(page)).toBeHidden()
   expect(await page.evaluate(() => localStorage.getItem('mc:account'))).toBeNull()
   await context.close()
 })
 
 test('removes the remembered account when the session loads signed out', async ({ browser }) => {
-  const context = await contextFor(browser, { signedIn: true, cached: true })
+  const context = await contextFor(browser, { signedIn: true, cached: true, account: CACHED_ACCOUNT })
   await context.clearCookies()
   const page = await context.newPage()
   await loaded(page)
   expect(await page.evaluate(() => localStorage.getItem('mc:account'))).toBeNull()
-  await expect(account(page)).toHaveCount(0)
+  await expect(account(page)).toBeHidden()
   await context.close()
 })
 
@@ -265,7 +289,73 @@ test('forgets the account when the visitor signs out', async ({ browser }) => {
   await page.waitForURL(/\/$/)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('mc:account'))).toBeNull()
-  await expect(account(page)).toHaveCount(0)
+  await expect(account(page)).toBeHidden()
+  await context.close()
+})
+
+test('hydrates without a warning on a first visit, a returning visit or a stale account', async ({ browser }) => {
+  const scenarios: { name: string, options: { signedIn?: boolean, cached?: boolean, account?: Record<string, unknown> | null }, clearCookies?: boolean }[] = [
+    { name: 'first visit, signed out', options: { signedIn: false, cached: false, account: null } },
+    { name: 'first visit, signed in', options: { signedIn: true, cached: false, account: null } },
+    { name: 'returning, signed in', options: { signedIn: true, cached: true, account: CACHED_ACCOUNT } },
+    { name: 'returning, signed out', options: { signedIn: false, cached: false, account: CACHED_ACCOUNT } },
+    { name: 'a stale account with an expired session', options: { signedIn: true, cached: true, account: CACHED_ACCOUNT }, clearCookies: true },
+  ]
+  for (const scenario of scenarios) {
+    const context = await contextFor(browser, scenario.options)
+    if (scenario.clearCookies) await context.clearCookies()
+    const page = await context.newPage()
+    const warnings = hydrationWarnings(page)
+    await loaded(page)
+    expect(warnings, scenario.name).toEqual([])
+    if (scenario.options.signedIn && !scenario.clearCookies) await expect(account(page).locator('summary'), scenario.name).toHaveText(/alice/)
+    else await expect(account(page), scenario.name).toBeHidden()
+    await context.close()
+  }
+})
+
+test('ignores and removes a tampered account before hydration', async ({ browser }) => {
+  for (const tampered of TAMPERED_ACCOUNTS) {
+    const context = await contextFor(browser, { signedIn: false, account: tampered })
+    const page = await context.newPage()
+    const errors: string[] = []
+    const requests: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('request', request => requests.push(request.url()))
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/_nuxt/*.js', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.route(/\/api\/tree$/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto(base + '/', { waitUntil: 'commit' })
+    const label = JSON.stringify(tampered)
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('mc:account')), { timeout: 30_000, message: `${label} is removed` }).toBeNull()
+    await expect(account(page), `${label} shows no menu`).toBeHidden()
+    expect(await page.locator('.account-menu__login').textContent(), label).toBe('')
+    release()
+    await page.waitForFunction(() => window.useNuxtApp?.()?.isHydrating === false, undefined, { timeout: 60_000 })
+    expect(errors, label).toEqual([])
+    expect(requests.some(url => url.includes('evil.example')), label).toBe(false)
+    await expect(account(page), label).toBeHidden()
+    await context.close()
+  }
+})
+
+test('shows no account in the page with JavaScript off', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL: base })
+  const page = await context.newPage()
+  await page.goto(base + '/')
+  const html = await page.content()
+  expect(html).not.toContain('alice')
+  expect(html).not.toContain('avatars.githubusercontent.com')
+  await expect(account(page)).toBeHidden()
   await context.close()
 })
 
@@ -273,15 +363,15 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
   test(`does not move the page for a returning visitor, a first visit or a signed-out visitor at ${viewport.width} by ${viewport.height}`, async ({ browser }) => {
     for (const scenario of ['returning signed in', 'first visit signed in', 'signed out'] as const) {
       const signedInVisit = scenario !== 'signed out'
-      const context = await contextFor(browser, { signedIn: signedInVisit, cached: scenario === 'returning signed in' })
+      const context = await contextFor(browser, { signedIn: signedInVisit, cached: scenario === 'returning signed in', account: scenario === 'returning signed in' ? CACHED_ACCOUNT : null })
       await context.setDefaultTimeout(60_000)
       const page = await context.newPage()
       await page.setViewportSize(viewport)
       await loaded(page)
       const label = `${scenario} at ${viewport.width}`
-      expect(await layoutShift(page), label).toBeLessThan(0.01)
+      expect(await layoutShift(page), label).toBeLessThan(0.001)
       if (signedInVisit) await expect(account(page).locator('summary'), label).toHaveText(/alice/)
-      else await expect(account(page), label).toHaveCount(0)
+      else await expect(account(page), label).toBeHidden()
       expect((await page.locator('.tree-stats-plate').boundingBox())!.y, `${label}: the stats panel in place`).toBeGreaterThan(0)
       await context.close()
     }
