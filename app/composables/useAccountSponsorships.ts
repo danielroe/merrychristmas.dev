@@ -15,8 +15,7 @@ export function useAccountSponsorships() {
     enabled: () => loggedIn.value && read.notBefore !== Infinity,
     default: () => [],
     getCachedData: (key, nuxtApp, context) => context.cause === 'initial' ? nuxtApp.payload.data[key] : undefined,
-    ...trackSponsorshipsRead(read),
-    ...useAccountSession(),
+    ...useAccountSession(trackSponsorshipsRead(read)),
   })
 
   return { sponsorships: data, status, error, refresh, read }

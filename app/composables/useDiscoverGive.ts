@@ -85,12 +85,12 @@ export const DISCOVER_GIVE: InjectionKey<DiscoverGiveContext> = Symbol('discover
  */
 export function useDiscoverGive() {
   const { user } = useUserSession()
-  const accountSession = useAccountSession()
   // Both only mark rows, so they are read once the page is up and never hold up its first render.
   const { gifts, refresh: refreshGifts, read: readGifts } = useAccountGifts({ eager: false })
   const { declined } = useAccountDeclined({ server: false, reuse: true })
   const cached = useNuxtData<AccountSponsorship[]>(SPONSORSHIPS_KEY)
   const lastRead = useSponsorshipsRead()
+  const accountSession = useAccountSession(trackSponsorshipsRead(lastRead))
   const sponsorships = shallowRef<AccountSponsorship[]>(cached.data.value ?? [])
   const records = shallowReactive(new Map<number, FlowRecord>())
   const openId = ref<number | null>(null)
@@ -133,7 +133,6 @@ export function useDiscoverGive() {
     const started = ++listsStarted
     const list = await $fetch<AccountSponsorship[]>('/api/account/sponsorships', {
       retry: 0,
-      ...trackSponsorshipsRead(lastRead),
       ...accountSession,
     })
     if (started < listShown) return list

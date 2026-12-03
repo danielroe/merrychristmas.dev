@@ -1,9 +1,8 @@
 const TOKEN_URL = 'https://github.com/login/oauth/access_token'
 /** The error GitHub names when it will not trade the refresh token it was given. */
 const BAD_REFRESH_TOKEN = 'bad_refresh_token'
-
-/** Requests made within this of a token's expiry refresh it first, so a slow call does not outlive it. */
-export const REFRESH_MARGIN_MS = 60_000
+/** The scopes the site asks for, and the only ones a refresh may grant. */
+const ASKED_SCOPES = new Set(['read:user', 'offline_access'])
 
 /** The client id and secret of the site's own OAuth app, which GitHub asks for when a refresh token is traded. */
 export interface GitHubOAuthApp {
@@ -17,6 +16,7 @@ export interface GitHubTokenResponse {
   expires_in?: number
   refresh_token?: string
   refresh_token_expires_in?: number
+  scope?: string
   error?: string
 }
 
@@ -98,6 +98,11 @@ export async function refreshGitHubTokens(
   }
   if (!response.ok || !body) {
     return { type: 'unavailable' }
+  }
+  // GitHub grants a refresh the scopes of the token it replaces, so a wider one means the app's own
+  // configuration changed. The old tokens are already spent by this trade, so the grant is kept.
+  if (body.scope && body.scope.split(',').some(scope => !ASKED_SCOPES.has(scope.trim()))) {
+    console.warn('[github] A token refresh was granted a scope the site does not ask for.')
   }
   const tokens = readGitHubTokens(body, options.now?.())
   return tokens ? { type: 'tokens', tokens } : { type: 'unavailable' }

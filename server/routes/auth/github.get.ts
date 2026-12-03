@@ -2,7 +2,7 @@ import { defineHandler, deleteCookie, getCookie, getQuery, sendRedirect, setCook
 import { signInReturn } from '#shared/utils/account/sign-in'
 import { isAdmin } from '../../utils/custom-messages'
 import { readGitHubTokens } from '../../utils/github-oauth'
-import { secureGithubTokens } from '../../utils/github-session'
+import { publicGithubExpiry, secureGithubTokens } from '../../utils/github-session'
 import { canReadTotals } from '../../utils/totals'
 
 const FAILURE_PAGE = '/me?signin=failed'
@@ -19,6 +19,7 @@ const github = defineOAuthGitHubEventHandler({
     await replaceUserSession(event, {
       user: { id: user.id, login: user.login, avatarUrl: user.avatar_url, ...(canReadTotals(user.id) ? { readsTotals: true as const } : {}), ...(isAdmin(user.id) ? { moderates: true as const } : {}) },
       signedInAt: Date.now(),
+      ...publicGithubExpiry(granted.expiresAt),
       secure: secureGithubTokens(granted),
     })
     return sendRedirect(event, signInReturn(event.context.signInReturn))

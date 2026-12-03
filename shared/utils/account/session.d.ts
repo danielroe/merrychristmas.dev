@@ -24,6 +24,11 @@ declare module '#auth-utils' {
   interface UserSession {
     /** When the visitor signed in, in epoch milliseconds. Refreshing the token does not move the session's end. */
     signedInAt?: number
+    /**
+     * When the GitHub access token stops working, in epoch milliseconds, for the browser to refresh
+     * it before its reads. A moment, never the token, which stays in `secure`.
+     */
+    githubTokenExpiresAt?: number
   }
 }
 
