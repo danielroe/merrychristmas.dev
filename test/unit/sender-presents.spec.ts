@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import './database-timeout'
-import { SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
+import { SENDER_PRESENTS_PAGE_OVERFLOW, SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
 import { gifts, senderLogins } from '../../server/database/schema'
 import { createPgliteDatabase } from '../../server/utils/database'
 import { getSenderPresents, listAccountGifts, removeGift, senderPresentsDigest, setGiftAnonymous } from '../../server/utils/gifts'
@@ -208,7 +208,8 @@ describe('the presents a sender has put under the tree', () => {
 
   it('pages through the presents by ID, and gives the count of the rest', async () => {
     const db = await createPgliteDatabase()
-    const count = SENDER_PRESENTS_PAGE_SIZE * 2 + 5
+    const tail = SENDER_PRESENTS_PAGE_OVERFLOW + 1
+    const count = SENDER_PRESENTS_PAGE_SIZE * 2 + tail
     await db.insert(gifts).values(Array.from({ length: count }, (_, i) => placedBy(ALICE, i)))
     await recordSenderLogin(db, ALICE, NOW)
 
@@ -220,11 +221,11 @@ describe('the presents a sender has put under the tree', () => {
 
     const second = await getSenderPresents(db, 'alice', NOW, first!.nextCursor!)
     expect(second?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE)
-    expect(second?.remaining).toBe(5)
+    expect(second?.remaining).toBe(tail)
     expect(second?.presents[0]!.id > first!.presents.at(-1)!.id).toBe(true)
 
     const last = await getSenderPresents(db, 'alice', NOW, second!.nextCursor!)
-    expect(last?.presents).toHaveLength(5)
+    expect(last?.presents).toHaveLength(tail)
     expect(last?.remaining).toBe(0)
     expect(last?.nextCursor).toBeNull()
 
@@ -232,6 +233,49 @@ describe('the presents a sender has put under the tree', () => {
     expect(past?.presents).toEqual([])
     expect(past?.remaining).toBe(0)
     expect(past?.nextCursor).toBeNull()
+  })
+
+  it('absorbs a small trailing remainder onto the final page instead of leaving a near-empty page', async () => {
+    for (const count of [SENDER_PRESENTS_PAGE_SIZE + 1, SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW]) {
+      const db = await createPgliteDatabase()
+      await db.insert(gifts).values(Array.from({ length: count }, (_, i) => placedBy(ALICE, i)))
+      await recordSenderLogin(db, ALICE, NOW)
+
+      const page = await getSenderPresents(db, 'alice', NOW)
+      expect(page?.total).toBe(count)
+      expect(page?.presents).toHaveLength(count)
+      expect(page?.remaining).toBe(0)
+      expect(page?.nextCursor).toBeNull()
+    }
+
+    const db = await createPgliteDatabase()
+    const split = SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW + 1
+    await db.insert(gifts).values(Array.from({ length: split }, (_, i) => placedBy(ALICE, i)))
+    await recordSenderLogin(db, ALICE, NOW)
+
+    const first = await getSenderPresents(db, 'alice', NOW)
+    expect(first?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE)
+    expect(first?.remaining).toBe(SENDER_PRESENTS_PAGE_OVERFLOW + 1)
+    expect(first?.nextCursor).toBe(first?.presents.at(-1)!.id)
+
+    const second = await getSenderPresents(db, 'alice', NOW, first!.nextCursor!)
+    expect(second?.presents).toHaveLength(SENDER_PRESENTS_PAGE_OVERFLOW + 1)
+    expect(second?.remaining).toBe(0)
+    expect(second?.nextCursor).toBeNull()
+
+    const dbMulti = await createPgliteDatabase()
+    const absorbedSecond = SENDER_PRESENTS_PAGE_SIZE * 2 + SENDER_PRESENTS_PAGE_OVERFLOW
+    await dbMulti.insert(gifts).values(Array.from({ length: absorbedSecond }, (_, i) => placedBy(ALICE, i)))
+    await recordSenderLogin(dbMulti, ALICE, NOW)
+
+    const pageOne = await getSenderPresents(dbMulti, 'alice', NOW)
+    expect(pageOne?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE)
+    expect(pageOne?.remaining).toBe(SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW)
+
+    const pageTwo = await getSenderPresents(dbMulti, 'alice', NOW, pageOne!.nextCursor!)
+    expect(pageTwo?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW)
+    expect(pageTwo?.remaining).toBe(0)
+    expect(pageTwo?.nextCursor).toBeNull()
   })
 
   it('keys the share image on the set of presents it draws', async () => {

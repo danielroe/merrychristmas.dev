@@ -74,11 +74,21 @@ test.describe('gift page', () => {
       expect(errors).toEqual([])
     })
 
-    test('copies the link when the clipboard allows it', async ({ page, goto, request, context }) => {
+    test('copies the link when the clipboard allows it, without reserving blank space or shifting the layout', async ({ page, goto, request, context }) => {
       await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+      await page.setViewportSize({ width: 390, height: 844 })
       const { url } = await openGift(page, goto, request)
+      const share = page.locator('.share-links')
+      const links = page.locator('.share-links__links')
+      const before = (await share.boundingBox())!
+      const linksBox = (await links.boundingBox())!
+      const padBottom = await share.evaluate(el => Number.parseFloat(getComputedStyle(el).paddingBottom) + Number.parseFloat(getComputedStyle(el).borderBottomWidth))
+      expect(Math.abs((before.y + before.height - padBottom) - (linksBox.y + linksBox.height))).toBeLessThanOrEqual(1)
+
       await page.getByRole('button', { name: 'Copy link' }).click()
       await expect(page.getByRole('status').filter({ hasText: 'Link copied.' })).toBeVisible()
+      const after = (await share.boundingBox())!
+      expect(after.height).toBe(before.height)
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url)
       await expect(page.getByRole('textbox')).toHaveCount(0)
     })

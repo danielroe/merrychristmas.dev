@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ComponentPublicInstance } from 'vue'
 import type { LocationQuery } from 'vue-router'
 import type { RepoManifest } from '#shared/utils/account/types'
 import { selectPackages } from '#shared/utils/discovery/lockfile/select'
@@ -83,7 +84,9 @@ const peopleStepNote = computed(() => scan.state.value === 'scanning'
 const chooseHeading = useTemplateRef<HTMLElement>('chooseHeading')
 const peopleHeading = useTemplateRef<HTMLElement>('peopleHeading')
 const samplesHeading = useTemplateRef<HTMLElement>('samplesHeading')
+const heroSamplesLink = useTemplateRef<ComponentPublicInstance>('heroSamplesLink')
 const samplesButton = useTemplateRef<HTMLButtonElement>('samplesButton')
+let samplesOrigin: 'hero' | 'card' = 'hero'
 /** The sample scans are open, which the address asks for with `?samples` or with an example. */
 const samplesOpen = computed(() => route.query.samples !== undefined || !!exampleSlug.value)
 const sampleStep = computed<'choose' | 'people'>(() => exampleSlug.value ? 'people' : 'choose')
@@ -94,7 +97,10 @@ watch([samplesOpen, sampleStep], async ([open, sample]) => {
   }
   await nextTick()
   if (!open) {
-    samplesButton.value?.focus()
+    const target = samplesOrigin === 'hero'
+      ? (heroSamplesLink.value?.$el as HTMLElement | undefined) ?? samplesButton.value
+      : samplesButton.value
+    target?.focus()
   }
   else {
     const heading = sample === 'people' ? peopleHeading.value : samplesHeading.value
@@ -366,7 +372,8 @@ async function chooseExample(slug: string) {
   await router.push({ path: current.path, query: { ...current.query, example: slug }, hash: current.hash })
 }
 
-async function openSamples() {
+async function openSamples(from: 'hero' | 'card' = 'card') {
+  samplesOrigin = from
   const current = router.currentRoute.value
   await router.push({ path: current.path, query: { ...current.query, samples: '1' }, hash: current.hash })
 }
@@ -507,7 +514,10 @@ function formatDate(iso: string) {
 </script>
 
 <template>
-  <div class="page discover">
+  <div
+    class="page discover"
+    :class="{ 'discover--results': showResults }"
+  >
     <header class="hero">
       <DiscoverLights
         class="hero__lights"
@@ -520,6 +530,19 @@ function formatDate(iso: string) {
       </h1>
       <p class="hero__lead">
         Find who looked after your dependencies this year, and thank them with a present or an ornament.
+      </p>
+      <p
+        v-if="!loggedIn && !samplesOpen"
+        class="hero__actions"
+      >
+        <NuxtLink
+          ref="heroSamplesLink"
+          class="button"
+          :to="{ path: '/discover', query: { ...route.query, samples: '1' } }"
+          @click="samplesOrigin = 'hero'"
+        >
+          See a sample scan
+        </NuxtLink>
       </p>
     </header>
 
@@ -569,7 +592,7 @@ function formatDate(iso: string) {
               ref="samplesButton"
               type="button"
               class="button button--primary"
-              @click="openSamples"
+              @click="openSamples('card')"
             >
               See sample scans
             </button>
@@ -1126,6 +1149,14 @@ function formatDate(iso: string) {
   max-width: 64rem;
 }
 
+.discover--results {
+  gap: 1.5rem;
+}
+
+.discover--results .hero__lights {
+  display: none;
+}
+
 section > * {
   min-width: 0;
 }
@@ -1259,6 +1290,12 @@ button.step:hover {
   max-width: 52ch;
   color: var(--color-text-soft);
   font-size: 1.125rem;
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
 .status {
@@ -1500,5 +1537,97 @@ input[type='file']::file-selector-button {
 .items--projects {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
   align-items: start;
+}
+
+@media (width < 48rem) {
+  .discover--results {
+    gap: 0.75rem;
+    padding-block-start: 1rem;
+  }
+
+  .discover--results .hero {
+    gap: 0.25rem;
+    padding-top: 0;
+  }
+
+  .discover--results .hero__lead {
+    display: none;
+  }
+
+  .discover--results .hero .display {
+    font-size: 1.875rem;
+  }
+
+  .steps ol {
+    gap: 0.25rem 0.5rem;
+  }
+
+  .steps li {
+    flex: 1 1 8rem;
+  }
+
+  .steps--samples {
+    gap: 0.5rem;
+  }
+
+  .steps--samples > ol {
+    flex: 1 1 100%;
+  }
+
+  .step {
+    gap: 0.375rem;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.375rem;
+  }
+
+  .step__number {
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 0.875rem;
+  }
+
+  .step__label {
+    font-size: 0.9375rem;
+    line-height: 1.15;
+  }
+
+  .results {
+    gap: 0.625rem;
+  }
+
+  .results__head h2 {
+    font-size: 1.625rem;
+  }
+
+  .example-note,
+  .results .status {
+    padding: 0.375rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .results .progress {
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .results .progress label,
+  .results .progress__found {
+    font-size: 1.125rem;
+  }
+
+  .results .progress__summary {
+    font-size: 1.375rem;
+  }
+
+  .results .progress__packages {
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .results h3 {
+    font-size: 1.25rem;
+  }
 }
 </style>

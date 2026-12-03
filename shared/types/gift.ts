@@ -89,14 +89,17 @@ export interface SenderPresents {
   total: number
   /** How many of them come after this page. */
   remaining: number
-  /** At most {@link SENDER_PRESENTS_PAGE_SIZE} of them, ordered by ID, which says nothing about when they were placed. */
+  /** Usually {@link SENDER_PRESENTS_PAGE_SIZE} of them, or up to {@link SENDER_PRESENTS_PAGE_OVERFLOW} more on the final page, ordered by ID. */
   presents: OpenPresent[]
   /** The ID of the last present on this page, for the `cursor` of the next one, or null when this is the last. */
   nextCursor: string | null
 }
 
-/** The most presents `GET /api/senders/:login` returns at a time, the same number the share image draws. */
+/** The default page size of `GET /api/senders/:login`, and the most presents the share image draws. */
 export const SENDER_PRESENTS_PAGE_SIZE = 30
+
+/** Extra presents included on a page when leaving them behind would make a near-empty final page. */
+export const SENDER_PRESENTS_PAGE_OVERFLOW = 6
 
 /**
  * How many of a person's gifts their share image reads. More than it draws, so that a person with

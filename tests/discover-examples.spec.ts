@@ -198,3 +198,42 @@ test('offers no card to share for a sample scan, signed out or in', async ({ pag
   await expect(page.getByRole('region', { name: 'Share your result' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Copy link' })).toHaveCount(0)
 })
+
+test('reaches the sample scans in the first screen on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/discover')
+
+  const link = page.getByRole('link', { name: 'See a sample scan' })
+  await expect(link).toBeVisible()
+  const box = (await link.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual(844)
+
+  await link.click()
+  await expect(page).toHaveURL(/\/discover\?samples=1$/)
+  await expect(page.getByRole('heading', { name: 'Choose a sample scan' })).toBeFocused()
+
+  await page.getByRole('button', { name: 'Back to sign in' }).click()
+  await expect(page).toHaveURL(/\/discover$/)
+  await expect(link).toBeFocused()
+})
+
+test('brings the first person row into the first screen on a phone sample page', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    const seen = { shift: 0 }
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { value: number, hadRecentInput: boolean })[]) {
+        if (!entry.hadRecentInput) seen.shift += entry.value
+      }
+    }).observe({ type: 'layout-shift', buffered: true })
+    Object.defineProperty(window, '__shifts', { value: seen })
+  })
+
+  await page.goto(`/discover?example=${NUXT.slug}`)
+  await page.waitForLoadState('networkidle')
+  const firstPerson = people(page).getByRole('listitem').first()
+  await expect(firstPerson).toBeVisible()
+  const box = (await firstPerson.boundingBox())!
+  expect(box.y).toBeLessThanOrEqual(740)
+  expect(await page.evaluate(() => (window as unknown as { __shifts: { shift: number } }).__shifts.shift)).toBe(0)
+})

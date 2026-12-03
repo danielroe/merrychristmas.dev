@@ -1,6 +1,6 @@
 import { createError, defineHandler } from 'nuxt/server'
 import type { Gift, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot } from '#shared/types/gift'
-import { GIFT_ID_PATTERN, SENDER_PRESENTS_PAGE_SIZE } from '#shared/types/gift'
+import { GIFT_ID_PATTERN, SENDER_PRESENTS_PAGE_OVERFLOW, SENDER_PRESENTS_PAGE_SIZE } from '#shared/types/gift'
 import { isGitHubLogin } from '#shared/utils/account/validation'
 import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
@@ -172,7 +172,8 @@ function senderPresents(data: Dataset, login: string, query: URLSearchParams): S
   const open = data.listed.filter((gift): gift is OpenPresent => gift.kind === 'present' && !gift.anonymous && gift.from.login.toLowerCase() === login.toLowerCase())
   if (open.length === 0) return undefined
   const after = cursor === null ? open : open.filter(gift => gift.id > cursor)
-  const presents = after.slice(0, SENDER_PRESENTS_PAGE_SIZE)
+  const maxPage = SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW
+  const presents = after.length > maxPage ? after.slice(0, SENDER_PRESENTS_PAGE_SIZE) : after
   const remaining = after.length - presents.length
   return { sender: open[0]!.from, total: open.length, remaining, presents, nextCursor: remaining > 0 ? presents.at(-1)!.id : null }
 }

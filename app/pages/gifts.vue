@@ -48,6 +48,7 @@ watch([q, kind], ([nextQ, nextKind]) => {
 })
 
 const pageNumber = computed(() => back.value.length + 1)
+const hasMultiplePages = computed(() => pageNumber.value > 1 || !!data.value?.nextCursor)
 const kindLabel = computed(() => kind.value === 'present' ? 'presents' : kind.value === 'ornament' ? 'ornaments' : 'gifts')
 const summary = computed(() => {
   if (status.value === 'pending') return 'Loading gifts…'
@@ -55,7 +56,8 @@ const summary = computed(() => {
   const count = data.value?.items.length ?? 0
   const matching = q.value ? ` matching “${q.value}”` : ''
   if (count === 0) return pageNumber.value > 1 ? `No more ${kindLabel.value}${matching}.` : `No ${kindLabel.value}${matching}.`
-  return `Page ${pageNumber.value}: ${count} ${count === 1 ? kindLabel.value.replace(/s$/, '') : kindLabel.value}${matching}.`
+  const label = `${count} ${count === 1 ? kindLabel.value.replace(/s$/, '') : kindLabel.value}${matching}.`
+  return hasMultiplePages.value ? `Page ${pageNumber.value}: ${label}` : label
 })
 
 function baseQuery() {

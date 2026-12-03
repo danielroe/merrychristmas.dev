@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import { SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
+import { SENDER_PRESENTS_PAGE_OVERFLOW, SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
 import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
 import type { AccountGift, ReceivedGift, ReceivedGifts } from '../../shared/utils/account/types'
 import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
@@ -192,11 +192,13 @@ export async function getSenderPresents(db: Database, login: string, now = new D
     return null
   }
   const open = openPresentsOf(sender.id, now)
+  const maxPage = SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW
   const rows = await db.select().from(gifts)
     .where(cursor === undefined ? open : and(open, gt(gifts.id, cursor)))
     .orderBy(asc(gifts.id))
-    .limit(SENDER_PRESENTS_PAGE_SIZE + 1)
-  const page = rows.slice(0, SENDER_PRESENTS_PAGE_SIZE)
+    .limit(maxPage + 1)
+  const hasMore = rows.length > maxPage
+  const page = hasMore ? rows.slice(0, SENDER_PRESENTS_PAGE_SIZE) : rows
   const [counts] = await db.select({
     total: sql<number>`count(*)`.mapWith(Number),
     through: sql<number>`count(*) filter (where ${gifts.id} <= ${page.at(-1)?.id ?? ''})`.mapWith(Number),
@@ -211,7 +213,7 @@ export async function getSenderPresents(db: Database, login: string, now = new D
     total,
     remaining: page.length === 0 ? 0 : total - (counts?.through ?? 0),
     presents,
-    nextCursor: rows.length > SENDER_PRESENTS_PAGE_SIZE ? page.at(-1)!.id : null,
+    nextCursor: hasMore ? page.at(-1)!.id : null,
   }
 }
 

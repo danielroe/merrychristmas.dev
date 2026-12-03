@@ -62,6 +62,12 @@ async function copyLink() {
     >
       {{ heading }}
     </component>
+    <p
+      class="share-links__copied"
+      role="status"
+    >
+      {{ copied }}
+    </p>
     <ul class="share-links__links">
       <li v-if="canShare">
         <button
@@ -95,12 +101,6 @@ async function copyLink() {
         </button>
       </li>
     </ul>
-    <p
-      class="share-links__copied"
-      role="status"
-    >
-      {{ copied }}
-    </p>
     <div
       v-if="manualCopy"
       class="share-links__link"
@@ -121,15 +121,18 @@ async function copyLink() {
 <style scoped>
 .share-links {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
   gap: 0.5rem;
 }
 
 .share-links__title {
   font-family: var(--font-label);
-  font-size: 1.5rem;
+  font-size: clamp(1.125rem, 5.6vw, 1.5rem);
 }
 
 .share-links__links {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -139,11 +142,14 @@ async function copyLink() {
 }
 
 .share-links__copied {
-  min-height: 1.5em;
   font-size: 0.875rem;
+  line-height: 1.2;
+  color: var(--color-accent-strong);
+  white-space: nowrap;
 }
 
 .share-links__link {
+  grid-column: 1 / -1;
   display: grid;
   gap: 0.375rem;
   font-size: 0.875rem;

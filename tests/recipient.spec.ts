@@ -37,6 +37,7 @@ test('lists the gifts a recipient received, with the sponsor action and a share 
 
   await page.goto('/to/maintainer-one')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gifts for maintainer-one')
+  await expect(page.locator('#gifts')).toHaveText('2 gifts.')
   await expect(page.getByRole('main')).toContainText('1 present and 1 ornament for maintainer-one.')
   await expect(page.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' })).toHaveAttribute('href', 'https://github.com/sponsors/maintainer-one')
   await expect(page.getByRole('link', { name: 'Find the people you depend on' })).toHaveAttribute('href', '/discover')
@@ -54,6 +55,11 @@ test('lists the gifts a recipient received, with the sponsor action and a share 
   const x = new URL((await page.getByRole('link', { name: /Share on X/ }).getAttribute('href'))!)
   expect(`${x.origin}${x.pathname}`).toBe('https://x.com/intent/post')
   expect(x.searchParams.get('text')).toBe(`Look what’s under the tree for maintainer-one this Christmas 🎄\n\n${url}`)
+
+  const shareBox = (await page.locator('.person__share').boundingBox())!
+  const linksBox = (await page.locator('.person__share .share-links__links').boundingBox())!
+  const padBottom = await page.locator('.person__share').evaluate(el => Number.parseFloat(getComputedStyle(el).paddingBottom) + Number.parseFloat(getComputedStyle(el).borderBottomWidth))
+  expect(Math.abs((shareBox.y + shareBox.height - padBottom) - (linksBox.y + linksBox.height))).toBeLessThanOrEqual(1)
 
   const html = await (await request.get('/to/maintainer-one')).text()
   const description = '1 present and 1 ornament for maintainer-one under the merrychristmas.dev tree.'

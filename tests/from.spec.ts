@@ -30,7 +30,8 @@ test.describe('sender page', () => {
     await expect(page.getByRole('link', { name: 'Give a gift of your own' })).toHaveAttribute('href', '/discover')
   })
 
-  test('shares a draft that names the sender and the page, and mentions nobody', async ({ page, goto, request }) => {
+  test('shares a draft that names the sender and the page, and mentions nobody', async ({ page, goto, request, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const { sender: from, total } = await sender(request)
     await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
     const url = new URL(`/from/${from.login}`, page.url()).href
@@ -44,6 +45,20 @@ test.describe('sender page', () => {
       expect(draft).not.toContain('@')
     }
     await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible()
+
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      const panel = page.getByRole('region', { name: 'Share these presents' })
+      const controls = panel.locator('.share-links__links')
+      const before = (await panel.boundingBox())!
+      const beforeControls = (await controls.boundingBox())!
+      await panel.getByRole('button', { name: 'Copy link' }).click()
+      await expect(panel.getByRole('status')).toHaveText('Link copied.')
+      expect((await panel.boundingBox())!.height, `${width}px panel height`).toBe(before.height)
+      expect((await controls.boundingBox())!.y, `${width}px controls position`).toBe(beforeControls.y)
+    }
   })
 
   test('is hidden from search engines and carries a presents share image, 1200 by 630', async ({ goto, request }) => {
@@ -116,6 +131,28 @@ test.describe('sender page', () => {
     await expect(page.locator('.from__presents li')).toHaveCount(presents.length)
     await expect(page.getByText(/more under the tree/)).toHaveCount(total > presents.length ? 1 : 0)
     await expect(page.getByRole('navigation', { name: 'Pages of presents' })).toHaveCount(total > presents.length ? 1 : 0)
+  })
+
+  test('places the call to action and share controls before the first present', async ({ page, goto, request }) => {
+    const { sender: from } = await sender(request)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await goto(`/from/${from.login}`, { waitUntil: 'hydration' })
+
+    const order = await page.evaluate(() => {
+      const cta = Array.from(document.querySelectorAll('a')).find(a => a.textContent?.trim() === 'Give a gift of your own')!
+      const share = document.querySelector('.from__share')!
+      const firstPresent = document.querySelector('.from__presents li')!
+      return {
+        ctaBeforeShare: Boolean(cta.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING),
+        shareBeforePresent: Boolean(share.compareDocumentPosition(firstPresent) & Node.DOCUMENT_POSITION_FOLLOWING),
+        ctaBottom: cta.getBoundingClientRect().bottom,
+        shareBottom: share.getBoundingClientRect().bottom,
+      }
+    })
+    expect(order.ctaBeforeShare).toBe(true)
+    expect(order.shareBeforePresent).toBe(true)
+    expect(order.ctaBottom).toBeLessThanOrEqual(844)
+    expect(order.shareBottom).toBeLessThanOrEqual(844)
   })
 
   test('responds with 404 for a login with no open present or no valid login', async ({ goto }) => {

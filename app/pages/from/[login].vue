@@ -88,7 +88,29 @@ defineOgImage('Presents', { login: current.value.sender.login.toLowerCase() }, {
         </h1>
         <p>{{ summary }}</p>
       </div>
+      <div class="from__actions">
+        <NuxtLink
+          class="button button--primary"
+          to="/discover"
+        >
+          Give a gift of your own
+        </NuxtLink>
+        <NuxtLink
+          class="button"
+          to="/"
+        >
+          See the tree
+        </NuxtLink>
+      </div>
     </header>
+
+    <ShareLinks
+      class="from__share frame"
+      heading="Share these presents"
+      :share-title="`Presents from ${current.sender.login}`"
+      :url="pageUrl"
+      :links="links"
+    />
 
     <ul class="from__presents frame">
       <li
@@ -136,29 +158,6 @@ defineOgImage('Presents', { login: current.value.sender.login.toLowerCase() }, {
         Next page
       </NuxtLink>
     </nav>
-
-    <div class="from__actions">
-      <NuxtLink
-        class="button button--primary"
-        to="/discover"
-      >
-        Give a gift of your own
-      </NuxtLink>
-      <NuxtLink
-        class="button"
-        to="/"
-      >
-        See the tree
-      </NuxtLink>
-    </div>
-
-    <ShareLinks
-      class="from__share"
-      heading="Share these presents"
-      :share-title="`Presents from ${current.sender.login}`"
-      :url="pageUrl"
-      :links="links"
-    />
   </div>
 </template>
 
@@ -170,20 +169,26 @@ defineOgImage('Presents', { login: current.value.sender.login.toLowerCase() }, {
 }
 
 .from__header {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem 1rem;
 }
 
 .from__avatar {
-  flex: none;
   width: 4rem;
   height: 4rem;
   image-rendering: pixelated;
 }
 
 .from__intro {
+  display: grid;
+  gap: 0.375rem;
   min-width: 0;
+}
+
+.from__intro > p {
+  color: var(--color-text-soft);
 }
 
 .from__header h1 {
@@ -192,8 +197,7 @@ defineOgImage('Presents', { login: current.value.sender.login.toLowerCase() }, {
 
 @media (width < 30rem) {
   .from__header {
-    flex-direction: column;
-    align-items: flex-start;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -236,13 +240,13 @@ defineOgImage('Presents', { login: current.value.sender.login.toLowerCase() }, {
 }
 
 .from__actions {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .from__share {
-  padding-top: 1.25rem;
-  border-top: var(--unit) solid var(--color-line);
+  padding: 1rem 1.25rem 1.25rem;
 }
 </style>

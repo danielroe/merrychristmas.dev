@@ -43,6 +43,7 @@ describe('a person\'s page', () => {
     const wrapper = await mountSuspended(PersonGifts, { props: { login }, route: `/to/${login}` })
     expect(wrapper.find('h1').text()).toBe('Gifts for reindeer-games')
     expect(wrapper.text()).toContain('2 presents and 1 ornament for reindeer-games.')
+    expect(wrapper.find('#gifts').text()).toBe('2 gifts.')
     expect(wrapper.findAll('li.gift-card')).toHaveLength(2)
     expect(wrapper.find('a[href="https://github.com/sponsors/reindeer-games"]').text()).toBe('Sponsor reindeer-games on GitHub')
     expect(wrapper.find('a[href="/discover"]').text()).toBe('Find the people you depend on')

@@ -69,12 +69,14 @@ useHead({ link: [{ rel: 'canonical', href: canonical }] })
 defineOgImage('Person', { login: page.value.login }, { cacheMaxAgeSeconds: 300, alt: `${countText.value} for ${page.value.login} under a pixel-art Christmas tree.` })
 
 const pageNumber = computed(() => back.value.length + 1)
+const hasMultiplePages = computed(() => pageNumber.value > 1 || !!data.value?.nextCursor)
 const summary = computed(() => {
   if (status.value === 'pending') return 'Loading gifts…'
   if (error.value) return ''
   const count = data.value?.items.length ?? 0
   if (count === 0) return pageNumber.value > 1 ? 'No more gifts.' : 'No gifts.'
-  return `Page ${pageNumber.value}: ${count} ${count === 1 ? 'gift' : 'gifts'}.`
+  const label = `${count} ${count === 1 ? 'gift' : 'gifts'}.`
+  return hasMultiplePages.value ? `Page ${pageNumber.value}: ${label}` : label
 })
 
 const nextLink = computed(() => data.value?.nextCursor

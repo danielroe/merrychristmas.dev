@@ -168,6 +168,7 @@ test.describe('gift list', () => {
     await page.getByLabel('Show', { exact: true }).selectOption('present')
     await page.getByRole('button', { name: 'Search' }).click()
     await expect(page).toHaveURL(/\/gifts\?q=mitten&kind=present$/)
+    await expect(page.locator('#results')).toHaveText(/^\d+ presents? matching “mitten”\.$/)
     await expect(page.getByRole('status').filter({ hasText: 'matching “mitten”' })).toBeVisible()
     const headings = page.getByRole('heading', { level: 2 })
     await expect(headings.first()).toBeVisible()
