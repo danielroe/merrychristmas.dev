@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { declinedSources, giftOptOuts, gifts } from '../../server/database/schema'
@@ -56,6 +56,32 @@ function beforeGiftInsert(db: Database, before: () => Promise<unknown>, write: '
       return typeof member === 'function' ? member.bind(target) : member
     },
   })
+}
+
+/** The database, running `before` once just before the `at`th statement sent through it, counting from 1, as a racing request would. */
+function beforeStatement(db: Database, at: number, before: () => Promise<unknown>) {
+  let sent = 0
+  const wrap = (value: unknown): unknown => {
+    if (!value || typeof value !== 'object') return value
+    return new Proxy(value, {
+      get(target, prop) {
+        if (prop === 'then') {
+          const run = ++sent === at ? before : null
+          return (resolve: (v: unknown) => void, reject: (e: unknown) => void) =>
+            (run ? run() : Promise.resolve()).then(() => (target as PromiseLike<unknown>).then(resolve, reject), reject)
+        }
+        const member = Reflect.get(target, prop, target)
+        return typeof member === 'function' ? (...args: unknown[]) => wrap(member.apply(target, args)) : member
+      },
+    })
+  }
+  const racing = new Proxy(db, {
+    get(target, prop) {
+      const member = Reflect.get(target, prop, target)
+      return typeof member === 'function' ? (...args: unknown[]) => wrap(member.apply(target, args)) : member
+    },
+  })
+  return { db: racing, ran: () => sent >= at }
 }
 
 async function aliceSponsorship(db: Database) {
@@ -196,34 +222,40 @@ describe('no gifts for me', () => {
   })
 
   it('leaves no gift behind when placing races turning gifts off', async () => {
-    for (let round = 0; round < 8; round++) {
-      const db = await createTestDatabase()
-      const ref = (await aliceSponsorship(db)).id
-      const steps: Promise<unknown>[] = [
-        placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, anonymous: false }], ctx),
-        hangOrnament(db, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'thanks', anonymous: false }, ctx).catch(() => null),
-        setGiftOptOut(db, ONE, true),
-      ]
-      if (round % 2 === 1) steps.reverse()
-      await Promise.all(steps)
-      expect(await db.select().from(gifts).where(eq(gifts.recipientId, ONE)), `round ${round}`).toEqual([])
+    const db = await createTestDatabase()
+    const ref = (await aliceSponsorship(db)).id
+    const gives = {
+      present: (racing: Database) => placePresents(racing, github('alice'), SECRET, ALICE, [{ id: ref, anonymous: false }], ctx),
+      ornament: (racing: Database) => hangOrnament(racing, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'thanks', anonymous: false }, ctx).catch(() => null),
+    }
+    for (const [kind, give] of Object.entries(gives)) {
+      for (let at = 1, ran = true; ran; at++) {
+        await db.execute(sql`begin`)
+        const racing = beforeStatement(db, at, () => setGiftOptOut(db, ONE, true))
+        await give(racing.db)
+        ran = racing.ran()
+        if (!ran) await setGiftOptOut(db, ONE, true)
+        expect(await db.select().from(gifts).where(eq(gifts.recipientId, ONE)), `${kind}, ${ran ? `before statement ${at}` : 'after'}`).toEqual([])
+        await db.execute(sql`rollback`)
+      }
     }
   })
 
   it('leaves no gift behind when placing again races the recipient removing it', async () => {
-    for (let round = 0; round < 6; round++) {
-      const db = await createTestDatabase()
-      await placeAliceForOne(db)
-      const [gift] = await listAccountGifts(db, ALICE.id, NOW)
-      const ref = (await aliceSponsorship(db)).id
-      const steps: Promise<unknown>[] = [
-        removeReceivedGift(db, SECRET, ONE, gift!.id, NOW),
-        placePresents(db, github('alice'), SECRET, ALICE, [{ id: ref, anonymous: true }], ctx),
-      ]
-      if (round % 2 === 1) steps.reverse()
-      await Promise.all(steps)
-      expect(await db.select().from(gifts).where(eq(gifts.recipientId, ONE)), `round ${round}`).toEqual([])
-      expect((await readTotals(db)).all.monthly, `round ${round}`).toEqual(ONE_TIER)
+    const db = await createTestDatabase()
+    await placeAliceForOne(db)
+    const [gift] = await listAccountGifts(db, ALICE.id, NOW)
+    const ref = (await aliceSponsorship(db)).id
+    for (let at = 1, ran = true; ran; at++) {
+      await db.execute(sql`begin`)
+      const racing = beforeStatement(db, at, () => removeReceivedGift(db, SECRET, ONE, gift!.id, NOW))
+      await placePresents(racing.db, github('alice'), SECRET, ALICE, [{ id: ref, anonymous: true }], ctx)
+      ran = racing.ran()
+      if (!ran) await removeReceivedGift(db, SECRET, ONE, gift!.id, NOW)
+      const when = ran ? `before statement ${at}` : 'after'
+      expect(await db.select().from(gifts).where(eq(gifts.recipientId, ONE)), when).toEqual([])
+      expect((await readTotals(db)).all.monthly, when).toEqual(ONE_TIER)
+      await db.execute(sql`rollback`)
     }
   })
 })
