@@ -224,7 +224,7 @@ async function placeVerified(db: Database, github: GitHubClient, secret: string,
   }
   const placed = new Set(inserted.map(row => row.sourceHash).filter(hash => !refused.has(hash)))
   try {
-    // Rows already under the tree are included so a count that failed is retried; the dedupe keeps it once.
+    // Rows already under the tree are included so a count that failed is retried. The dedupe keeps it once.
     await addToTotals(db, secret, candidates.filter(v => !refused.has(v.sourceHash)).map(v => v.sponsorship))
   }
   catch {
