@@ -333,6 +333,18 @@ describe('parseManifest in other ecosystems', () => {
     expect(directNames(manifest)).toEqual(['github.com/acme/fork'])
   })
 
+  it('applies a go.mod replace directive pinned to the version required', () => {
+    const manifest = parseManifest([
+      'module github.com/someone/app',
+      '',
+      'require github.com/acme/original v1.2.0',
+      '',
+      'replace github.com/acme/original v1.2.0 => github.com/acme/fork v1.2.1',
+    ].join('\n'))
+    expect(names(manifest)).toEqual(['github.com/acme/fork'])
+    expect(directNames(manifest)).toEqual(['github.com/acme/fork'])
+  })
+
   it('keeps Poetry dependencies with a registry alternative', () => {
     const manifest = parseManifest([
       '[tool.poetry.dependencies]',
