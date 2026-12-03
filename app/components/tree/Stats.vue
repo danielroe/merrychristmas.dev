@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import type { TreeStats } from '#shared/types/gift'
+import type { StatRow } from '#shared/utils/art/stats'
 import { statRows } from '#shared/utils/art/stats'
 
-const { stats, thinned = false } = defineProps<{
+const { stats, rows: shown, thinned = false } = defineProps<{
   stats: TreeStats | null | undefined
+  /** Rows drawn before hydration from the last visit, instead of `stats`. */
+  rows?: StatRow[] | null
   /** Whether the tree's far view is leaving some gifts out. */
   thinned?: boolean
 }>()
 
 const copy = useTreeCopy()
 const locale = useTreeLocale()
-const rows = computed(() => statRows(stats, locale.value, 'en-GB'))
+const rows = computed(() => shown ?? statRows(stats, locale.value, 'en-GB'))
 const note = useTemplateRef<HTMLElement>('note')
 
 /** `note` is the tab on the panel's top edge that says to zoom in, laid out whether shown or not. */

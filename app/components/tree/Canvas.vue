@@ -569,14 +569,6 @@ const label = computed(() => {
         <TreeIcon name="fit" />
       </button>
       <button
-        v-if="sequence.ids.value.length"
-        type="button"
-        class="button tree-view__find"
-        @click="findMine"
-      >
-        Find mine
-      </button>
-      <button
         type="button"
         class="button tree-view__snow"
         :aria-label="`${motion.playing.value ? 'Pause' : 'Play'} snow`"
@@ -584,6 +576,14 @@ const label = computed(() => {
       >
         <TreeIcon :name="motion.playing.value ? 'pause' : 'play'" />
         <span class="tree-view__wide">{{ motion.playing.value ? 'Pause' : 'Play' }} snow</span>
+      </button>
+      <button
+        v-if="sequence.ids.value.length"
+        type="button"
+        class="button tree-view__find"
+        @click="findMine"
+      >
+        Find mine
       </button>
     </div>
   </div>
@@ -735,19 +735,55 @@ const label = computed(() => {
   max-width: calc(100% - 2rem);
 }
 
-@media (width >= 80rem) and (height >= 40rem) {
-  .tree-view__controls > :not(.tree-view__find) {
-    grid-row: 2;
+@media (width < 40rem) {
+  /* Both states leave the same room for Find mine, so it can appear without moving the other buttons. */
+  .tree-view__controls {
+    width: calc(100% - 2rem);
+    padding-right: calc(7.5rem + 0.375rem);
   }
 
   .tree-view__controls:has(.tree-view__find) {
+    padding-right: 0;
+  }
+
+  .tree-view__find {
+    width: 7.5rem;
+    padding-inline: 0.25rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (width < 22.5rem) {
+  .tree-view__controls {
+    padding-right: calc(5rem + 0.375rem);
+  }
+
+  .tree-view__find {
+    width: 5rem;
+    font-size: 0.75rem;
+  }
+}
+
+@media (width >= 80rem) and (height >= 40rem) {
+  .tree-view__controls {
     display: grid;
+    grid-template-columns: repeat(4, auto);
+    grid-template-rows: 2.75rem 2.75rem;
     justify-content: end;
+  }
+
+  .tree-view__controls > :not(.tree-view__find) {
+    grid-row: 2;
   }
 
   .tree-view__find {
     grid-area: 1 / 4 / 2 / 5;
     justify-self: end;
+  }
+
+  .tree-view__snow {
+    /* Room for the label in the wider face, so the row does not resize when the font loads. */
+    min-width: 10.25rem;
   }
 }
 </style>

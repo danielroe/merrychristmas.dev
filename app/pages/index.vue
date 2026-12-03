@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { TreeSnapshot, TreeStats } from '#shared/types/gift'
 import { GIFT_ID_PATTERN } from '#shared/types/gift'
+import { statRows } from '#shared/utils/art/stats'
 import type { ParsedTree } from '~/composables/useTreeView'
 import { treeMark } from '~/composables/useTreeView'
+import { cachedTreeStats, rememberTreeStats, treeStatsPrehydrateScript } from '~/composables/useTreeStatsCache'
 
 const description = 'Thank the people behind your dependencies.'
 const NOT_ON_TREE = 'That gift is not on the tree. It may have been removed.'
@@ -17,6 +19,59 @@ defineOgImage('Home', {}, { alt: 'Merry Christmas. To everyone who makes open so
 const copy = useTreeCopy()
 const base = useGiftApiBase()
 const route = useRoute()
+const locale = useTreeLocale()
+
+/**
+ * On a prerendered page the session and the tree are unknown until the browser asks for them, so
+ * the last visit's counts stand in until the tree arrives.
+ */
+const prerendered = import.meta.server
+  ? Boolean(useRequestHeaders(['x-nitro-prerender'])['x-nitro-prerender'])
+  : Boolean(useNuxtApp().payload.prerenderedAt) || !useNuxtApp().isHydrating
+const cached = prerendered ? cachedTreeStats() : null
+
+if (import.meta.server && prerendered) {
+  useHead({
+    script: [{
+      tagPosition: 'bodyClose',
+      innerHTML: treeStatsPrehydrateScript(),
+    }],
+  })
+  onPrehydrate(() => {
+    try {
+      const raw = localStorage.getItem('mc:account')
+      const account = raw ? JSON.parse(raw) : null
+      const valid = !!account && typeof account === 'object'
+        && typeof account.id === 'number' && Number.isSafeInteger(account.id) && account.id > 0
+        && typeof account.login === 'string' && /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(account.login)
+        && typeof account.avatarUrl === 'string' && /^https:\/\/avatars\.githubusercontent\.com\/[^\s"'<>]+$/.test(account.avatarUrl)
+      if (!valid) {
+        if (raw !== null) localStorage.removeItem('mc:account')
+        return
+      }
+      const nav = document.querySelector<HTMLElement>('#account-controls')
+      if (!nav) return
+      for (const element of nav.querySelectorAll('.account-menu__login, .account-menu__who strong')) {
+        element.textContent = account.login
+      }
+      const avatar = nav.querySelector('img')
+      if (avatar) {
+        const at = (scale: number) => {
+          const url = new URL(account.avatarUrl)
+          url.searchParams.set('s', String(24 * scale))
+          return url.href
+        }
+        avatar.src = at(2)
+        avatar.srcset = `${at(2)} 2x, ${at(3)} 3x`
+      }
+      nav.style.display = ''
+      window.__mcAccount = { id: account.id, login: account.login, avatarUrl: account.avatarUrl }
+    }
+    catch {
+      // Storage that is blocked or full leaves the page as it is.
+    }
+  })
+}
 
 if (import.meta.server) {
   useHead({
@@ -28,7 +83,10 @@ useHead({
 })
 const sample = base.startsWith('/_fixtures/')
 
-const { data: initialStats } = await useFetch<TreeStats>(`${base}/tree/stats`, { key: 'tree-stats' })
+const { data: initialStats, error: statsError } = await useFetch<TreeStats>(`${base}/tree/stats`, { key: 'tree-stats' })
+if (import.meta.server && import.meta.prerender && statsError.value) {
+  throw createError({ status: 500, message: 'The tree stats could not be read during the prerender.', fatal: true })
+}
 
 const snapshot = shallowRef<TreeSnapshot | null>(null)
 const status = shallowRef<'loading' | 'ready' | 'error'>('loading')
@@ -48,7 +106,6 @@ function overlays() {
   return [account, account?.querySelector<HTMLElement>('details[open] > :not(summary)')]
 }
 const thinned = shallowRef(false)
-const sequence = useTreeSequence()
 const drawn = shallowRef(false)
 const mine = useTreeMine()
 const shown = computed(() => {
@@ -62,7 +119,13 @@ const shown = computed(() => {
   }
   return merged
 })
-const stats = computed(() => shown.value?.stats ?? initialStats.value)
+const stats = computed(() => shown.value?.stats ?? cached?.stats ?? initialStats.value)
+const rows = computed(() => shown.value ? null : cached?.rows ?? null)
+const expected = computed(() => opening ? null : cached?.stats ?? initialStats.value)
+
+watch(shown, (value) => {
+  if (value) rememberTreeStats(value.stats, statRows(value.stats, locale.value, 'en-GB'))
+}, { immediate: true })
 const empty = computed(() => shown.value && shown.value.presents.length + shown.value.ornaments.length === 0)
 
 const refresh = useTreeRefresh(`${base}/tree`, snapshot, {
@@ -113,10 +176,7 @@ watch(() => route.query.gift, focusFromQuery)
 </script>
 
 <template>
-  <div
-    class="home"
-    :class="{ 'home--mine': sequence.ids.value.length > 0 }"
-  >
+  <div class="home">
     <section
       ref="intro"
       class="home__intro frame"
@@ -153,13 +213,14 @@ watch(() => route.query.gift, focusFromQuery)
       class="home__stats"
       :class="{ 'home__panel--yielded': statsPanel && yielded.includes(statsPanel.$el) }"
       :stats="stats"
+      :rows="rows"
       :thinned="thinned"
     />
     <TreeCanvas
       ref="tree"
       class="home__tree"
       :snapshot="shown"
-      :expected="opening ? null : initialStats"
+      :expected="expected"
       :opening="opening"
       :keep-clear="keepClear"
       :keep-clear-thinned="keepClearThinned"
@@ -388,13 +449,6 @@ watch(() => route.query.gift, focusFromQuery)
   .home__stats {
     right: 1rem;
     bottom: 4.5rem;
-  }
-}
-
-@media (width < 22.5rem) {
-  /* The controls take a second row here, so the stats sit above two. */
-  .home--mine .home__stats {
-    bottom: 7.75rem;
   }
 }
 

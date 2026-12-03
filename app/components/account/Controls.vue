@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { signInHref } from '#shared/utils/account/sign-in'
 import { avatarSources } from '#shared/utils/avatar'
+import type { CachedAccount } from '~/composables/useAccountCache'
+import { forgetAccount } from '~/composables/useAccountCache'
 
-const { loggedIn, user } = useUserSession()
+const { user } = defineProps<{ user: CachedAccount | null }>()
 const route = useRoute()
 
 const menu = useTemplateRef('menu')
@@ -29,7 +31,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerdown)
 
 <template>
   <details
-    v-if="loggedIn && user"
+    v-if="user"
     ref="menu"
     class="account-menu"
     @keydown="onKeydown"
@@ -65,6 +67,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerdown)
       <form
         method="post"
         action="/auth/sign-out"
+        @submit="forgetAccount()"
       >
         <button
           type="submit"
