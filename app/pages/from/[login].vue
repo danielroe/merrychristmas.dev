@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { SenderPresents } from '#shared/types/gift'
-import { isGitHubLogin } from '#shared/utils/account/validation'
+import { isGiftId, isGitHubLogin } from '#shared/utils/account/validation'
 import { avatarSources } from '#shared/utils/avatar'
 import { presentsShareLink } from '#shared/utils/share'
 
+const MAX_BACK_ENTRIES = 20
 
 const route = useRoute()
 const login = computed(() => String(route.params.login))
@@ -15,7 +16,9 @@ if (!isGitHubLogin(login.value)) {
 const cursor = computed(() => typeof route.query.cursor === 'string' && route.query.cursor ? route.query.cursor : undefined)
 const back = computed(() => {
   const value = route.query.back
-  return (Array.isArray(value) ? value : value === undefined ? [] : [value]).filter((entry): entry is string => typeof entry === 'string')
+  const entries = (Array.isArray(value) ? value : value === undefined ? [] : [value])
+    .filter((entry): entry is string => typeof entry === 'string' && (entry === '-' || isGiftId(entry)))
+  return entries.slice(-MAX_BACK_ENTRIES)
 })
 
 const base = useGiftApiBase()

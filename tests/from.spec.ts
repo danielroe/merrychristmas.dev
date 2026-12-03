@@ -81,6 +81,24 @@ test.describe('sender page', () => {
     expect(ogImagePath(await followed!.text())).toBe(image)
   })
 
+  test('ignores a back entry that is not a page, and keeps the last twenty', async ({ page, goto, request }) => {
+    const { sender: from } = await sender(request)
+    const previous = page.getByRole('link', { name: 'Previous page' })
+
+    await goto(`/from/${from.login}?back=not-a-page`)
+    await expect(previous).toHaveCount(0)
+
+    const one = 'a'.repeat(20)
+    await goto(`/from/${from.login}?back=${one}`)
+    expect(await previous.getAttribute('href')).toContain(`cursor=${one}`)
+
+    const many = Array.from({ length: 25 }, (_, i) => i.toString(16).padStart(20, '0'))
+    await goto(`/from/${from.login}?${many.map(id => `back=${id}`).join('&')}`)
+    const href = new URL((await previous.getAttribute('href'))!, 'http://127.0.0.1')
+    expect(href.searchParams.get('cursor')).toBe(many[24])
+    expect(href.searchParams.getAll('back')).toEqual(many.slice(5, 24))
+  })
+
   test('stacks the avatar above the heading on a narrow screen', async ({ page, goto, request }) => {
     const { sender: from } = await sender(request)
     await page.setViewportSize({ width: 320, height: 640 })
