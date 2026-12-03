@@ -3,6 +3,7 @@ import { ogImageSubject } from '../../server/utils/og-image'
 
 const ID = '07f719621079d2d589bb'
 const SIGNED = `c_Gift%2Cid_${ID}%2Cp_Ii9naWZ0LzA3ZjcxOTYyMTA3OWQyZDU4OWJiIg%2Cw_1200%2Ch_630%2Cs_QBCJnrgRA5--3rir`
+const PERSON = `c_Person%2Clogin_reindeer-games%2Cw_1200%2Ch_630%2Cs_QBCJnrgRA5--3rir`
 
 describe('ogImageSubject', () => {
   it('reads the gift ID from a signed gift image URL', () => {
@@ -15,6 +16,13 @@ describe('ogImageSubject', () => {
   it('reads the sender login from a presents image URL', () => {
     expect(ogImageSubject('/_og/d/c_Presents,login_mitten.png')).toEqual({ sender: 'mitten' })
     expect(ogImageSubject('/_og/s/c_Presents%2Clogin_a-b%2Cw_1200%2Ch_630%2Cs_QBCJnrgRA5--3rir.png')).toEqual({ sender: 'a-b' })
+  })
+
+  it('reads the login from a signed person image URL', () => {
+    expect(ogImageSubject(`/_og/d/${PERSON}.png`)).toEqual({ person: 'reindeer-games' })
+    expect(ogImageSubject(`/_og/s/${PERSON}.png`)).toEqual({ person: 'reindeer-games' })
+    expect(ogImageSubject('/_og/d/c_Person,login_reindeer-games.png')).toEqual({ person: 'reindeer-games' })
+    expect(ogImageSubject('/_og/d/c_Person%2Clogin_Reindeer-Games.png')).toEqual({ person: 'Reindeer-Games' })
   })
 
   it('marks a gift image without a valid ID', () => {
@@ -34,15 +42,31 @@ describe('ogImageSubject', () => {
     expect(ogImageSubject(`/_og/d/c_Presents,id_${ID}.png`)).toBeNull()
   })
 
+  it('marks a person image without a valid login, or with a direction it does not draw', () => {
+    expect(ogImageSubject('/_og/d/c_Person.png')).toBeNull()
+    expect(ogImageSubject('/_og/d/c_Person,login_.png')).toBeNull()
+    expect(ogImageSubject(`/_og/d/c_Person,login_${'a'.repeat(40)}.png`)).toBeNull()
+    expect(ogImageSubject('/_og/d/c_Person,login_reindeer-games,direction_to.png')).toBeNull()
+    expect(ogImageSubject('/_og/d/c_Person,login_reindeer-games,direction_from.png')).toBeNull()
+    expect(ogImageSubject('/_og/d/c_Person,login_reindeer-games,login_other.png')).toBeNull()
+    expect(ogImageSubject('/_og/d/c_Person,login_reindeer-games,props_eyJsb2dpbiI6IngifQ.png')).toBeNull()
+  })
+
+  it('reads a target whose plain-encoded alt ends in a period', () => {
+    expect(ogImageSubject('/_og/d/c_Home,title_Merry+Christmas.,description_To+everyone.png')).toBeUndefined()
+    expect(ogImageSubject(`/_og/d/c_Gift,id_${ID},a_A+present+under+the+tree..png`)).toEqual({ gift: ID })
+    expect(ogImageSubject('/_og/d/c_Person,login_reindeer-games,a_Their+gifts+under+the+tree..png')).toEqual({ person: 'reindeer-games' })
+  })
+
   it.each([
     ['no extension', `/_og/d/${SIGNED}`],
     ['a trailing slash', `/_og/d/${SIGNED}.png/`],
     ['a trailing slash and no extension', `/_og/s/${SIGNED}/`],
     ['another image type', `/_og/s/${SIGNED}.jpeg`],
     ['an upper case extension', `/_og/d/${SIGNED}.PNG`],
-    ['a doubled extension', `/_og/d/${SIGNED}.png.png`],
     ['the HTML render', `/_og/d/${SIGNED}.html`],
     ['the JSON render', `/_og/d/${SIGNED}.json`],
+    ['a double JSON extension', `/_og/d/${SIGNED}.png.json`],
     ['a second segment', `/_og/d/x/${SIGNED}.png`],
     ['an empty segment', '/_og/d/.png'],
     ['a hash-mode image with no extension', '/_og/s/o_9bd96bcaa7ace731'],
@@ -52,7 +76,7 @@ describe('ogImageSubject', () => {
     expect(ogImageSubject(path)).toBeNull()
   })
 
-  it('refuses any component other than the gift, presents and home images', () => {
+  it('refuses any component other than the gift, presents, person and home images', () => {
     expect(ogImageSubject(`/_og/d/c_Other,id_${ID}.png`)).toBeNull()
     expect(ogImageSubject(`/_og/d/c_GiftCard,id_${ID}.png`)).toBeNull()
     expect(ogImageSubject('/_og/d/c_PresentsCard,login_mitten.png')).toBeNull()
@@ -65,6 +89,7 @@ describe('ogImageSubject', () => {
     expect(ogImageSubject(`/_og/d/c_Gift,id_${ID},props_eyJpZCI6IngifQ.png`)).toBeNull()
     expect(ogImageSubject(`/_og/d/c_Home,component__Gift,id_${ID}.png`)).toBeNull()
     expect(ogImageSubject('/_og/d/c_Home,component_Presents,login_mitten.png')).toBeNull()
+    expect(ogImageSubject(`/_og/d/c_Home,component_Person,login_reindeer-games.png`)).toBeNull()
     expect(ogImageSubject('/_og/d/c_Presents,login_mitten,props_eyJsb2dpbiI6IngifQ.png')).toBeNull()
   })
 

@@ -1,12 +1,12 @@
 import { and, asc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
 import { SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
-import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
+import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
 import type { AccountGift, ReceivedGift, ReceivedGifts } from '../../shared/utils/account/types'
 import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
 import { gifts, recipientHandles } from '../database/schema'
 import type { Database } from './database'
 import { createGiftId } from './gift-id'
-import { handlesFresh, handlesOf } from './handles'
+import { handlesFor, handlesFresh, handlesOf } from './handles'
 import { isOptedOut } from './recipients'
 import { anonymousNonce, defaultPublishContext, publishAt } from './publish'
 import type { PublishContext } from './publish'
@@ -136,6 +136,14 @@ export interface GiftQuery {
   kind?: GiftKind
   /** Lowercase login fragment, matched against open gifts only. */
   q?: string
+  /** Lowercase recipient login, matched exactly. */
+  recipient?: string
+  /** The ID of the last gift on the previous page. */
+  cursor?: string
+  limit: number
+}
+
+export interface PersonGiftQuery {
   /** The ID of the last gift on the previous page. */
   cursor?: string
   limit: number
@@ -150,6 +158,7 @@ export async function listGifts(db: Database, query: GiftQuery, now = new Date()
     query.q
       ? or(ilike(gifts.recipientLogin, `%${query.q}%`), and(eq(gifts.anonymous, false), ilike(gifts.senderLogin, `%${query.q}%`)))
       : undefined,
+    query.recipient ? eq(sql`lower(${gifts.recipientLogin})`, query.recipient) : undefined,
   ]
   const rows = await db.select().from(gifts)
     .where(and(...conditions))
@@ -216,6 +225,32 @@ export async function senderPresentsDigest(db: Database, senderId: number, now =
     ids: sql<string>`coalesce(md5(string_agg(${gifts.id}, ',' order by ${gifts.id})), '')`,
   }).from(gifts).where(openPresentsOf(senderId, now))
   return row && row.total > 0 ? `${row.total}:${row.ids}` : null
+}
+
+/**
+ * A recipient's public gifts, their counts and the page's canonical login. Matches the login
+ * case-insensitively. Returns null when the recipient has no public gifts or has turned gifts off,
+ * so a page exists for neither an unknown login nor an opted-out account.
+ */
+export async function listPersonGifts(db: Database, login: string, query: PersonGiftQuery, now = new Date(), view = PRESETS_ONLY): Promise<PersonGiftPage | null> {
+  const conditions = [isPublic(now), eq(sql`lower(${gifts.recipientLogin})`, login.toLowerCase())]
+  const [first] = await db.select().from(gifts).where(and(...conditions)).orderBy(asc(gifts.id)).limit(1)
+  if (!first || await isOptedOut(db, first.recipientId)) {
+    return null
+  }
+  const [counts] = await db.select({
+    presents: sql<number>`count(*) filter (where ${countsAsPresent})`.mapWith(Number),
+    ornaments: sql<number>`count(*) filter (where not ${countsAsPresent})`.mapWith(Number),
+  }).from(gifts).where(and(...conditions))
+  const handles = (await handlesFor(db, [first.recipientId], now)).get(first.recipientId)
+  const page = await listGifts(db, { recipient: first.recipientLogin.toLowerCase(), cursor: query.cursor, limit: query.limit }, now, view)
+  return {
+    login: first.recipientLogin,
+    person: { ...recipientOf(first), ...handles },
+    summary: { presents: counts?.presents ?? 0, ornaments: counts?.ornaments ?? 0 },
+    items: page.items,
+    nextCursor: page.nextCursor,
+  }
 }
 
 export async function listAccountGifts(db: Database, senderId: number, now = new Date(), view = PRESETS_ONLY): Promise<AccountGift[]> {

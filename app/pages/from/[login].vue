@@ -63,9 +63,9 @@ useSeoMeta({
   title: () => `${current.value.sender.login}’s presents`,
   description: () => summary.value,
   ogTitle: () => `Presents from ${current.value.sender.login}`,
+  ogDescription: () => summary.value,
   robots: 'noindex',
 })
-// The alt text goes into the image URL as it is, and a URL with a period in it is refused.
 // One image serves every case of a login, so the path carries the login lowercased.
 defineOgImage('Presents', { login: current.value.sender.login.toLowerCase() }, { cacheMaxAgeSeconds: 300, alt: `Presents from ${current.value.sender.login}: ${current.value.total} under the tree` })
 </script>

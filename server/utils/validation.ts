@@ -4,7 +4,7 @@ import { isEcosystem, isEcosystemPackageName } from '../../shared/utils/discover
 import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
 import { CUSTOM_MESSAGE_FALLBACK, customMessageProblem, isOrnamentMessageKey, normaliseCustomMessage } from '../../shared/utils/ornament-messages'
-import type { GiftQuery } from './gifts'
+import type { GiftQuery, PersonGiftQuery } from './gifts'
 import type { HangOrnamentRequest } from './ornaments'
 import type { PlacePresentRecipient, PlacePresentRequest } from './presents'
 import type { Sponsorable } from './sponsorships'
@@ -92,6 +92,34 @@ export function parseGiftQuery(query: Record<string, unknown>): GiftQuery {
     cursor,
     limit: limit === undefined ? DEFAULT_GIFT_PAGE_SIZE : Number(limit),
   }
+}
+
+/** Validates the query of `GET /api/people/:login`. */
+export function parsePersonGiftQuery(query: Record<string, unknown>): PersonGiftQuery {
+  const direction = single(query.direction)
+  const cursor = single(query.cursor)
+  const limit = single(query.limit)
+  if (direction !== undefined) {
+    invalid('`direction` is not accepted.')
+  }
+  if (cursor !== undefined && !isGiftId(cursor)) {
+    invalid('`cursor` is not a valid cursor.')
+  }
+  if (limit !== undefined && (!/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_GIFT_PAGE_SIZE)) {
+    invalid(`\`limit\` must be between 1 and ${MAX_GIFT_PAGE_SIZE}.`)
+  }
+  return {
+    cursor,
+    limit: limit === undefined ? DEFAULT_GIFT_PAGE_SIZE : Number(limit),
+  }
+}
+
+/** Validates a GitHub login route parameter, as a `404` when it is not one. */
+export function parseLoginParam(login: string | undefined): string {
+  if (!isGitHubLogin(login)) {
+    throw createError({ status: 404, message: 'Person not found.' })
+  }
+  return login
 }
 
 /** Validates the body of `POST /api/account/presents`. */

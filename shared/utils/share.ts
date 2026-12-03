@@ -44,6 +44,19 @@ export function shareLink(gift: Gift, platform: SharePlatform, pageUrl: string):
   return composeLink(platform, shareDraft(gift, platform, pageUrl))
 }
 
+/**
+ * The text of a recipient page's share draft. The recipient sharing their own page speaks in the
+ * first person; anyone else names the recipient, so the wording reads for whoever shares it.
+ */
+export function recipientShareDraft(login: string | null, pageUrl: string): string {
+  return `Look what’s under the tree for ${login ?? 'me'} this Christmas 🎄\n\n${pageUrl}`
+}
+
+/** The platform's compose link for a recipient page, prefilled with the draft. */
+export function recipientShareLink(login: string | null, platform: SharePlatform, pageUrl: string): string {
+  return composeLink(platform, recipientShareDraft(login, pageUrl))
+}
+
 /** The text of a draft sharing a sender's presents page: what they put under the tree, then a blank line and the page. It mentions nobody. */
 export function presentsDraft(sender: GiftParty, total: number, pageUrl: string): string {
   return `${sender.login} has put ${total} ${total === 1 ? 'present' : 'presents'} under the tree for the people behind open source. 🎁\n\n${pageUrl}`

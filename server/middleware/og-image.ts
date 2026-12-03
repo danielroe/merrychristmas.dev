@@ -1,15 +1,16 @@
 import { createError, defineHandler, getRequestURL, useRuntimeConfig } from 'nuxt/server'
 import { useGiftView } from '../utils/custom-messages'
 import { useDatabase } from '../utils/database'
-import { getGift, senderPresentsDigest } from '../utils/gifts'
+import { getGift, listPersonGifts, senderPresentsDigest } from '../utils/gifts'
 import { ogImageSubject } from '../utils/og-image'
 import { resolveSenderAccount } from '../utils/sender-logins'
 
 /**
  * A gift's share image is served only while the gift is public under that ID, so removing a
  * gift or switching its mode stops its image at once, on every server instance and whatever
- * the image cache holds. A sender's presents image is served only while the account that login
- * belongs to has an open present. The home image is served to everyone and a prerendered image
+ * the image cache holds. A person's page image is served only while that page exists, and a
+ * sender's presents image only while the account that login belongs to has an open present.
+ * The home image is served to everyone and a prerendered image
  * that a bare options hash names is left to `nuxt-og-image`, which refuses those outside a
  * prerender. Every other URL under `/_og/` is refused. What each image draws is left on the event,
  * for `server/plugins/og-image-key.ts` to cache the image under.
@@ -40,6 +41,13 @@ export default defineHandler(async (event) => {
       throw createError({ status: 404, message: 'Sender not found.' })
     }
     event.context.presentsImageKey = presents
+    return
+  }
+  if ('person' in subject) {
+    const page = await listPersonGifts(db, subject.person, { limit: 1 }, new Date(), useGiftView())
+    if (!page) {
+      throw createError({ status: 404, message: 'Person not found.' })
+    }
     return
   }
   const gift = await getGift(db, subject.gift, new Date(), useGiftView())

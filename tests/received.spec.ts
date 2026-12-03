@@ -44,6 +44,7 @@ test('shows the gifts for you on the account page, above your own gifts', async 
   await signIn(page, 'maintainer-one')
   const section = page.getByRole('region', { name: 'Gifts for you' })
   await expect(section.getByText('1 present and 1 ornament for you so far.')).toBeVisible({ timeout: 30_000 })
+  await expect(section.getByRole('link', { name: 'Share your page' })).toHaveAttribute('href', '/to/maintainer-one')
   await expect(section).not.toContainText('organisations')
 
   const present = section.getByRole('listitem').filter({ hasText: 'Present for maintainer-one' })

@@ -3,13 +3,15 @@ import type { Gift, GiftParty } from '#shared/types/gift'
 import { artRenderer } from '#shared/utils/art/style'
 import { avatarSources } from '#shared/utils/avatar'
 
-const { gift, headingLevel, titled = true, string = 'left' } = defineProps<{
+const { gift, headingLevel, titled = true, allGifts = true, string = 'left' } = defineProps<{
   /** The gift to show. Without one, the tag holds only its slot, for a gift that is gone or could not be read. */
   gift?: Gift
   /** Gives the tag its title, "Present for <login>", as a visually hidden heading of this level instead of text. */
   headingLevel?: 1 | 2 | 3
   /** Whether the tag carries its visually hidden title. Turn it off where the page shows the title itself. */
   titled?: boolean
+  /** Whether the tag links to every gift for its recipient. */
+  allGifts?: boolean
   /** The side the tag's string leaves from, towards its gift, or `none`. */
   string?: 'left' | 'right' | 'none'
 }>()
@@ -109,6 +111,13 @@ function profile(party: GiftParty) {
         >
           {{ line }}
         </p>
+        <NuxtLink
+          v-if="gift && allGifts"
+          class="tree-tag__all"
+          :to="`/to/${encodeURIComponent(gift.to.login)}`"
+        >
+          All gifts for {{ gift.to.login }}
+        </NuxtLink>
         <slot />
       </div>
     </div>
@@ -256,5 +265,10 @@ function profile(party: GiftParty) {
 .tree-tag__line {
   max-width: none;
   overflow-wrap: anywhere;
+}
+
+.tree-tag__all {
+  justify-self: start;
+  color: inherit;
 }
 </style>

@@ -1,6 +1,7 @@
 import { createError, defineHandler } from 'nuxt/server'
-import type { Gift, GiftPage, GiftParty, OpenPresent, SenderPresents, TreeSnapshot } from '#shared/types/gift'
+import type { Gift, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot } from '#shared/types/gift'
 import { GIFT_ID_PATTERN, SENDER_PRESENTS_PAGE_SIZE } from '#shared/types/gift'
+import { isGitHubLogin } from '#shared/utils/account/validation'
 import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
 import { hashString, mix32 } from '#shared/utils/art/random'
@@ -176,6 +177,30 @@ function senderPresents(data: Dataset, login: string, query: URLSearchParams): S
   return { sender: open[0]!.from, total: open.length, remaining, presents, nextCursor: remaining > 0 ? presents.at(-1)!.id : null }
 }
 
+/** One recipient's gifts in the shape `GET /api/people/:login` returns them. */
+function personPage(data: Dataset, login: string, query: URLSearchParams): PersonGiftPage {
+  const offset = query.get('cursor') ? Number.parseInt(query.get('cursor')!, 36) : 0
+  if (!Number.isFinite(offset) || offset < 0) throw createError({ status: 400, statusText: 'Invalid cursor' })
+  const limit = Math.min(100, Math.max(1, Number(query.get('limit') ?? 20) || 20))
+  const matches = data.listed.filter(gift => gift.to.login.toLowerCase() === login.toLowerCase())
+  if (matches.length === 0) throw createError({ status: 404, statusText: 'Person not found' })
+  const person = matches[0]!.to
+  const items = matches.slice(offset, offset + limit)
+  const next = offset + limit
+  return {
+    login: person.login,
+    person: matches.some(gift => gift.kind === 'present')
+      ? { ...person, hasSponsorsListing: true }
+      : person,
+    summary: {
+      presents: matches.filter(gift => gift.kind === 'present').length,
+      ornaments: matches.filter(gift => gift.kind === 'ornament').length,
+    },
+    items,
+    nextCursor: next < matches.length ? next.toString(36) : null,
+  }
+}
+
 function avatar(login: string): Response {
   const h = hashString(login)
   const colours = ['#d6384b', '#efb43c', '#2e6cbd', '#1a8781', '#682c85', '#c4673a', '#379554']
@@ -198,7 +223,7 @@ function avatar(login: string): Response {
  *
  * Served in development, and in a build only when the server sets `NUXT_FIXTURES=1`.
  *
- * - `/_fixtures/api/<size>/tree`, `/tree/stats`, `/gifts`, `/gifts/<id>` and `/senders/<login>` follow the gift API contract.
+ * - `/_fixtures/api/<size>/tree`, `/tree/stats`, `/gifts`, `/gifts/<id>`, `/senders/<login>` and `/people/<login>` follow the gift API contract.
  *   `<size>` is a preset (`empty`, `one`, `small`, `medium`, `large`), `<presents>x<ornaments>`,
  *   or `<presents>x<ornaments>x<new>` to set how many presents are new this Christmas.
  * - `/_fixtures/api/<size>/terminal` renders the dataset as the text `curl` gets, which the
@@ -232,6 +257,10 @@ export default defineHandler((event) => {
     const found = senderPresents(data, id, event.url.searchParams)
     if (!found) throw createError({ status: 404, statusText: 'Sender not found' })
     return found
+  }
+  if (resource === 'people' && id !== undefined && rest.length === 0) {
+    if (!isGitHubLogin(id)) throw createError({ status: 404, statusText: 'Person not found' })
+    return personPage(data, id, event.url.searchParams)
   }
   throw createError({ status: 404 })
 })

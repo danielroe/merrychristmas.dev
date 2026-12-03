@@ -82,11 +82,12 @@ describe('gift tag', () => {
     expect(tag.findAll('a').map(a => [a.text(), a.attributes('href'), a.attributes('target')])).toEqual([
       ['reindeer-games', 'https://github.com/reindeer-games', undefined],
       ['cocoa-lover', 'https://github.com/cocoa-lover', undefined],
+      ['All gifts for reindeer-games', '/to/reindeer-games', undefined],
     ])
     expect(tag.text()).not.toMatch(/organi[sz]ation/i)
     const visible = tag.element.cloneNode(true) as HTMLElement
     for (const hidden of visible.querySelectorAll('.visually-hidden')) hidden.remove()
-    expect(visible.textContent!.split('reindeer-games')).toHaveLength(2)
+    expect(visible.textContent!.split('reindeer-games')).toHaveLength(3)
     expect(tag.text()).toContain('Sponsoring since 2021')
     expect(tag.text()).toContain('new this Christmas')
   })

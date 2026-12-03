@@ -247,6 +247,7 @@ function showOnTree(giftId: string) {
             :class="{ 'give__layer--off': anonymous }"
             :gift="shown.previews.public"
             :titled="false"
+            :all-gifts="false"
           />
           <TreeTag
             v-if="shown.previews.anonymous && (phase === 'found' || anonymous)"
@@ -254,6 +255,7 @@ function showOnTree(giftId: string) {
             :class="{ 'give__layer--off': !anonymous }"
             :gift="shown.previews.anonymous"
             :titled="false"
+            :all-gifts="false"
           />
         </div>
       </div>

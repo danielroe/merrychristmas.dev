@@ -52,5 +52,14 @@ export function useGiftText() {
     return new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(placedAt))
   }
 
-  return { kindName, sender, message, summary, tagLine, title, pageTitle, placedOn, placedDay }
+  /** Counts of presents and ornaments, such as "2 presents and 1 ornament". */
+  function counts({ presents, ornaments }: { presents: number, ornaments: number }): string {
+    const parts = [
+      presents > 0 ? `${presents} ${presents === 1 ? 'present' : 'presents'}` : '',
+      ornaments > 0 ? `${ornaments} ${ornaments === 1 ? 'ornament' : 'ornaments'}` : '',
+    ].filter(Boolean)
+    return parts.length > 0 ? parts.join(' and ') : 'No gifts'
+  }
+
+  return { kindName, sender, message, summary, tagLine, title, pageTitle, placedOn, placedDay, counts }
 }

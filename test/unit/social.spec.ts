@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
-import { GREETING_EMOJI, greetingEmoji, presentsDraft, presentsShareLink, shareDraft, shareLink } from '../../shared/utils/share'
+import { GREETING_EMOJI, greetingEmoji, presentsDraft, presentsShareLink, recipientShareDraft, recipientShareLink, shareDraft, shareLink } from '../../shared/utils/share'
 import { blueskyHandleFromUrl, handlesFromProfile, isBlueskyHandle, isXHandle, xHandleFromUrl } from '../../shared/utils/social'
 
 describe('handles', () => {
@@ -193,5 +193,20 @@ describe('presents share drafts', () => {
     expect(`${x.origin}${x.pathname}`).toBe('https://x.com/intent/post')
     expect([...x.searchParams.keys()]).toEqual(['text'])
     expect(x.searchParams.get('text')).toBe(presentsDraft(sender, 3, URL))
+  })
+})
+
+describe('recipient share drafts', () => {
+  const page = 'https://merrychristmas.dev/to/icicle-css'
+
+  it('writes the draft for whoever shares it', () => {
+    expect(recipientShareDraft('icicle-css', page)).toBe(`Look what’s under the tree for icicle-css this Christmas 🎄\n\n${page}`)
+    expect(recipientShareDraft(null, page)).toBe(`Look what’s under the tree for me this Christmas 🎄\n\n${page}`)
+  })
+
+  it('prefills each compose link with the draft alone', () => {
+    for (const platform of ['bluesky', 'x'] as const) {
+      expect(new globalThis.URL(recipientShareLink('icicle-css', platform, page)).searchParams.get('text')).toBe(recipientShareDraft('icicle-css', page))
+    }
   })
 })

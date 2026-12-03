@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Gift } from '../../shared/types/gift'
 import { INK } from '../../shared/utils/art/pixel/palette'
-import { boldWidth, fitLogin, giftCard, homeCard, MAX_PILE_PRESENTS, presentsCard, SHARE_CARD } from '../../shared/utils/art/share-card'
+import { boldWidth, fitLogin, giftCard, homeCard, MAX_PILE_PRESENTS, personCard, presentsCard, SHARE_CARD } from '../../shared/utils/art/share-card'
 import type { GiftImage } from '../../shared/utils/art/renderer'
 import { CUSTOM_MESSAGE_MAX_LENGTH, ORNAMENT_MESSAGES } from '../../shared/utils/ornament-messages'
 
@@ -189,5 +189,46 @@ describe('presentsCard', () => {
       }
     }
     expect(outside).toBeGreaterThan(0)
+  })
+})
+
+describe('personCard', () => {
+  const items = [
+    gift(ids[0]!, 'present', LONG, 'a-sender-whose-login-is-also-very-lon'),
+    gift(ids[1]!, 'present', LONG, null),
+    gift(ids[2]!, 'ornament', LONG, 'mitten'),
+    gift(ids[3]!, 'ornament', LONG, null),
+  ]
+
+  it('draws every gift whole, at a whole scale, clear of the tag and inside the image', () => {
+    const card = personCard(LONG, items)
+    expect(card.to.lines.join('')).toBe(LONG)
+    for (const gift of card.gifts) {
+      expect(Number.isInteger(gift.scale)).toBe(true)
+      expect(gift.x).toBeGreaterThanOrEqual(0)
+      expect(gift.y).toBeGreaterThanOrEqual(0)
+      expect(gift.x + gift.image.width * gift.scale).toBeLessThanOrEqual(card.tag.x)
+      expect(gift.y + gift.image.height * gift.scale).toBeLessThanOrEqual(SHARE_CARD.height)
+    }
+    expect(card.tag.x + card.tag.width).toBeLessThanOrEqual(SHARE_CARD.width)
+    expect(card.tag.middle - card.tag.height / 2).toBeGreaterThanOrEqual(0)
+    expect(card.tag.middle + card.tag.height / 2).toBeLessThanOrEqual(SHARE_CARD.height)
+  })
+
+  it('hangs ornaments from a garland above the pile', () => {
+    const card = personCard('snowdrift', items)
+    expect(card.garland).not.toBeNull()
+    expect(card.hangers).toHaveLength(2)
+    for (const hanger of card.hangers) {
+      expect(hanger.y).toBe(card.garland!.y)
+      expect(hanger.height).toBeGreaterThan(0)
+    }
+  })
+
+  it('covers the whole image with the night scene, and always gives one person the same image', () => {
+    const card = personCard('snowdrift', items)
+    expect(card.night.width * card.unit).toBe(SHARE_CARD.width)
+    expect(card.night.height * card.unit).toBeGreaterThanOrEqual(SHARE_CARD.height)
+    expect(personCard('snowdrift', items)).toEqual(card)
   })
 })

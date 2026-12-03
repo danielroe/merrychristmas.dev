@@ -78,6 +78,19 @@ const contact = useRuntimeConfig().public.removalContact
       </p>
     </section>
 
+    <section aria-labelledby="page-heading">
+      <h2 id="page-heading">
+        A page for each recipient
+      </h2>
+      <p>
+        Every recipient with public gifts has a page at /to/&lt;their GitHub login&gt;, listing the presents and ornaments for them and how many of each.
+        It follows the same rules as the tree: an anonymous gift names Santa, a removed gift stops showing at once, and a message of the sender's own shows only while the site shows those messages.
+      </p>
+      <p>
+        The page disappears when they have no public gifts left, including after they turn gifts off, and a login written in a different case finds the same page.
+      </p>
+    </section>
+
     <section aria-labelledby="removal-heading">
       <h2 id="removal-heading">
         Removing a gift for you

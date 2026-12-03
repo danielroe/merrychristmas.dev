@@ -47,10 +47,11 @@ test.describe('sender page', () => {
   })
 
   test('is hidden from search engines and carries a presents share image, 1200 by 630', async ({ goto, request }) => {
-    const { sender: from } = await sender(request)
+    const { sender: from, total } = await sender(request)
     const response = await goto(`/from/${from.login}`)
     const html = await response!.text()
     expect(html).toMatch(/<meta name="robots" content="noindex/)
+    expect(html).toContain(`<meta property="og:description" content="${from.login} has put ${total} ${total === 1 ? 'present' : 'presents'} under the tree`)
     const path = ogImagePath(html)
     expect(path).toContain(`login_${from.login}`)
     expect(path).toContain('cache_300')

@@ -98,4 +98,17 @@ export interface SenderPresents {
 /** The most presents `GET /api/senders/:login` returns at a time, the same number the share image draws. */
 export const SENDER_PRESENTS_PAGE_SIZE = 30
 
+/** One person's public gifts, as `GET /api/people/:login` returns them. */
+export interface PersonGiftPage {
+  /** The person's login as GitHub wrote it, for links and the page's own case. */
+  login: string
+  /** The recipient of these gifts. */
+  person: GiftParty
+  /** Counts of every public gift on the page, not only those in `items`. */
+  summary: { presents: number, ornaments: number }
+  /** Ordered by ID. */
+  items: Gift[]
+  nextCursor: string | null
+}
+
 export const GIFT_ID_PATTERN = /^[0-9a-f]{20}$/

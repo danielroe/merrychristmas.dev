@@ -15,6 +15,7 @@ defineOgImage('Home', { title: 'Your gifts', description: 'Sign in to place your
 useHead({ noscript: [{ innerHTML: '<style>.account__noscript{display:block!important}</style>' }] })
 
 const route = useRoute()
+const text = useGiftText()
 const { loggedIn, user } = useUserSession()
 const { sponsorships, status: sponsorshipsStatus, error: sponsorshipsError, refresh: refreshSponsorships, read: sponsorshipsRead } = useAccountSponsorships()
 const { gifts, status: giftsStatus, error: giftsError, refresh: refreshGifts, setAnonymous, remove, ready: giftsReady } = useAccountGifts()
@@ -23,14 +24,8 @@ const { totals, ready: totalsReady } = useAccountTotals()
 const { declined, status: declinedStatus, error: declinedError, ready: declinedReady } = useAccountDeclined()
 await Promise.all([giftsReady, receivedReady, totalsReady, declinedReady])
 
-const receivedSummary = computed(() => {
-  const { presents, ornaments } = received.value.summary
-  const parts = [
-    presents > 0 ? `${presents} ${presents === 1 ? 'present' : 'presents'}` : '',
-    ornaments > 0 ? `${ornaments} ${ornaments === 1 ? 'ornament' : 'ornaments'}` : '',
-  ].filter(Boolean)
-  return `${parts.join(' and ')} for you so far.`
-})
+const receivedSummary = computed(() => `${text.counts(received.value.summary)} for you so far.`)
+const sharePagePath = computed(() => user.value?.login ? `/to/${encodeURIComponent(user.value.login)}` : undefined)
 
 const message = ref('')
 const busy = ref(false)
@@ -413,6 +408,16 @@ onBeforeUnmount(() => {
         </p>
         <template v-else>
           <p>{{ receivedSummary }}</p>
+          <p class="account__share">
+            <NuxtLink
+              v-if="sharePagePath"
+              class="button button--primary"
+              :to="sharePagePath"
+            >
+              Share your page
+            </NuxtLink>
+            <span>It lists every gift for you, ready to share.</span>
+          </p>
           <p v-if="received.gifts.some(gift => gift.anonymous)">
             Gifts from Santa are anonymous. Their senders chose not to be named.
           </p>
@@ -591,6 +596,18 @@ onBeforeUnmount(() => {
 
 .account__note {
   color: var(--color-text-soft);
+}
+
+.account__share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.account__share span {
+  color: var(--color-text-soft);
+  font-size: 0.9375rem;
 }
 
 .account__noscript {

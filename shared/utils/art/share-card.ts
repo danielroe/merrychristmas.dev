@@ -166,6 +166,77 @@ export function giftCard(gift: Gift, tagLine: string): GiftCard {
   }
 }
 
+export interface PersonCard {
+  unit: number
+  /** The night scene, drawn at `unit` CSS pixels per image pixel. */
+  night: GiftImage
+  /** The gifts on the pile, each drawn at a whole `scale`. */
+  gifts: { image: GiftImage, x: number, y: number, scale: number }[]
+  /** The string an ornament hangs from, down from the garland. */
+  hangers: { x: number, y: number, height: number }[]
+  /** The garland ornaments hang from, when the recipient has any. */
+  garland: { x: number, y: number, width: number } | null
+  /** The tag's box, centred on `middle`, and its padding at the notched end and the other. */
+  tag: { x: number, width: number, middle: number, height: number, padStart: number, padEnd: number }
+  /** Type sizes in CSS pixels. */
+  label: number
+  count: number
+  to: FittedLogin
+}
+
+const RECIPIENT_TAG = { x: 700, width: 440, middle: 300, height: 430 }
+const PILE_CENTRE = 350
+const PILE_SCALE = 4
+const HANG_SCALE = 3
+
+/** A person's page share image: a pile of their presents, their ornaments on a garland, and their tag. */
+export function personCard(login: string, items: Gift[]): PersonCard {
+  const ground = (ROWS - SNOW_ROWS) * UNIT
+  const presents = items.filter(gift => gift.kind === 'present').slice(0, 6)
+  const ornaments = items.filter(gift => gift.kind === 'ornament').slice(0, 5)
+  const gifts: PersonCard['gifts'] = []
+
+  presents.forEach((gift, i) => {
+    const image = artRenderer.giftImage(giftDescription(gift.id, gift.kind))
+    const row = Math.floor(i / 3)
+    const inRow = Math.min(3, presents.length - row * 3)
+    const column = i % 3
+    const width = image.width * PILE_SCALE
+    const height = image.height * PILE_SCALE
+    const left = PILE_CENTRE - (inRow - 1) * 90 - width / 2 + column * 180
+    const x = Math.round(Math.min(RECIPIENT_TAG.x - width - UNIT * 2, Math.max(UNIT * 6, left)) / UNIT) * UNIT
+    const y = Math.round((ground + UNIT - height - row * 96) / UNIT) * UNIT
+    gifts.push({ image, x, y, scale: PILE_SCALE })
+  })
+
+  const garlandY = 54
+  const hangers: PersonCard['hangers'] = []
+  ornaments.forEach((gift, i) => {
+    const image = artRenderer.giftImage(giftDescription(gift.id, gift.kind))
+    const width = image.width * HANG_SCALE
+    const x = Math.round((120 + i * 112 - width / 2) / UNIT) * UNIT
+    const y = Math.round((garlandY + UNIT * 5 + (i % 2) * UNIT * 4) / UNIT) * UNIT
+    gifts.push({ image, x, y, scale: HANG_SCALE })
+    hangers.push({ x: x + Math.round(width / 2 - UNIT / 2), y: garlandY, height: y - garlandY })
+  })
+
+  const notch = siteTheme.tag.notch * UNIT
+  const padStart = notch + UNIT * 10
+  const padEnd = UNIT * 7
+  const content = RECIPIENT_TAG.width - padStart - padEnd
+  return {
+    unit: UNIT,
+    night: nightImage(hashString(login)),
+    gifts,
+    hangers,
+    garland: ornaments.length > 0 ? { x: 70, y: garlandY, width: 560 } : null,
+    tag: { ...RECIPIENT_TAG, padStart, padEnd },
+    label: 40,
+    count: 34,
+    to: fitLogin(login, content, 56, 40, 24),
+  }
+}
+
 export interface HomeCard {
   unit: number
   scene: GiftImage

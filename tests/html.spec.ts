@@ -48,6 +48,8 @@ test('every page renders valid HTML, signed out and signed in', async ({ page })
     [`/gift/${open.id}`],
     [`/gift/${pending.id}`, 404],
     ['/gift/00000000000000000000', 404],
+    ['/to/maintainer-one'],
+    ['/to/-not-a-login', 404],
     ['/no-such-page', 404],
     ['/privacy'],
     ['/me'],

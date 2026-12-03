@@ -45,5 +45,6 @@ describe('anonymous gifts for you', () => {
     expect(section.text().match(/From\s*Santa/g)).toHaveLength(2)
     expect(section.text()).not.toContain('Sponsoring since')
     expect(wrapper.text()).toContain('Gifts from Santa are anonymous. Their senders chose not to be named.')
+    expect(wrapper.find('a[href="/to/maintainer-one"]').text()).toBe('Share your page')
   })
 })
