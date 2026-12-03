@@ -497,7 +497,6 @@ const label = computed(() => {
       <TreeTag
         :gift="tagGift ?? undefined"
         :string="tagPosition.side === 'right' ? 'left' : tagPosition.side === 'left' ? 'right' : 'none'"
-        :all-gifts="false"
       >
         <p v-if="tagGift === null">
           This gift has been removed.

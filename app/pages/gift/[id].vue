@@ -74,6 +74,14 @@ defineOgImage('Gift', { id: id.value }, { cacheMaxAgeSeconds: 300, alt: `${appea
           Show on the tree
         </NuxtLink>
         <ul class="gift__more">
+          <li>
+            <NuxtLink
+              class="button"
+              :to="`/to/${encodeURIComponent(current.to.login)}`"
+            >
+              All gifts for {{ current.to.login }}
+            </NuxtLink>
+          </li>
           <li v-if="canSponsor">
             <a
               class="button"

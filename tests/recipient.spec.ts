@@ -45,7 +45,7 @@ test('lists the gifts a recipient received, with the sponsor action and a share 
   await expect(cards).toHaveCount(2)
   await expect(cards.filter({ hasText: 'Present for maintainer-one' })).toContainText('alice')
   await expect(cards.filter({ hasText: 'Ornament for maintainer-one' })).toContainText('bob')
-  await expect(cards.first().getByRole('link', { name: 'All gifts for maintainer-one' })).toHaveAttribute('href', '/to/maintainer-one')
+  await expect(cards.first().getByRole('link', { name: 'All gifts for maintainer-one' })).toHaveCount(0)
 
   const url = new URL('/to/maintainer-one', page.url()).href
   const bluesky = new URL((await page.getByRole('link', { name: /Share on Bluesky/ }).getAttribute('href'))!)
@@ -79,7 +79,6 @@ test('finds the same page whatever the case of the login, and shares it in the f
   expect(upper.headers().location).toBe('/to/maintainer-one')
   await page.goto('/to/Maintainer-One')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gifts for maintainer-one')
-  await expect(page.getByRole('link', { name: 'All gifts for maintainer-one' }).first()).toHaveAttribute('href', '/to/maintainer-one')
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /\/to\/maintainer-one$/)
 
   await signIn(page, 'maintainer-one')
@@ -88,7 +87,7 @@ test('finds the same page whatever the case of the login, and shares it in the f
   expect(bluesky.searchParams.get('text')).toBe(`Look what’s under the tree for me this Christmas 🎄\n\n${new URL('/to/maintainer-one', page.url()).href}`)
 })
 
-test('links to the same page from a gift page and from the recipient\'s own gifts', async ({ page, request }) => {
+test('links to a recipient\'s page from the gift they were given', async ({ page, request }) => {
   const gift = (await (await request.get('/api/people/maintainer-one')).json() as { items: { id: string }[] }).items[0]!
   await page.goto(`/gift/${gift.id}`)
   await expect(page.getByRole('link', { name: 'All gifts for maintainer-one' })).toHaveAttribute('href', '/to/maintainer-one')

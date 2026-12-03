@@ -46,7 +46,7 @@ describe('a person\'s page', () => {
     expect(wrapper.findAll('li.gift-card')).toHaveLength(2)
     expect(wrapper.find('a[href="https://github.com/sponsors/reindeer-games"]').text()).toBe('Sponsor reindeer-games on GitHub')
     expect(wrapper.find('a[href="/discover"]').text()).toBe('Find the people you depend on')
-    expect(wrapper.text()).toContain('All gifts for reindeer-games')
+    for (const card of wrapper.findAll('li.gift-card')) expect(card.text()).not.toContain('All gifts for')
     const links = wrapper.findAll('.share-links a').map(a => [a.text(), new URL(a.attributes('href')!).searchParams.get('text')!])
     expect(links.map(([name]) => name)).toEqual(['Share on Bluesky (opens in a new tab)', 'Share on X (opens in a new tab)'])
     for (const [, draft] of links) {

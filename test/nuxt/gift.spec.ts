@@ -82,12 +82,11 @@ describe('gift tag', () => {
     expect(tag.findAll('a').map(a => [a.text(), a.attributes('href'), a.attributes('target')])).toEqual([
       ['reindeer-games', 'https://github.com/reindeer-games', undefined],
       ['cocoa-lover', 'https://github.com/cocoa-lover', undefined],
-      ['All gifts for reindeer-games', '/to/reindeer-games', undefined],
     ])
     expect(tag.text()).not.toMatch(/organi[sz]ation/i)
     const visible = tag.element.cloneNode(true) as HTMLElement
     for (const hidden of visible.querySelectorAll('.visually-hidden')) hidden.remove()
-    expect(visible.textContent!.split('reindeer-games')).toHaveLength(3)
+    expect(visible.textContent!.split('reindeer-games')).toHaveLength(2)
     expect(tag.text()).toContain('Sponsoring since 2021')
     expect(tag.text()).toContain('new this Christmas')
   })
@@ -145,22 +144,23 @@ describe('gift page', () => {
     expect(page.find('.gift__meta').text()).not.toContain('Placed on')
   })
 
-  it('links to sponsoring the recipient of a present, and to finding the people you depend on', async () => {
+  it('links to every gift for the recipient, to sponsoring them, and to finding the people you depend on', async () => {
     const page = await mountSuspended(GiftPage, { route: `/gift/${present.id}` })
     const links = page.findAll('.gift__actions a')
     expect(links.map(a => [a.text(), a.attributes('href')])).toEqual([
       ['Show on the tree', `/?gift=${present.id}`],
+      ['All gifts for reindeer-games', '/to/reindeer-games'],
       ['Sponsor reindeer-games on GitHub', 'https://github.com/sponsors/reindeer-games'],
       ['Find the people you depend on', '/discover'],
     ])
-    expect(page.findAll('.gift__actions .button')).toHaveLength(3)
+    expect(page.findAll('.gift__actions .button')).toHaveLength(4)
   })
 
   it('links to sponsoring an ornament\'s recipient only when they are known to have a Sponsors listing', async () => {
     const unknown = await mountSuspended(GiftPage, { route: `/gift/${ornament.id}` })
-    expect(unknown.findAll('.gift__actions a').map(a => a.text())).toEqual(['Show on the tree', 'Find the people you depend on'])
+    expect(unknown.findAll('.gift__actions a').map(a => a.text())).toEqual(['Show on the tree', 'All gifts for tinsel-dev', 'Find the people you depend on'])
     const listed = await mountSuspended(GiftPage, { route: `/gift/${listedOrnament.id}` })
-    expect(listed.findAll('.gift__actions a').map(a => a.text())).toEqual(['Show on the tree', 'Sponsor tinsel-dev on GitHub', 'Find the people you depend on'])
+    expect(listed.findAll('.gift__actions a').map(a => a.text())).toEqual(['Show on the tree', 'All gifts for tinsel-dev', 'Sponsor tinsel-dev on GitHub', 'Find the people you depend on'])
   })
 
   it('links to sponsoring the recipient of a present from Santa', async () => {
