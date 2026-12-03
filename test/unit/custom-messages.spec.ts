@@ -48,6 +48,33 @@ describe('messages of a sender\'s own', () => {
     expect(normaliseCustomMessage('ｔｈａｎｋｓ')).toBe('thanks')
   })
 
+  it('keeps at most two combining marks on a character', () => {
+    expect(normaliseCustomMessage(`T${'\u0301'.repeat(99)}hanks`)).toBe('T\u0301\u0301hanks')
+    expect(normaliseCustomMessage('Ca\u0301m o\u031b\u0301n')).toBe('C\u00e1m \u1edbn')
+    expect(normaliseCustomMessage('\u0915\u094d\u0937\u093f')).toBe('\u0915\u094d\u0937\u093f')
+  })
+
+  it('drops blank fillers, braille blanks and supplementary variation selectors', () => {
+    for (const blank of ['\u115F', '\u1160', '\u3164', '\uFFA0', '\u2800', '\u{E0100}', '\u{E01EF}']) {
+      expect(normaliseCustomMessage(`Thank${blank}${blank} you`), blank.codePointAt(0)!.toString(16)).toBe('Thank you')
+    }
+    expect(normaliseCustomMessage('Thanks \u2800\u2800 again')).toBe('Thanks again')
+  })
+
+  it('keeps a joiner inside an emoji sequence and a non-joiner between letters, and drops them elsewhere', () => {
+    expect(normaliseCustomMessage('\u{1F468}\u200D\u{1F469}\u200D\u{1F467} thanks')).toBe('\u{1F468}\u200D\u{1F469}\u200D\u{1F467} thanks')
+    expect(normaliseCustomMessage('\u{1F3F3}\uFE0F\u200D\u{1F308} thanks')).toBe('\u{1F3F3}\uFE0F\u200D\u{1F308} thanks')
+    expect(normaliseCustomMessage('\u{1F469}\u{1F3FD}\u200D\u{1F4BB} thanks')).toBe('\u{1F469}\u{1F3FD}\u200D\u{1F4BB} thanks')
+    expect(normaliseCustomMessage('\u0645\u06cc\u200C\u062e\u0648\u0627\u0647\u0645')).toBe('\u0645\u06cc\u200C\u062e\u0648\u0627\u0647\u0645')
+    expect(normaliseCustomMessage('thank\u200D you\u200C \u200C\u{1F384}\u200D')).toBe('thank you \u{1F384}')
+  })
+
+  it('needs a letter that is not a filler', () => {
+    expect(customMessageProblem('\u3164\u3164\u3164')).toMatch(/Write a message/)
+    expect(customMessageProblem(normaliseCustomMessage('\u3164\u3164 \u{1F384}'))).toMatch(/Write a message/)
+    expect(customMessageProblem(normaliseCustomMessage('\u3164 Merci'))).toBeNull()
+  })
+
   it('refuses links, mentions, empty and overlong messages', () => {
     expect(customMessageProblem('Thank you for Vue, it changed my career.')).toBeNull()
     expect(customMessageProblem('Thanks for node.js and vue.js!')).toBeNull()
