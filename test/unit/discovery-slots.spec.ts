@@ -78,11 +78,18 @@ describe('scan slots', () => {
     const world = createWorld()
     world.repos = world.repos.map(repo => ({ ...repo, pendingResponses: 0 }))
     const fake = createFakeFetch(world)
+    let time = T
+    const inFlight: (() => void)[] = []
     const firstRequests: number[] = []
     const slow: typeof globalThis.fetch = async (input, init) => {
-      firstRequests.push(Date.now())
-      await new Promise(resolve => setTimeout(resolve, 40))
+      firstRequests.push(time)
+      await new Promise<void>(resolve => inFlight.push(resolve))
       return await fake(input, init)
+    }
+    const tick = async () => {
+      time += 40
+      for (const answer of inFlight.splice(0)) answer()
+      await new Promise(resolve => setImmediate(resolve))
     }
     const packages = Array.from({ length: 60 }, (_, i) => ({ ecosystem: 'npm' as const, name: `pkg-${i}`, direct: false }))
     world.packages = Object.fromEntries(packages.map((p, i) => [p.name, `owner-${i}/repo-${i}`]))
@@ -91,6 +98,7 @@ describe('scan slots', () => {
     expect(await claimScanSlot(db, 1001, 'first')).toBe(true)
     const leaseCheckMs = 200
     const events: DiscoverEvent[] = []
+    let finished = false
     const done = (async () => {
       for await (const event of discover(packages, {
         db,
@@ -98,23 +106,26 @@ describe('scan slots', () => {
         fetch: slow,
         now: () => NOW,
         sleep: async () => {},
+        clock: () => time,
         isCurrent: () => holdsScanSlot(db, 1001, 'first'),
         leaseCheckMs,
       })) {
         events.push(event)
       }
-    })()
-    await new Promise(resolve => setTimeout(resolve, 500))
-    const before = firstRequests.length
-    expect(before).toBeGreaterThan(0)
+    })().finally(() => {
+      finished = true
+    })
+    while (time < T + 500) await tick()
+    expect(firstRequests.length).toBeGreaterThan(0)
     expect(await claimScanSlot(db, 1001, 'second')).toBe(true)
-    const takenOver = Date.now()
+    const takenOver = time
+    while (!finished) await tick()
     await done
 
     expect(events).toContainEqual({ type: 'stopped', reason: 'replaced', resetAt: null })
     expect(events.some(e => e.type === 'stopped' && e.reason === 'time-limit')).toBe(false)
     expect(events.at(-1)).toEqual({ type: 'done' })
-    expect(firstRequests.filter(at => at > takenOver + leaseCheckMs + 100)).toEqual([])
+    expect(firstRequests.filter(at => at > takenOver + leaseCheckMs)).toEqual([])
     expect(await holdsScanSlot(db, 1001, 'second')).toBe(true)
   })
 })
