@@ -286,7 +286,7 @@ test('opens the panel with Merry Christmas on one line, read as one sentence wit
   }
 })
 
-for (const { room, ...viewport } of [{ width: 320, height: 568, room: false }, { width: 390, height: 844, room: true }, { width: 1280, height: 800, room: true }]) {
+for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
   test(`keeps a gift's tag out from under the account controls and the open account menu at ${viewport.width} by ${viewport.height}`, async ({ page }) => {
     await signIn(page, 'erin')
     await page.setViewportSize(viewport)
@@ -327,14 +327,8 @@ for (const { room, ...viewport } of [{ width: 320, height: 568, room: false }, {
     await expectClear('dragged towards the account controls', false)
     await account(page).locator('summary').click()
     await expect(account(page).getByRole('link', { name: 'Your gifts' })).toBeVisible()
-    if (room) {
-      await expect(tag.getByRole('link', { name: 'Open this gift\'s page' })).toBeVisible()
-      await expectClear('with the menu open', true)
-    }
-    else {
-      await expect(tag).toBeHidden()
-      await expect(tag.getByRole('link', { name: 'Open this gift\'s page' })).toBeHidden()
-    }
+    await expect(tag.getByRole('link', { name: 'Open this gift\'s page' })).toBeVisible()
+    await expectClear('with the menu open', true)
     await page.keyboard.press('Escape')
     await expect(account(page).getByRole('link', { name: 'Your gifts' })).toBeHidden()
     await expect(tag.getByRole('link', { name: 'Open this gift\'s page' })).toBeVisible()
@@ -412,7 +406,7 @@ test('puts Make a gift and See all gifts on one row inside the panel on a phone'
 test('keeps the tree controls and the stats clear of each other on a phone, with Find mine and the snow button', async ({ page }) => {
   await signIn(page, 'erin')
   await placePresents(page, 1)
-  for (const { width, oneRow } of [{ width: 320, oneRow: false }, { width: 360, oneRow: true }, { width: 375, oneRow: true }, { width: 390, oneRow: true }, { width: 430, oneRow: true }]) {
+  for (const { width, oneRow } of [{ width: 320, oneRow: true }, { width: 360, oneRow: true }, { width: 375, oneRow: true }, { width: 390, oneRow: true }, { width: 430, oneRow: true }]) {
     const label = `at ${width} pixels wide`
     await page.setViewportSize({ width, height: 844 })
     await openTree(page)

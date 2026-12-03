@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
 import type { APIRequestContext } from '@playwright/test'
 import type { Gift, GiftPage, TreeSnapshot } from '../shared/types/gift'
 import { rootDir, serverOptions } from './support/server'
@@ -5,7 +9,58 @@ import { rootDir, serverOptions } from './support/server'
 export { expect, test } from '@nuxt/test-utils/playwright'
 export { rootDir }
 
-/** A server whose gift API is the fixture dataset of the given size. */
+/**
+ * Builds the app in a child process, with the build files under `node_modules/.cache` so the
+ * prerender's server bundle can resolve the project's dependencies, and the output in `<dir>/output`.
+ * The script is a file because a prerender starts a worker that inherits the parent's exec arguments.
+ */
+export async function buildApp(dir: string, env: Record<string, string | undefined>, overrides: Record<string, unknown> = {}) {
+  mkdirSync(dir, { recursive: true })
+  const buildDir = mkdtempSync(join(rootDir, 'node_modules/.cache/test-build-'))
+  const script = join(dir, 'build.mjs')
+  writeFileSync(script, `
+    import { createRequire } from 'node:module'
+    const require = createRequire(${JSON.stringify(join(rootDir, 'package.json'))})
+    const { loadNuxt, buildNuxt } = await import(require.resolve('nuxt/kit'))
+    const nuxt = await loadNuxt({ cwd: ${JSON.stringify(rootDir)}, dev: false, overrides: { buildDir: ${JSON.stringify(buildDir)}, nitro: { output: { dir: ${JSON.stringify(join(dir, 'output'))} } }, ...${JSON.stringify(overrides)} } })
+    await buildNuxt(nuxt)
+    await nuxt.close()
+  `)
+  try {
+    await promisify(execFile)(process.execPath, [script], {
+      cwd: rootDir,
+      env: { ...process.env, ...env, NODE_ENV: 'production' },
+      maxBuffer: 64 * 1024 * 1024,
+    })
+  }
+  finally {
+    rmSync(buildDir, { recursive: true, force: true })
+  }
+}
+
+/** The route rules Nuxt configures for this checkout in a child process, so one test's environment cannot leak into another's. */
+export async function configuredRouteRules(dir: string, env: Record<string, string | undefined>) {
+  mkdirSync(dir, { recursive: true })
+  const buildDir = mkdtempSync(join(rootDir, 'node_modules/.cache/test-config-'))
+  const script = join(dir, 'config.mjs')
+  writeFileSync(script, `
+    import { createRequire } from 'node:module'
+    const require = createRequire(${JSON.stringify(join(rootDir, 'package.json'))})
+    const { loadNuxt } = await import(require.resolve('nuxt/kit'))
+    const nuxt = await loadNuxt({ cwd: ${JSON.stringify(rootDir)}, dev: false, overrides: { buildDir: ${JSON.stringify(buildDir)} } })
+    console.log(JSON.stringify(nuxt.options.nitro?.routeRules ?? null))
+    await nuxt.close()
+  `)
+  try {
+    const { stdout } = await promisify(execFile)(process.execPath, [script], { cwd: rootDir, env: { ...process.env, ...env } })
+    return JSON.parse(stdout.trim().split('\n').at(-1)!) as Record<string, unknown> | null
+  }
+  finally {
+    rmSync(buildDir, { recursive: true, force: true })
+  }
+}
+
+/** A development server whose gift API is the fixture dataset of the given size. */
 export function fixtureServer(size = 'small') {
   return serverOptions({
     NUXT_FIXTURES: '1',

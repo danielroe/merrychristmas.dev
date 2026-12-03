@@ -2,9 +2,16 @@
 import { themeCss } from '#shared/utils/art/renderer'
 import { siteTheme } from '#shared/utils/art/style'
 import { WORDMARK } from '#shared/utils/wordmark'
+import { useRememberedAccount } from '~/composables/useAccountCache'
 
 const route = useRoute()
-const { loggedIn } = useUserSession()
+const { user } = useUserSession()
+const remembered = useRememberedAccount()
+const hydrated = shallowRef(import.meta.server)
+onMounted(() => {
+  hydrated.value = true
+})
+const account = computed(() => user.value ?? (hydrated.value ? remembered.value : null))
 const onTree = computed(() => route.path === '/')
 
 // The tree draws the account's own gifts in its panels and tags, so only that page reads them before rendering.
@@ -36,13 +43,13 @@ const links = [
     >Skip to content</a>
     <template v-if="onTree">
       <nav
-        v-if="loggedIn"
+        v-if="account"
         id="account-controls"
         class="site__corner"
         aria-label="Account"
       >
         <div class="site__account site__account--surface frame">
-          <AccountControls />
+          <AccountControls :user="account" />
         </div>
       </nav>
     </template>
@@ -79,7 +86,7 @@ const links = [
         id="account-controls"
         class="site__account"
       >
-        <AccountControls />
+        <AccountControls :user="account" />
       </div>
     </header>
     <main

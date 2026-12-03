@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { TreeSnapshot, TreeStats } from '#shared/types/gift'
 import { GIFT_ID_PATTERN } from '#shared/types/gift'
+import { statRows } from '#shared/utils/art/stats'
 import type { ParsedTree } from '~/composables/useTreeView'
 import { treeMark } from '~/composables/useTreeView'
+import { cachedTreeStats, rememberTreeStats } from '~/composables/useTreeStatsCache'
 
 const description = 'Thank the people behind your dependencies.'
 const NOT_ON_TREE = 'That gift is not on the tree. It may have been removed.'
@@ -17,6 +19,55 @@ defineOgImage('Home', {}, { alt: 'Merry Christmas. To everyone who makes open so
 const copy = useTreeCopy()
 const base = useGiftApiBase()
 const route = useRoute()
+const locale = useTreeLocale()
+
+/**
+ * On a prerendered page the session and the tree are unknown until the browser asks for them, so
+ * the last visit's counts stand in until the tree arrives.
+ */
+const prerendered = import.meta.server
+  ? Boolean(useRequestHeaders(['x-nitro-prerender'])['x-nitro-prerender'])
+  : Boolean(useNuxtApp().payload.prerenderedAt) || !useNuxtApp().isHydrating
+const cached = prerendered ? cachedTreeStats() : null
+
+if (import.meta.server && prerendered) {
+  useHead({
+    script: [{
+      tagPosition: 'bodyClose',
+      innerHTML: `(() => {
+  try {
+    const raw = localStorage.getItem('mc:stats')
+    const cached = raw ? JSON.parse(raw) : null
+    const stats = cached && cached.stats
+    const icons = { light: 1, present: 1, ornament: 1, tree: 1 }
+    const isCount = count => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
+    if (!stats || !isCount(stats.presents) || !isCount(stats.ornaments) || !isCount(stats.newThisChristmas)) return
+    if (!Array.isArray(cached.rows) || cached.rows.length !== 4) return
+    if (!cached.rows.every(row => row && icons[row.icon] && typeof row.value === 'string' && row.value.length > 0 && row.value.length <= 24 && typeof row.label === 'string' && row.label.length <= 64 && typeof row.shortLabel === 'string' && typeof row.qualifier === 'string')) return
+    const list = document.querySelector('.tree-stats')
+    if (!list) return
+    for (const row of cached.rows) {
+      const item = list.querySelector('.tree-stats__row--' + row.icon)
+      if (!item) continue
+      const value = item.querySelector('.tree-stats__value')
+      if (value) value.textContent = row.value
+      const label = item.querySelector('.tree-stats__label')
+      if (!label) continue
+      for (let node = label.firstChild; node; node = node.nextSibling) {
+        if (node.nodeType === 3) {
+          node.data = row.shortLabel
+          break
+        }
+      }
+      const qualifier = label.querySelector('.tree-stats__qualifier')
+      if (qualifier) qualifier.textContent = row.qualifier ? ' ' + row.qualifier : ''
+    }
+    list.removeAttribute('aria-busy')
+  } catch {}
+})()`,
+    }],
+  })
+}
 
 if (import.meta.server) {
   useHead({
@@ -48,7 +99,6 @@ function overlays() {
   return [account, account?.querySelector<HTMLElement>('details[open] > :not(summary)')]
 }
 const thinned = shallowRef(false)
-const sequence = useTreeSequence()
 const drawn = shallowRef(false)
 const mine = useTreeMine()
 const shown = computed(() => {
@@ -62,7 +112,13 @@ const shown = computed(() => {
   }
   return merged
 })
-const stats = computed(() => shown.value?.stats ?? initialStats.value)
+const stats = computed(() => shown.value?.stats ?? cached?.stats ?? initialStats.value)
+const rows = computed(() => shown.value ? null : cached?.rows ?? null)
+const expected = computed(() => opening ? null : cached?.stats ?? initialStats.value)
+
+watch(shown, (value) => {
+  if (value) rememberTreeStats(value.stats, statRows(value.stats, locale.value, 'en-GB'))
+}, { immediate: true })
 const empty = computed(() => shown.value && shown.value.presents.length + shown.value.ornaments.length === 0)
 
 const refresh = useTreeRefresh(`${base}/tree`, snapshot, {
@@ -113,10 +169,7 @@ watch(() => route.query.gift, focusFromQuery)
 </script>
 
 <template>
-  <div
-    class="home"
-    :class="{ 'home--mine': sequence.ids.value.length > 0 }"
-  >
+  <div class="home">
     <section
       ref="intro"
       class="home__intro frame"
@@ -153,13 +206,14 @@ watch(() => route.query.gift, focusFromQuery)
       class="home__stats"
       :class="{ 'home__panel--yielded': statsPanel && yielded.includes(statsPanel.$el) }"
       :stats="stats"
+      :rows="rows"
       :thinned="thinned"
     />
     <TreeCanvas
       ref="tree"
       class="home__tree"
       :snapshot="shown"
-      :expected="opening ? null : initialStats"
+      :expected="expected"
       :opening="opening"
       :keep-clear="keepClear"
       :keep-clear-thinned="keepClearThinned"
@@ -388,13 +442,6 @@ watch(() => route.query.gift, focusFromQuery)
   .home__stats {
     right: 1rem;
     bottom: 4.5rem;
-  }
-}
-
-@media (width < 22.5rem) {
-  /* The controls take a second row here, so the stats sit above two. */
-  .home--mine .home__stats {
-    bottom: 7.75rem;
   }
 }
 

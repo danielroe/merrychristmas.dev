@@ -63,6 +63,9 @@ export default defineNuxtConfig({
     },
   },
   routeRules: {
+    // On Vercel the home page is prerendered at build time, and a route rule sends command-line
+    // clients to the function, which responds with the terminal tree.
+    '/': { prerender: !!process.env.VERCEL },
     // The session holds the signed-in account, so no cache may keep it.
     '/api/_auth/session': { headers: { 'cache-control': 'private, no-store' } },
     // The admin page is a 404 for anyone not on the allowlist, so it is rendered for each request.
@@ -84,6 +87,8 @@ export default defineNuxtConfig({
   },
   compatibilityDate: '2025-09-03',
   nitro: {
+    // The share image route cannot be prerendered yet.
+    prerender: { ignore: ['/_og'] },
     // A deploy requires `DATABASE_URL`, so its database is never the in-process one, and the WASM
     // client does not need to ship in every function.
     alias: onVercel
@@ -92,6 +97,22 @@ export default defineNuxtConfig({
     vercel: {
       functionRules: {
         '/api/discover': { maxDuration: 300, supportsResponseStreaming: true },
+      },
+      config: {
+        version: 3,
+        routes: [
+          // Vercel's build config accepts `has` and `missing`, which Nitro's type omits.
+          {
+            src: '^/$',
+            has: [{ type: 'header', key: 'user-agent', value: '(?i)^(?:curl|wget2?|httpie|xh)/\\S' }],
+            missing: [
+              { type: 'header', key: 'accept', value: '(?i)text/html|application/xhtml\\+xml' },
+              { type: 'header', key: 'sec-fetch-mode' },
+              { type: 'header', key: 'sec-fetch-dest' },
+            ],
+            dest: '/index',
+          } as unknown as { src: string, dest: string },
+        ],
       },
     },
   },

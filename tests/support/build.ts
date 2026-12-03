@@ -12,7 +12,8 @@ export default async function globalSetup() {
   mkdirSync(serverDir, { recursive: true })
   await Promise.all([
     build(serverDir, { VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG: vercelAnalyticsConfig }),
-    build(vercelDir, { VERCEL: '1', NITRO_PRESET: 'node-server', NODE_ENV: 'production' }),
+    // This build tests the server's runtime secrets, and the build has no Postgres to prerender with.
+    build(vercelDir, { VERCEL: '1', NITRO_PRESET: 'node-server', NODE_ENV: 'production' }, { routeRules: { '/': { prerender: false } } }),
     migrate(),
   ])
 }
@@ -42,16 +43,16 @@ function current(dir: string, current: string) {
   return existsSync(marker) && readFileSync(marker, 'utf8') === current
 }
 
-async function build(dir: string, env: Record<string, string>) {
+async function build(dir: string, env: Record<string, string>, overrides: Record<string, unknown> = {}) {
   const output = join(dir, 'output/server/index.mjs')
-  const from = `${fingerprint()} ${JSON.stringify(env)}`
+  const from = `${fingerprint()} ${JSON.stringify(env)} ${JSON.stringify(overrides)}`
   if (existsSync(output) && current(dir, from)) return
 
   rmSync(join(dir, 'build'), { recursive: true, force: true })
   rmSync(join(dir, 'output'), { recursive: true, force: true })
   const script = `
     const { loadNuxt, buildNuxt } = await import('nuxt/kit')
-    const nuxt = await loadNuxt({ cwd: ${JSON.stringify(rootDir)}, dev: false, overrides: ${JSON.stringify({ buildDir: join(dir, 'build'), nitro: { output: { dir: join(dir, 'output') } } })} })
+    const nuxt = await loadNuxt({ cwd: ${JSON.stringify(rootDir)}, dev: false, overrides: ${JSON.stringify({ buildDir: join(dir, 'build'), nitro: { output: { dir: join(dir, 'output') } }, ...overrides })} })
     await buildNuxt(nuxt)
     await nuxt.close()
   `
