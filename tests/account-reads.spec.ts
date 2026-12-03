@@ -162,7 +162,7 @@ test('reads the gifts after a change rather than the read that started before it
   const presents = page.getByRole('region', { name: 'Your presents' })
   await expect(presents.locator('.items > li')).toHaveCount(2, { timeout: FIRST_LOAD_TIMEOUT })
 
-  await presents.getByRole('button', { name: 'Place under the tree maint-001' }).click()
+  await presents.getByRole('button', { name: 'Place under the tree Present for maint-001' }).click()
   await expect(presents.getByRole('link', { name: 'View it Present for maint-001' }))
     .toHaveAttribute('href', /^\/gift\/[0-9a-f]{20}$/, { timeout: FIRST_LOAD_TIMEOUT })
 
@@ -184,7 +184,7 @@ test('reads the gifts after a change rather than the read that started before it
     await held
     await route.fulfill({ response })
   })
-  await presents.getByRole('button', { name: 'Place under the tree maint-002' }).click()
+  await presents.getByRole('button', { name: 'Place under the tree Present for maint-002' }).click()
   await arriving
 
   const status = page.getByRole('main').getByRole('status').first()

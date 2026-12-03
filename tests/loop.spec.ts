@@ -109,7 +109,7 @@ test('the site reads the real gift API, never the fixtures', async ({ page }) =>
 test('places a present and finds it on the tree, in the list and on its page', async ({ page }) => {
   await signIn(page, 'alice')
   const sponsorships = page.getByRole('region', { name: 'Your presents' })
-  await sponsorships.getByRole('button', { name: 'Place under the tree maintainer-one' }).click({ timeout: FIRST_LOAD_TIMEOUT })
+  await sponsorships.getByRole('button', { name: 'Place under the tree Present for maintainer-one' }).click({ timeout: FIRST_LOAD_TIMEOUT })
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Placed 1 present under the tree.')
   const [gift] = await accountGifts(page)
   expect(gift).toMatchObject({ kind: 'present', anonymous: false, pending: false })
@@ -222,7 +222,7 @@ test('an anonymous present stays absent publicly, and its page and image are an 
   await signIn(page, 'alice')
   const sponsorships = page.getByRole('region', { name: 'Your presents' })
   await sponsorships.locator('.items > li').filter({ hasText: 'tiny-org' }).getByRole('checkbox', { name: 'Place anonymously' }).check({ timeout: FIRST_LOAD_TIMEOUT })
-  await sponsorships.getByRole('button', { name: 'Place under the tree tiny-org' }).click()
+  await sponsorships.getByRole('button', { name: 'Place under the tree Present for tiny-org' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Placed 1 present under the tree. It will appear there within a few hours.')
   const pending = (await accountGifts(page)).find(g => g.to.login === 'tiny-org')!
   expect(pending).toMatchObject({ anonymous: true, pending: true })

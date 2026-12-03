@@ -76,7 +76,7 @@ test('places a sponsorship under the tree, switches it and removes it', async ({
   await expect(hint).toBeHidden()
   await expectNoAxeViolations(page)
 
-  await presents.getByRole('button', { name: 'Place under the tree maintainer-one' }).click()
+  await presents.getByRole('button', { name: 'Place under the tree Present for maintainer-one' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Placed 1 present under the tree.')
   const row = rows(presents).filter({ hasText: 'maintainer-one' })
   await expect(rows(presents)).toHaveCount(3)
@@ -115,7 +115,7 @@ test('places a sponsorship under the tree, switches it and removes it', async ({
   await row.getByRole('button', { name: 'Yes, remove it' }).click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Removed from the tree.')
   await expect(page.getByRole('heading', { name: 'Your presents', exact: true })).toBeFocused()
-  await expect(rows(presents).filter({ hasText: 'maintainer-one' }).getByRole('button', { name: 'Place under the tree maintainer-one' })).toBeVisible()
+  await expect(rows(presents).filter({ hasText: 'maintainer-one' }).getByRole('button', { name: 'Place under the tree Present for maintainer-one' })).toBeVisible()
   await expect(rows(presents)).toHaveCount(3)
 })
 

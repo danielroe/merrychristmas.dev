@@ -20,6 +20,15 @@ server.updateWorld((world) => {
   world.accounts.push({ id: 9603, login: 'me-toast', type: 'User' })
   world.codes['me-toast'] = 'me-toast'
   world.sponsorships['me-toast'] = Array.from({ length: 16 }, (_, i) => ({ id: `S_kwDOMeToast${String(i + 1).padStart(4, '0')}`, createdAt: '2025-01-01T00:00:00Z', to: `maint-${130 + i}` }))
+  for (const [id, login] of [[9604, 'me-phone-390'], [9605, 'me-phone-320']] as const) {
+    world.accounts.push({ id, login, type: 'User' })
+    world.codes[login] = login
+    world.sponsorships[login] = [
+      { id: `S_kwDOMePhone${id}1`, createdAt: '2022-03-04T10:00:00Z', to: 'maintainer-one' },
+      { id: `S_kwDOMePhone${id}2`, createdAt: '2026-12-01T00:00:00Z', to: 'tiny-org' },
+      { id: `S_kwDOMePhone${id}3`, createdAt: '2025-01-01T00:00:00Z', to: 'maint-001' },
+    ]
+  }
 })
 test.use({ nuxt: server.nuxt })
 test.describe.configure({ mode: 'serial' })
@@ -369,7 +378,7 @@ test('closes the message from its button or with Escape, without an entrance und
   await close.focus()
   await doomed.dispatchEvent('click')
   await expect(doomed).toHaveCount(0)
-  await expect(rows.filter({ hasText: login }).getByRole('button', { name: /^Remove/ })).toBeEnabled()
+  await expect(rows.filter({ hasText: login }).getByRole('link', { name: /^View it/ })).toBeVisible()
   await expect(close).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(status).toHaveText('')
@@ -517,6 +526,49 @@ test('keeps every present row in its place while placing, switching and removing
   expect(await titles()).toEqual(order)
   expect(await layoutShift(page) - shiftBefore).toBeLessThan(0.01)
 })
+
+for (const { width, code } of [{ width: 390, code: 'me-phone-390' }, { width: 320, code: 'me-phone-320' }]) {
+  test(`places a present at ${width} pixels without moving a row or changing a row's height`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await signIn(page, code)
+    const { rows, titles, boxes } = presentRows(page)
+    await expect(rows).toHaveCount(3, { timeout: FIRST_LOAD_TIMEOUT })
+    await expect(page.locator('.row-skeleton')).toHaveCount(0, { timeout: FIRST_LOAD_TIMEOUT })
+    const order = await titles()
+    const before = await boxes()
+    const shiftBefore = await layoutShift(page)
+
+    const first = rows.nth(order.indexOf('maintainer-one'))
+    await first.getByRole('button', { name: /^Place under the tree/ }).click()
+    await expect(first.getByRole('link', { name: /^View it/ })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Placed 1 present under the tree.')
+
+    expect(await titles()).toEqual(order)
+    expect(await boxes()).toEqual(before)
+    expect(await layoutShift(page) - shiftBefore).toBeLessThan(0.01)
+
+    const more = first.getByRole('button', { name: /^More actions/ })
+    const remove = first.getByRole('button', { name: /^Remove/ })
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await expect(remove).toBeHidden()
+    await more.click()
+    await expect(more).toHaveAttribute('aria-expanded', 'true')
+    await expect(remove).toBeVisible()
+    await remove.focus()
+    await page.keyboard.press('Escape')
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await expect(more).toBeFocused()
+    await expect(remove).toBeHidden()
+
+    await more.click()
+    await remove.click()
+    await first.getByRole('button', { name: 'Yes, remove it' }).click()
+    await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Removed from the tree.')
+    await expect(first.getByRole('button', { name: /^Place under the tree/ })).toBeVisible()
+    expect(await titles()).toEqual(order)
+    expect(await boxes()).toEqual(before)
+  })
+}
 
 function sponsorshipReads(page: Page) {
   const seen: string[] = []

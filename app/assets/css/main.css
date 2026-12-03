@@ -164,6 +164,31 @@ svg {
   image-rendering: pixelated;
 }
 
+/*
+ * The controls of an account row. Two rows of them at phone widths, so a row keeps its height when
+ * its controls change from placing a present to looking after it, and the rows around it stay put.
+ * The taller figure leaves room for a "Place under the tree" button whose text wraps below 22rem.
+ */
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: none;
+}
+
+@media (width < 34rem) {
+  .account-actions {
+    min-height: 6rem;
+  }
+}
+
+@media (width < 22rem) {
+  .account-actions {
+    min-height: 7rem;
+  }
+}
+
 .display {
   font-family: var(--font-display);
   font-size: 3.125rem;

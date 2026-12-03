@@ -17,6 +17,7 @@ const emit = defineEmits<{
 
 const id = useId()
 const anonymous = ref(props.anonymousChoice === true)
+const label = computed(() => `Present for ${props.sponsorship.to.login}`)
 
 function onAnonymousChange(event: Event) {
   anonymous.value = (event.target as HTMLInputElement).checked
@@ -40,7 +41,7 @@ function place() {
       >
     </template>
     <template #title>
-      {{ sponsorship.to.login }}
+      {{ label }}
     </template>
     <template #meta>
       Sponsoring since {{ sponsorship.since }}
@@ -73,7 +74,7 @@ function place() {
     </p>
     <p
       v-else
-      class="actions"
+      class="account-actions"
     >
       <span class="choice">
         <input
@@ -106,13 +107,8 @@ function place() {
 </template>
 
 <style scoped>
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1.25rem;
-  min-height: 2.75rem;
-  max-width: none;
+.account-actions {
+  column-gap: 1.25rem;
 }
 
 .choice {

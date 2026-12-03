@@ -23,9 +23,11 @@ const emit = defineEmits<{
 const id = useId()
 const { focusGift } = useTreeFocus()
 const step = ref<'switch' | 'remove' | null>(null)
+const more = ref(false)
 const switchButton = useTemplateRef('switchButton')
 const removeButton = useTemplateRef('removeButton')
 const confirmButton = useTemplateRef('confirmButton')
+const moreButton = useTemplateRef('moreButton')
 
 const kindName = computed(() => props.gift.kind === 'present' ? 'present' : 'ornament')
 const label = computed(() => `${props.gift.kind === 'present' ? 'Present' : 'Ornament'} for ${props.gift.to.login}`)
@@ -41,6 +43,13 @@ async function cancel() {
   step.value = null
   await nextTick()
   ;(from === 'switch' ? switchButton : removeButton).value?.focus()
+}
+
+async function closeMore() {
+  if (!more.value) return
+  more.value = false
+  await nextTick()
+  moreButton.value?.focus()
 }
 
 let refocusSwitch = false
@@ -163,10 +172,12 @@ watch(() => props.busy, async (busy) => {
     </div>
     <p
       v-else
-      class="actions"
+      class="account-actions"
+      @keydown.esc="closeMore"
     >
-      <template v-if="!gift.pending && placing">
+      <template v-if="!gift.pending">
         <button
+          v-if="placing"
           :id="`${id}-view`"
           type="button"
           class="button button--primary"
@@ -175,18 +186,8 @@ watch(() => props.busy, async (busy) => {
         >
           View it
         </button>
-        <button
-          :id="`${id}-tree`"
-          type="button"
-          class="button"
-          :aria-labelledby="`${id}-tree ${id}-name`"
-          disabled
-        >
-          Show it on the tree
-        </button>
-      </template>
-      <template v-else-if="!gift.pending">
         <NuxtLink
+          v-else
           :id="`${id}-view`"
           class="button button--primary"
           :to="`/gift/${gift.id}`"
@@ -194,38 +195,69 @@ watch(() => props.busy, async (busy) => {
         >
           View it
         </NuxtLink>
-        <a
-          :id="`${id}-tree`"
-          class="button"
-          :href="`/?gift=${gift.id}`"
-          :aria-labelledby="`${id}-tree ${id}-name`"
-          @click.prevent="focusGift(gift.id)"
-        >Show it on the tree</a>
       </template>
       <button
-        v-if="!gift.lockedAnonymous"
-        :id="`${id}-switch`"
-        ref="switchButton"
+        :id="`${id}-more`"
+        ref="moreButton"
         type="button"
-        class="quiet"
-        :aria-labelledby="`${id}-switch ${id}-name`"
-        :disabled="busy"
-        @click="ask('switch')"
+        class="button more"
+        :aria-labelledby="`${id}-more ${id}-name`"
+        :aria-expanded="more"
+        :aria-controls="`${id}-more-panel`"
+        @click="more = !more"
       >
-        {{ gift.anonymous ? 'Make public' : 'Make anonymous' }}
+        More actions
       </button>
-      <button
-        :id="`${id}-remove`"
-        ref="removeButton"
-        type="button"
-        class="button button--danger remove"
-        :aria-labelledby="`${id}-remove ${id}-name`"
-        :disabled="busy"
-        @click="ask('remove')"
+      <span
+        :id="`${id}-more-panel`"
+        class="more-panel"
+        :class="{ 'more-panel--open': more }"
       >
-        <TreeIcon name="close" />
-        Remove
-      </button>
+        <template v-if="!gift.pending">
+          <button
+            v-if="placing"
+            :id="`${id}-tree`"
+            type="button"
+            class="button"
+            :aria-labelledby="`${id}-tree ${id}-name`"
+            disabled
+          >
+            Show it on the tree
+          </button>
+          <a
+            v-else
+            :id="`${id}-tree`"
+            class="button"
+            :href="`/?gift=${gift.id}`"
+            :aria-labelledby="`${id}-tree ${id}-name`"
+            @click.prevent="focusGift(gift.id)"
+          >Show it on the tree</a>
+        </template>
+        <button
+          v-if="!gift.lockedAnonymous"
+          :id="`${id}-switch`"
+          ref="switchButton"
+          type="button"
+          class="quiet"
+          :aria-labelledby="`${id}-switch ${id}-name`"
+          :disabled="busy"
+          @click="ask('switch')"
+        >
+          {{ gift.anonymous ? 'Make public' : 'Make anonymous' }}
+        </button>
+        <button
+          :id="`${id}-remove`"
+          ref="removeButton"
+          type="button"
+          class="button button--danger remove"
+          :aria-labelledby="`${id}-remove ${id}-name`"
+          :disabled="busy"
+          @click="ask('remove')"
+        >
+          <TreeIcon name="close" />
+          Remove
+        </button>
+      </span>
     </p>
   </AccountRow>
 </template>
@@ -242,8 +274,33 @@ watch(() => props.busy, async (busy) => {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.75rem;
   max-width: none;
+}
+
+@media (width < 48rem) {
+  .more-panel {
+    display: none;
+  }
+
+  .more-panel--open {
+    display: grid;
+    flex-basis: 100%;
+    gap: 0.5rem;
+  }
+
+  .more-panel--open .remove {
+    margin-inline-start: 0;
+  }
+}
+
+@media (width >= 48rem) {
+  .more {
+    display: none;
+  }
+
+  .more-panel {
+    display: contents;
+  }
 }
 
 .remove {
