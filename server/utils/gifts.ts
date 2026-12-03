@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import { SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
 import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
 import type { AccountGift, ReceivedGift, ReceivedGifts } from '../../shared/utils/account/types'
@@ -214,17 +215,31 @@ export async function getSenderPresents(db: Database, login: string, now = new D
   }
 }
 
+/** A digest of the gifts `where` selects, or null when it selects none. */
+async function giftDigest(db: Database, where: SQL | undefined): Promise<string | null> {
+  const [row] = await db.select({
+    total: sql<number>`count(*)`.mapWith(Number),
+    ids: sql<string>`coalesce(md5(string_agg(${gifts.id}, ',' order by ${gifts.id})), '')`,
+  }).from(gifts).where(where)
+  return row && row.total > 0 ? `${row.total}:${row.ids}` : null
+}
+
 /**
  * A digest of the open presents an account has under the tree, or null when it has none. The
  * presents share image is cached under it, so placing, publishing, removing or hiding one gives an
  * image drawn again.
  */
-export async function senderPresentsDigest(db: Database, senderId: number, now = new Date()): Promise<string | null> {
-  const [row] = await db.select({
-    total: sql<number>`count(*)`.mapWith(Number),
-    ids: sql<string>`coalesce(md5(string_agg(${gifts.id}, ',' order by ${gifts.id})), '')`,
-  }).from(gifts).where(openPresentsOf(senderId, now))
-  return row && row.total > 0 ? `${row.total}:${row.ids}` : null
+export function senderPresentsDigest(db: Database, senderId: number, now = new Date()): Promise<string | null> {
+  return giftDigest(db, openPresentsOf(senderId, now))
+}
+
+/**
+ * A digest of the public gifts a recipient's page shows, or null when it shows none. The person
+ * share image is cached under it, so a gift placed for them, removed or hidden gives an image
+ * drawn again.
+ */
+export function personGiftsDigest(db: Database, login: string, now = new Date()): Promise<string | null> {
+  return giftDigest(db, and(isPublic(now), eq(sql`lower(${gifts.recipientLogin})`, login.toLowerCase())))
 }
 
 /**

@@ -170,8 +170,8 @@ export interface PersonCard {
   unit: number
   /** The night scene, drawn at `unit` CSS pixels per image pixel. */
   night: GiftImage
-  /** The gifts on the pile, each drawn at a whole `scale`. */
-  gifts: { image: GiftImage, x: number, y: number, scale: number }[]
+  /** The piled presents and the hanging ornaments, in the order to draw them. */
+  gifts: PiledPresent[]
   /** The string an ornament hangs from, down from the garland. */
   hangers: { x: number, y: number, height: number }[]
   /** The garland ornaments hang from, when the recipient has any. */
@@ -185,39 +185,36 @@ export interface PersonCard {
 }
 
 const RECIPIENT_TAG = { x: 700, width: 440, middle: 300, height: 430 }
-const PILE_CENTRE = 350
-const PILE_SCALE = 4
+/** Where a recipient's presents are heaped, and the top of the room they may fill. */
+const RECIPIENT_PILE = { centre: 340, width: 640, top: 168 }
+/** The most presents and ornaments a recipient's share image shows. */
+const MAX_RECIPIENT_PRESENTS = 12
+const MAX_RECIPIENT_ORNAMENTS = 5
 const HANG_SCALE = 3
+/** The garland ornaments hang from: `gap` CSS pixels apart, centred over the pile. */
+const GARLAND = { centre: 340, y: 54, gap: 112 }
 
 /** A person's page share image: a pile of their presents, their ornaments on a garland, and their tag. */
 export function personCard(login: string, items: Gift[]): PersonCard {
-  const ground = (ROWS - SNOW_ROWS) * UNIT
-  const presents = items.filter(gift => gift.kind === 'present').slice(0, 6)
-  const ornaments = items.filter(gift => gift.kind === 'ornament').slice(0, 5)
-  const gifts: PersonCard['gifts'] = []
+  const ground = (ROWS - SNOW_ROWS) * UNIT + UNIT
+  const presents = items.filter(gift => gift.kind === 'present').slice(0, MAX_RECIPIENT_PRESENTS)
+  const ornaments = items.filter(gift => gift.kind === 'ornament').slice(0, MAX_RECIPIENT_ORNAMENTS)
+  const gifts = pile(
+    presents.map(gift => artRenderer.giftImage(giftDescription(gift.id, 'present'))),
+    presents.map(gift => gift.id),
+    { centre: RECIPIENT_PILE.centre, ground, room: { width: RECIPIENT_PILE.width, height: ground - RECIPIENT_PILE.top } },
+  )
 
-  presents.forEach((gift, i) => {
-    const image = artRenderer.giftImage(giftDescription(gift.id, gift.kind))
-    const row = Math.floor(i / 3)
-    const inRow = Math.min(3, presents.length - row * 3)
-    const column = i % 3
-    const width = image.width * PILE_SCALE
-    const height = image.height * PILE_SCALE
-    const left = PILE_CENTRE - (inRow - 1) * 90 - width / 2 + column * 180
-    const x = Math.round(Math.min(RECIPIENT_TAG.x - width - UNIT * 2, Math.max(UNIT * 6, left)) / UNIT) * UNIT
-    const y = Math.round((ground + UNIT - height - row * 96) / UNIT) * UNIT
-    gifts.push({ image, x, y, scale: PILE_SCALE })
-  })
-
-  const garlandY = 54
+  const run = (ornaments.length - 1) * GARLAND.gap
+  const start = GARLAND.centre - run / 2
   const hangers: PersonCard['hangers'] = []
   ornaments.forEach((gift, i) => {
-    const image = artRenderer.giftImage(giftDescription(gift.id, gift.kind))
+    const image = artRenderer.giftImage(giftDescription(gift.id, 'ornament'))
     const width = image.width * HANG_SCALE
-    const x = Math.round((120 + i * 112 - width / 2) / UNIT) * UNIT
-    const y = Math.round((garlandY + UNIT * 5 + (i % 2) * UNIT * 4) / UNIT) * UNIT
-    gifts.push({ image, x, y, scale: HANG_SCALE })
-    hangers.push({ x: x + Math.round(width / 2 - UNIT / 2), y: garlandY, height: y - garlandY })
+    const x = Math.round((start + i * GARLAND.gap - width / 2) / UNIT) * UNIT
+    const y = Math.round((GARLAND.y + UNIT * 5 + (i % 2) * UNIT * 4) / UNIT) * UNIT
+    gifts.push({ id: gift.id, image, x, y, scale: HANG_SCALE })
+    hangers.push({ x: x + Math.round(width / 2 - UNIT / 2), y: GARLAND.y, height: y - GARLAND.y })
   })
 
   const notch = siteTheme.tag.notch * UNIT
@@ -229,7 +226,9 @@ export function personCard(login: string, items: Gift[]): PersonCard {
     night: nightImage(hashString(login)),
     gifts,
     hangers,
-    garland: ornaments.length > 0 ? { x: 70, y: garlandY, width: 560 } : null,
+    garland: ornaments.length > 0
+      ? { x: Math.round((start - UNIT * 10) / UNIT) * UNIT, y: GARLAND.y, width: Math.round((run + UNIT * 20) / UNIT) * UNIT }
+      : null,
     tag: { ...RECIPIENT_TAG, padStart, padEnd },
     label: 40,
     count: 34,

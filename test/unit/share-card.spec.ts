@@ -241,14 +241,39 @@ describe('personCard', () => {
     expect(card.tag.middle + card.tag.height / 2).toBeLessThanOrEqual(SHARE_CARD.height)
   })
 
-  it('hangs ornaments from a garland above the pile', () => {
+  it('hangs ornaments from a garland above the pile, centred over it', () => {
     const card = personCard('snowdrift', items)
     expect(card.garland).not.toBeNull()
     expect(card.hangers).toHaveLength(2)
     for (const hanger of card.hangers) {
       expect(hanger.y).toBe(card.garland!.y)
       expect(hanger.height).toBeGreaterThan(0)
+      expect(hanger.x).toBeGreaterThan(card.garland!.x)
+      expect(hanger.x).toBeLessThan(card.garland!.x + card.garland!.width)
     }
+    const presents = card.gifts.slice(0, card.gifts.length - card.hangers.length)
+    const centre = (Math.min(...presents.map(p => p.x)) + Math.max(...presents.map(p => p.x + p.image.width * p.scale))) / 2
+    expect(Math.abs(card.garland!.x + card.garland!.width / 2 - centre)).toBeLessThanOrEqual(24)
+    expect(Math.abs((card.hangers[0]!.x + card.hangers.at(-1)!.x) / 2 - centre)).toBeLessThanOrEqual(24)
+  })
+
+  it('heaps up to twelve of their presents against each other, in more than one layer', () => {
+    const many = Array.from({ length: 15 }, (_, i) => gift(ids[i]!, 'present', LONG, 'mitten'))
+    const card = personCard('snowdrift', many)
+    expect(card.gifts).toHaveLength(12)
+    const bottoms = card.gifts.map(foot)
+    expect(Math.min(...bottoms)).toBeLessThan(Math.max(...bottoms))
+    for (const present of card.gifts) {
+      expect(card.gifts.some(other => other !== present && touch(present, other)), `the present at ${present.x},${present.y} overlaps no other`).toBe(true)
+    }
+  })
+
+  it('draws the one present of a page with a single gift large', () => {
+    const card = personCard('snowdrift', [gift(ids[0]!, 'present', LONG, 'mitten')])
+    const [present] = card.gifts
+    expect(foot(present!) - present!.y).toBeGreaterThan(SHARE_CARD.height / 3)
+    expect(present!.x).toBeGreaterThanOrEqual(0)
+    expect(present!.x + present!.image.width * present!.scale).toBeLessThanOrEqual(card.tag.x)
   })
 
   it('covers the whole image with the night scene, and always gives one person the same image', () => {

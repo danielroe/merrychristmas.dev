@@ -1,7 +1,7 @@
 import { createError, defineHandler, getRequestURL, useRuntimeConfig } from 'nuxt/server'
 import { useGiftView } from '../utils/custom-messages'
 import { useDatabase } from '../utils/database'
-import { getGift, listPersonGifts, senderPresentsDigest } from '../utils/gifts'
+import { getGift, listPersonGifts, personGiftsDigest, senderPresentsDigest } from '../utils/gifts'
 import { ogImageSubject } from '../utils/og-image'
 import { resolveSenderAccount } from '../utils/sender-logins'
 
@@ -48,6 +48,11 @@ export default defineHandler(async (event) => {
     if (!page) {
       throw createError({ status: 404, message: 'Person not found.' })
     }
+    const drawn = await personGiftsDigest(db, subject.person)
+    if (!drawn) {
+      throw createError({ status: 404, message: 'Person not found.' })
+    }
+    event.context.personImageKey = drawn
     return
   }
   const gift = await getGift(db, subject.gift, new Date(), useGiftView())

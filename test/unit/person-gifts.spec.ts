@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import './database-timeout'
 import { createPgliteDatabase } from '../../server/utils/database'
 import type { Database } from '../../server/utils/database'
-import { listPersonGifts, removeGift } from '../../server/utils/gifts'
+import { listPersonGifts, personGiftsDigest, removeGift } from '../../server/utils/gifts'
 import { createGitHubClient } from '../../server/utils/github'
 import { hangOrnament } from '../../server/utils/ornaments'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
@@ -88,5 +88,31 @@ describe('a recipient\'s page', () => {
     expect(await removeGift(db, BOB.id, open.id)).toBe(true)
     expect(await listPersonGifts(db, 'maintainer-one', { limit: 10 }, ctx.now())).toBeNull()
     expect((await listPersonGifts(db, 'maintainer-one', { limit: 10 }, later))!.summary.ornaments).toBe(1)
+  })
+})
+
+describe('a recipient\'s image key', () => {
+  it('keys a recipient\'s image on the gifts they have, whatever the case of the login', async () => {
+    const db = await createPgliteDatabase()
+    expect(await personGiftsDigest(db, 'maintainer-one', later)).toBeNull()
+
+    await placeAlicePresent(db)
+    const digest = await personGiftsDigest(db, 'maintainer-one', later)
+    expect(digest).not.toBeNull()
+    expect(await personGiftsDigest(db, 'MAINTAINER-ONE', later)).toBe(digest)
+    expect(await personGiftsDigest(db, 'maintainer-two', later)).toBeNull()
+
+    await hang(db, BOB, false, 'maintainer-two')
+    expect(await personGiftsDigest(db, 'maintainer-one', later)).toBe(digest)
+
+    const ornament = await hang(db, BOB)
+    expect(await personGiftsDigest(db, 'maintainer-one', later)).not.toBe(digest)
+
+    expect(await removeGift(db, BOB.id, ornament.id)).toBe(true)
+    expect(await personGiftsDigest(db, 'maintainer-one', later)).toBe(digest)
+
+    await hang(db, CAROL, true)
+    expect(await personGiftsDigest(db, 'maintainer-one', ctx.now())).toBe(digest)
+    expect(await personGiftsDigest(db, 'maintainer-one', later)).not.toBe(digest)
   })
 })

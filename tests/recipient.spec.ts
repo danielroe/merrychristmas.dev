@@ -95,11 +95,14 @@ test('links to the same page from a gift page and from the recipient\'s own gift
   await expect(page.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' })).toHaveAttribute('href', 'https://github.com/sponsors/maintainer-one')
 })
 
-test('drops a removed gift and the whole page once the recipient turns gifts off, and its image with it', async ({ page, request }) => {
+test('drops a removed gift and redraws the page image without it, until the recipient turns gifts off and the image goes too', async ({ page, request }) => {
   const before = await request.get('/to/maintainer-one')
   expect(before.status()).toBe(200)
   const imagePath = ogImagePath(await before.text())
-  expect((await request.get(imagePath)).status()).toBe(200)
+  const image = await request.get(imagePath)
+  expect(image.status()).toBe(200)
+  const drawn = await image.body()
+  expect((await (await request.get(imagePath)).body()).equals(drawn)).toBe(true)
 
   await signIn(page, 'maintainer-one')
   const section = page.getByRole('region', { name: 'Gifts for you' })
@@ -112,6 +115,9 @@ test('drops a removed gift and the whole page once the recipient turns gifts off
   await page.goto('/to/maintainer-one')
   await expect(page.getByRole('main')).toContainText('1 ornament for maintainer-one.')
   await expect(page.getByRole('main')).not.toContainText('Present for maintainer-one')
+  const redrawn = await request.get(imagePath)
+  expect(redrawn.status()).toBe(200)
+  expect((await redrawn.body()).equals(drawn)).toBe(false)
 
   await page.goto('/me')
   await section.getByRole('switch', { name: 'No gifts for me' }).click()

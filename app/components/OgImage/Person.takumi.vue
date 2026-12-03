@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PersonGiftPage } from '#shared/types/gift'
+import { PERSON_CARD_GIFTS } from '#shared/types/gift'
 import { isGitHubLogin } from '#shared/utils/account/validation'
 import { personCard } from '#shared/utils/art/share-card'
 import { siteTheme } from '#shared/utils/art/style'
@@ -13,7 +14,7 @@ const { colors, fonts, tag: paper } = siteTheme
 const base = useGiftApiBase()
 let page: PersonGiftPage | null = null
 if (isGitHubLogin(login)) {
-  page = await $fetch<PersonGiftPage>(`${base}/people/${encodeURIComponent(login)}`, { query: { limit: 12 } }).catch(() => null)
+  page = await $fetch<PersonGiftPage>(`${base}/people/${encodeURIComponent(login)}`, { query: { limit: PERSON_CARD_GIFTS } }).catch(() => null)
 }
 
 const card = page ? personCard(page.login, page.items) : null
