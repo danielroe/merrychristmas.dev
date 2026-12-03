@@ -12,9 +12,10 @@ import type { GraphQLError } from '../../server/utils/github'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest, FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
+import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 
 const DAY = 24 * 60 * 60 * 1000
-const PACKAGES = [{ ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: true }]
+const PACKAGES: ParsedPackage[] = [{ ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: true }]
 
 async function scanAs(db: Database, world: FakeWorld, login: string, now = NOW) {
   const requests: FakeRequest[] = []

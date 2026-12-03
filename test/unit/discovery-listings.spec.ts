@@ -12,7 +12,7 @@ import { createWorld, NOW } from '../fixtures/github/world'
 /** `count` repositories of five people each, the `n`th answered after `n * delayMs`. */
 function slowWorld(count: number, delayMs: number): { world: FakeWorld, packages: ParsedPackage[] } {
   const world = createWorld()
-  const packages = []
+  const packages: ParsedPackage[] = []
   for (let r = 1; r <= count; r++) {
     const name = `slow-${r}`
     const contributors = Array.from({ length: 5 }, (_, j) => {

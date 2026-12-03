@@ -8,8 +8,9 @@ import { createGitHubClient } from '../../server/utils/github'
 import { readOptedOutAccounts, setGiftOptOut } from '../../server/utils/recipients'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
+import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 
-const PACKAGES = [{ ecosystem: 'npm', name: 'one-core', direct: true }, { ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }]
+const PACKAGES: ParsedPackage[] = [{ ecosystem: 'npm', name: 'one-core', direct: true }, { ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }]
 const MAINTAINER_ONE = 2001
 
 async function scan(db: Database, optedOut: () => Promise<ReadonlySet<number>>) {

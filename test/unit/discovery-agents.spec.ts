@@ -12,8 +12,9 @@ import type { DiscoverEvent, ScannedRepo } from '../../shared/utils/discovery/ty
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest, FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
+import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 
-const PACKAGES = [{ ecosystem: 'npm', name: 'agent-lib', direct: true }]
+const PACKAGES: ParsedPackage[] = [{ ecosystem: 'npm', name: 'agent-lib', direct: true }]
 
 function agentWorld(): FakeWorld {
   const world = createWorld()

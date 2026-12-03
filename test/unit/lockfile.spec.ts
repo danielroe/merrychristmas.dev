@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { parse as parseToml } from 'smol-toml'
 import { describe, expect, it } from 'vitest'
+import { isEcosystemPackageName } from '../../shared/utils/discovery/ecosystems'
 import { ManifestParseError, mergeManifests, parseManifest, parseSources, selectPackages } from '../../shared/utils/discovery/lockfile'
 import { parsePnpmLock, parsePnpmLockAsYaml } from '../../shared/utils/discovery/lockfile/pnpm'
 import { scanPnpmLock } from '../../shared/utils/discovery/lockfile/pnpm-scan'
@@ -235,12 +236,137 @@ describe('parseManifest in other ecosystems', () => {
 
   it('skips a file that is not a supported format when asked, as long as another one is', () => {
     const sources = [
-      { name: 'requirements.txt', content: '-r base.txt\n' },
+      { name: 'notes.txt', content: 'flask\nrequests\n' },
       { name: 'Cargo.lock', content: fixture('workspace.Cargo.lock') },
     ]
-    expect(() => parseSources(sources, { parseToml })).toThrow(new ManifestParseError('requirements.txt: This is not a supported file. These work: pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock, package.json, Cargo.lock, uv.lock, poetry.lock, pyproject.toml, requirements.txt, Gemfile.lock, go.mod, composer.lock, composer.json.'))
+    expect(() => parseSources(sources, { parseToml })).toThrow(new ManifestParseError('notes.txt: This is not a supported file. These work: pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock, package.json, Cargo.lock, uv.lock, poetry.lock, pyproject.toml, requirements.txt, Gemfile.lock, go.mod, composer.lock, composer.json.'))
     expect(parseSources(sources, { parseToml, skipUnsupported: true }).manifests.map(m => m.format)).toEqual(['cargo'])
     expect(() => parseSources(sources.slice(0, 1), { parseToml, skipUnsupported: true })).toThrow(ManifestParseError)
+  })
+
+  it('reads a requirements.txt that only lists names, when the file is named like one', () => {
+    const { manifests } = parseSources([{ name: 'dev-requirements.txt', content: 'flask\nrequests\n' }], { parseToml })
+    expect(manifests[0]?.format).toBe('requirements')
+    expect(manifests.flatMap(m => directNames(m))).toEqual(['flask', 'requests'])
+  })
+
+  it('keeps a crates.io crate that has the same name as a local crate', () => {
+    const manifest = parseManifest([
+      '[[package]]',
+      'name = "app"',
+      'version = "0.1.0"',
+      'dependencies = ["foo 0.1.0"]',
+      '',
+      '[[package]]',
+      'name = "foo"',
+      'version = "0.1.0"',
+      '',
+      '[[package]]',
+      'name = "foo"',
+      'version = "1.0.0"',
+      'source = "registry+https://github.com/rust-lang/crates.io-index"',
+    ].join('\n'), { parseToml })
+    expect(manifest.format).toBe('cargo')
+    expect(names(manifest)).toEqual(['foo'])
+    expect(directNames(manifest)).toEqual([])
+  })
+
+  it('does not mark a crates.io crate direct when the workspace depends on a git crate of the same name', () => {
+    const manifest = parseManifest([
+      '[[package]]',
+      'name = "app"',
+      'version = "0.1.0"',
+      'dependencies = ["foo 1.0.0 (git+https://github.com/someone/foo#abc)", "lib"]',
+      '',
+      '[[package]]',
+      'name = "foo"',
+      'version = "1.0.0"',
+      'source = "git+https://github.com/someone/foo#abc"',
+      '',
+      '[[package]]',
+      'name = "foo"',
+      'version = "1.0.0"',
+      'source = "registry+https://github.com/rust-lang/crates.io-index"',
+      '',
+      '[[package]]',
+      'name = "lib"',
+      'version = "2.0.0"',
+      'source = "registry+https://github.com/rust-lang/crates.io-index"',
+      'dependencies = ["foo 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)"]',
+    ].join('\n'), { parseToml })
+    expect(names(manifest)).toEqual(['foo', 'lib'])
+    expect(directNames(manifest)).toEqual(['lib'])
+  })
+
+  it('reads go.mod directives with tabs and comments', () => {
+    const manifest = parseManifest([
+      'module github.com/someone/app',
+      '',
+      'require\tgithub.com/spf13/cobra v1.9.1',
+      '',
+      'require ( // dependencies',
+      '\tgolang.org/x/text v0.26.0',
+      '\tgopkg.in/yaml.v3\tv3.0.1 //indirect',
+      ')',
+    ].join('\n'))
+    expect(names(manifest)).toEqual(['github.com/spf13/cobra', 'golang.org/x/text', 'gopkg.in/yaml.v3'])
+    expect(directNames(manifest)).toEqual(['github.com/spf13/cobra', 'golang.org/x/text'])
+  })
+
+  it('looks up the module a go.mod replace directive points at, and drops local replacements', () => {
+    const manifest = parseManifest([
+      'module github.com/someone/app',
+      '',
+      'require (',
+      '\tgithub.com/acme/original v1.0.0',
+      '\tgithub.com/acme/pinned v1.2.0 // indirect',
+      '\tgithub.com/acme/vendored v0.1.0',
+      ')',
+      '',
+      'replace github.com/acme/original => github.com/acme/fork v1.1.0',
+      'replace (',
+      '\tgithub.com/acme/pinned v1.1.0 => github.com/acme/other v1.0.0',
+      '\tgithub.com/acme/vendored => ./vendored',
+      ')',
+    ].join('\n'))
+    expect(names(manifest)).toEqual(['github.com/acme/fork', 'github.com/acme/pinned'])
+    expect(directNames(manifest)).toEqual(['github.com/acme/fork'])
+  })
+
+  it('keeps Poetry dependencies with a registry alternative', () => {
+    const manifest = parseManifest([
+      '[tool.poetry.dependencies]',
+      'python = "^3.12"',
+      'local = [',
+      '  { path = "../local-a", python = "<3.13" },',
+      '  { path = "../local-b", python = ">=3.13" },',
+      ']',
+      'requests = [',
+      '  { version = "^2.32", python = "<3.13" },',
+      '  { git = "https://github.com/psf/requests.git", python = ">=3.13" },',
+      ']',
+    ].join('\n'), { parseToml })
+    expect(names(manifest)).toEqual(['requests'])
+  })
+
+  it('keeps a uv dependency whose non-registry source applies on some platforms only', () => {
+    const manifest = parseManifest([
+      '[project]',
+      'dependencies = ["httpx", "local-lib"]',
+      '',
+      '[tool.uv.sources]',
+      'httpx = { git = "https://github.com/encode/httpx", marker = "sys_platform == \'darwin\'" }',
+      'local-lib = { path = "../local-lib" }',
+    ].join('\n'), { parseToml })
+    expect(names(manifest)).toEqual(['httpx'])
+  })
+
+  it('validates Composer names in linear time', () => {
+    expect(isEcosystemPackageName('composer', 'laravel/framework')).toBe(true)
+    expect(isEcosystemPackageName('composer', 'symfony--x/polyfill--php80')).toBe(false)
+    expect(isEcosystemPackageName('composer', 'vendor/package--name')).toBe(true)
+    expect(isEcosystemPackageName('composer', `${'a'.repeat(100)}!`)).toBe(false)
+    expect(isEcosystemPackageName('composer', `a/${'a'.repeat(100)}!`)).toBe(false)
   })
 
   it('drops names that are not valid in their ecosystem', () => {

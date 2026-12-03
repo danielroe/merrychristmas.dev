@@ -9,7 +9,8 @@ const PYPI_NAME = /^[a-z\d](?:[\w.-]*[a-z\d])?$/i
 const CARGO_NAME = /^[a-z\d][\w-]{0,63}$/i
 const GEM_NAME = /^[\w.-]{1,100}$/
 const GO_MODULE = /^[a-z\d-]+(?:\.[a-z\d-]+)+(?:\/[\w.~+-]+)*$/i
-const COMPOSER_NAME = /^[a-z\d](?:[_.-]?[a-z\d]+)*\/[a-z\d](?:(?:[_.]|-{1,2})?[a-z\d]+)*$/
+/** Each separator must be followed by a letter or digit, so a name has one way to match. */
+const COMPOSER_NAME = /^[a-z\d]+(?:[_.-][a-z\d]+)*\/[a-z\d]+(?:(?:[_.]|-{1,2})[a-z\d]+)*$/
 const MAX_GO_MODULE_LENGTH = 300
 
 export function isEcosystem(value: unknown): value is Ecosystem {

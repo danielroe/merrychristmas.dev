@@ -146,8 +146,13 @@ function closeGive() {
 const selected = computed(() => selectPackages(packages.value, MAX_SCAN_PACKAGES))
 const directCount = computed(() => packages.value.filter(p => p.direct).length)
 const onlyManifests = computed(() => manifests.value.length > 0 && manifests.value.every(m => m.format in MANIFEST_NAMES))
-const missingDirect = computed(() => manifests.value.length > 0 && manifests.value.every(m => !m.knowsDirect))
-const missingManifests = computed(() => [...new Set(manifests.value.map(m => COMPANION_MANIFESTS[m.format]).filter(Boolean))].join(' or '))
+/** The manifests that would mark the direct dependencies of a lockfile that does not, and were not given. */
+const missingManifests = computed(() => {
+  const given = new Set(manifests.value.map(m => MANIFEST_NAMES[m.format]))
+  const missing = manifests.value.filter(m => !m.knowsDirect).map(m => COMPANION_MANIFESTS[m.format])
+  return [...new Set(missing)].filter(name => name !== undefined && !given.has(name))
+})
+const missingDirect = computed(() => missingManifests.value.length > 0)
 const manifestNames = computed(() => [...new Set(manifests.value.map(m => MANIFEST_NAMES[m.format]).filter(Boolean))].join(' and '))
 /** Everyone the scan found so far, counted while it runs and listed once, ranked, when it ends. */
 const foundPeople = computed(() => scan.ranking.value.people.filter(person => person.listed))
@@ -717,7 +722,7 @@ function formatTime(iso: string | null) {
                 </template>
               </p>
               <p v-else-if="missingDirect">
-                This lockfile does not say which packages are direct dependencies. Add the {{ missingManifests }} to rank them first.
+                This lockfile does not say which packages are direct dependencies. Add the {{ missingManifests.join(' and ') }} to rank them first.
               </p>
             </div>
             <div class="progress__notes">

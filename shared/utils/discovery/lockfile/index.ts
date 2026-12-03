@@ -56,6 +56,11 @@ export interface ParseOptions {
    * parser is only loaded for files that `looksLikeToml` picks out.
    */
   parseToml?: TomlParser
+  /**
+   * The file's name, when known. A file named like `requirements.txt` is read as one even when it
+   * only lists names, which the content alone cannot tell apart from prose.
+   */
+  fileName?: string
 }
 
 /** Whether the text may be TOML, so `parseManifest` needs a `parseToml` to read it. */
@@ -92,7 +97,7 @@ function parseTomlManifest(text: string, parseToml: TomlParser): ParsedManifest 
  *
  * @throws {ManifestParseError} when the text is not a supported format.
  */
-export function parseManifest(text: string, { parseToml }: ParseOptions = {}): ParsedManifest {
+export function parseManifest(text: string, { parseToml, fileName }: ParseOptions = {}): ParsedManifest {
   const trimmed = text.trimStart()
   if (trimmed.startsWith('{')) {
     return parseJsonManifest(trimmed)
@@ -112,12 +117,15 @@ export function parseManifest(text: string, { parseToml }: ParseOptions = {}): P
   if (/^module\s+[^\s=]+\s*(?:\/\/.*)?\r?$/m.test(text)) {
     return parseGoMod(text)
   }
-  const parsed = (parseToml && looksLikeToml(text) ? parseTomlManifest(text, parseToml) : null) ?? parseRequirements(text)
+  const parsed = (parseToml && looksLikeToml(text) ? parseTomlManifest(text, parseToml) : null)
+    ?? parseRequirements(text, { allowUnpinned: fileName !== undefined && REQUIREMENTS_FILE_RE.test(fileName) })
   if (parsed) {
     return parsed
   }
   throw new ManifestParseError(`This is not a supported file. These work: ${SUPPORTED_FILES}.`)
 }
+
+const REQUIREMENTS_FILE_RE = /(?:^|\/)[\w.-]*requirements[\w.-]*\.txt$/i
 
 const SUPPORTED_FILES = [
   'pnpm-lock.yaml',
@@ -157,7 +165,7 @@ export function parseSources(sources: ManifestSource[], { skipUnsupported = fals
   let unsupported: ManifestParseError | undefined
   for (const source of sources) {
     try {
-      manifests.push(parseManifest(source.content, options))
+      manifests.push(parseManifest(source.content, { ...options, fileName: source.name }))
     }
     catch (error) {
       if (!(error instanceof ManifestParseError)) {

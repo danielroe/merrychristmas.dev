@@ -113,7 +113,7 @@ function setup(login = 'alice') {
   }
 }
 
-const PACKAGES = [
+const PACKAGES: ParsedPackage[] = [
   { ecosystem: 'npm', name: 'one-core', direct: true },
   { ecosystem: 'npm', name: 'one-core-helpers', direct: false },
   { ecosystem: 'npm', name: 'two-utils', direct: false },

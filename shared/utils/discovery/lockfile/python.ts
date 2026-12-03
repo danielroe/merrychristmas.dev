@@ -8,6 +8,7 @@ const SPECIFIER = /^(?:;|\(?\s*(?:===?|[!~]=|[<>]=?)\s*[\da-z*])/i
 const DIRECT_REFERENCE = /^(?:[a-z\d][\w.-]*\s*(?:\[[^\]]*\])?\s*@\s*)?(?:\.{0,2}\/|[a-z][\w+.-]*:\/\/|git\+)/i
 const LOCAL_SOURCES = ['editable', 'virtual', 'directory', 'path']
 const UV_LOCAL_SOURCES = ['workspace', 'path', 'git', 'url']
+const POETRY_LOCAL_SOURCES = ['path', 'git', 'url', 'file']
 
 /**
  * The package a PEP 508 requirement such as `requests[socks]>=2.0 ; python_version > "3.8"` names,
@@ -100,7 +101,8 @@ function addPoetryDependencies(collector: PackageCollector, dependencies: unknow
     if (name.toLowerCase() === 'python') {
       continue
     }
-    if (isRecord(spec) && ['path', 'git', 'url', 'file'].some(key => key in spec)) {
+    // An array lists alternatives for different Python versions or platforms; one on the registry is enough.
+    if ([spec].flat().every(alternative => isRecord(alternative) && POETRY_LOCAL_SOURCES.some(key => key in alternative))) {
       continue
     }
     collector.add(name, true)
@@ -122,7 +124,8 @@ export function parsePyproject(pyproject: Record<string, unknown>): ParsedManife
   if (isRecord(tool.uv)) {
     addRequirements(collector, tool.uv['dev-dependencies'], true)
     for (const [name, source] of isRecord(tool.uv.sources) ? Object.entries(tool.uv.sources) : []) {
-      if ([source].flat().some(entry => isRecord(entry) && UV_LOCAL_SOURCES.some(key => key in entry))) {
+      // A source with a `marker` applies on some platforms only, and the registry serves the rest.
+      if ([source].flat().some(entry => isRecord(entry) && UV_LOCAL_SOURCES.some(key => key in entry) && !('marker' in entry))) {
         collector.exclude(name)
       }
     }
@@ -189,13 +192,14 @@ function readRequirements(text: string): Requirement[] | null {
 }
 
 /**
- * Parses a `requirements.txt`, or returns null when the text is not one: it needs at least one
- * requirement with a version or marker. Every requirement is direct, unless the file has
- * pip-compile `# via` annotations, which name the direct ones.
+ * Parses a `requirements.txt`, or returns null when the text is not one: unless `allowUnpinned` is
+ * set because the file is named like one, it needs at least one requirement with a version or
+ * marker. Every requirement is direct, unless the file has pip-compile `# via` annotations, which
+ * name the direct ones.
  */
-export function parseRequirements(text: string): ParsedManifest | null {
+export function parseRequirements(text: string, { allowUnpinned = false }: { allowUnpinned?: boolean } = {}): ParsedManifest | null {
   const requirements = readRequirements(text)
-  if (!requirements?.some(requirement => requirement.specified)) {
+  if (!requirements || (!allowUnpinned && !requirements.some(requirement => requirement.specified))) {
     return null
   }
   const compiled = requirements.some(requirement => requirement.via.length > 0)
