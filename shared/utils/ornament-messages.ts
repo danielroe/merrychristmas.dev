@@ -18,7 +18,7 @@ export const CUSTOM_MESSAGE_FALLBACK: OrnamentMessageKey = 'thanks'
 /** The longest message of their own a sender may write, in characters. */
 export const CUSTOM_MESSAGE_MAX_LENGTH = 100
 
-const LINK = /:\/\/|\bwww\.|\b[a-z\d-]+\.(?:com|net|org|io|dev|app|xyz|me|co|ly|gg|sh|link|info|biz|site|online|ru|cn|tk)\b/i
+const LINK = /:\/\/|\bwww\.|\b[a-z\d-]+(?:\.[a-z\d-]+)+\/|\b[a-z\d-]+\.(?:com|net|org|io|dev|app|ai|to|be|gl|tv|fm|cc|us|uk|de|eu|gd|im|ws|xyz|me|co|ly|gg|sh|so|link|info|biz|site|online|top|club|shop|store|live|page|blog|click|lol|ru|cn|tk)\b/i
 
 /** A message of the sender's own with invisible and control characters removed, and its spacing collapsed. */
 export function normaliseCustomMessage(text: string): string {

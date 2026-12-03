@@ -52,6 +52,9 @@ describe('messages of a sender\'s own', () => {
     expect(customMessageProblem('Thanks! See https://example.test')).toMatch(/links/)
     expect(customMessageProblem('Thanks! Visit www.example.test')).toMatch(/links/)
     expect(customMessageProblem('Buy at cheap-pills.com')).toMatch(/links/)
+    for (const link of ['see youtu.be/abc', 'try foo.ai', 'at bar.to', 'example.test/path']) {
+      expect(customMessageProblem(link), link).toMatch(/links/)
+    }
     expect(customMessageProblem('Thanks @someone-else')).toMatch(/mention/)
     expect(customMessageProblem('🎄🎄')).toMatch(/Write a message/)
     expect(customMessageProblem('a'.repeat(101))).toMatch(/100/)
