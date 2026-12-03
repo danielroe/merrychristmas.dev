@@ -278,10 +278,14 @@ watch(() => route.query.gift, focusFromQuery)
 
 .home__links {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   margin-top: 0.25rem;
+}
+
+/* One row in the fallback font too, so the panel keeps its height when the web font arrives. */
+.home__links .button {
+  white-space: nowrap;
 }
 
 .home__sample {
@@ -392,7 +396,6 @@ watch(() => route.query.gift, focusFromQuery)
 
 @media (width < 24rem) {
   .home__links {
-    flex-wrap: nowrap;
     gap: 0.5rem;
   }
 
