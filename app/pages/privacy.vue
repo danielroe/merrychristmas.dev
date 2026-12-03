@@ -22,7 +22,7 @@ const contact = useRuntimeConfig().public.removalContact
       <p>
         Signing in with GitHub gives the site read-only access to your profile.
         Your account ID, login and avatar are kept in an encrypted cookie, with a GitHub token the site uses to read from GitHub for you.
-        The token is never saved to the database. Signing out deletes the cookie.
+        Signing in on its own saves nothing to the database. The token is never saved to the database. Signing out deletes the cookie.
       </p>
     </section>
 
@@ -39,6 +39,9 @@ const contact = useRuntimeConfig().public.removalContact
       </p>
       <p>
         To suggest who to mention when you share a gift, the site keeps the Bluesky and X handles listed on the recipient's public GitHub profile.
+      </p>
+      <p>
+        Every present you place that is not anonymous also appears on a page of its own at <code>/from/&lt;your GitHub login&gt;</code>, which lists the people you sponsor under the tree and has a share image of the presents. To show whose presents they are, the site also keeps your account ID, login and avatar outside the cookie, from the moment you place such a present. The page is headed by the login and avatar your account had when you last placed one, so a link with an older login stops working when you place your next public present, or make an anonymous one public. Anonymous presents are never on it, and the page is hidden from search engines. If none of your presents is public, the page and its image do not exist. The image is drawn again when the presents on the page change.
       </p>
     </section>
 
@@ -111,7 +114,7 @@ const contact = useRuntimeConfig().public.removalContact
       <p>
         Visits are counted with Vercel Web Analytics, which sets no cookies.
         Each page view records the page, the site you came from, and your country, browser, operating system and device type.
-        Every gift page counts as the same page, and nothing about your account is sent.
+        Every gift page counts as the same page, and so does every sender's page of presents, and nothing about your account is sent.
       </p>
     </section>
   </div>
