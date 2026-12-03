@@ -91,6 +91,8 @@ export function useDiscoverGive() {
   const cached = useNuxtData<AccountSponsorship[]>(SPONSORSHIPS_KEY)
   const lastRead = useSponsorshipsRead()
   const accountSession = useAccountSession(trackSponsorshipsRead(lastRead))
+  const lookUpHooks = useAccountSession(trackSponsorshipLookup(lastRead))
+  const $accountFetch = useAccountFetch()
   const sponsorships = shallowRef<AccountSponsorship[]>(cached.data.value ?? [])
   const records = shallowReactive(new Map<number, FlowRecord>())
   const openId = ref<number | null>(null)
@@ -131,7 +133,7 @@ export function useDiscoverGive() {
 
   async function readList() {
     const started = ++listsStarted
-    const list = await $fetch<AccountSponsorship[]>('/api/account/sponsorships', {
+    const list = await $accountFetch<AccountSponsorship[]>('/api/account/sponsorships', {
       retry: 0,
       ...accountSession,
     })
@@ -155,10 +157,10 @@ export function useDiscoverGive() {
     const read = ++readsStarted
     let found: AccountSponsorship | null
     try {
-      found = await $fetch<AccountSponsorship | null>(`/api/account/sponsorships/${encodeURIComponent(recipient.login)}`, {
+      found = await $accountFetch<AccountSponsorship | null>(`/api/account/sponsorships/${encodeURIComponent(recipient.login)}`, {
         query: { type: recipient.type },
         retry: 0,
-        ...trackSponsorshipLookup(lastRead),
+        ...lookUpHooks,
       })
     }
     catch (error) {

@@ -11,6 +11,7 @@ const emit = defineEmits<{
 }>()
 
 const give = inject(DISCOVER_GIVE, null)
+const $accountFetch = useAccountFetch()
 
 const root = useTemplateRef<HTMLElement>('root')
 const input = useTemplateRef<HTMLInputElement>('input')
@@ -23,7 +24,7 @@ const combobox: ComboboxSearch<FoundPerson> = useComboboxSearch<FoundPerson>({
   root,
   query: () => normalized.value,
   problem: usernameProblem,
-  search: (value, signal) => $fetch<FoundPerson[]>('/api/account/people/search', { query: { q: value }, signal }),
+  search: (value, signal) => $accountFetch<FoundPerson[]>('/api/account/people/search', { query: { q: value }, signal }),
   announce: ({ value, results: found, error }) => error || countSentence(value, found),
   errorFallback: 'GitHub could not search its accounts.',
   cache: true,

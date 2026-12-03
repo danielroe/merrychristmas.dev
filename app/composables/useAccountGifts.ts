@@ -20,6 +20,7 @@ export interface AccountGiftsOptions {
  */
 export function useAccountGifts(options: AccountGiftsOptions = {}) {
   const { loggedIn, user } = useUserSession()
+  const $accountFetch = useAccountFetch()
   const eager = options.eager ?? true
   const app = useNuxtApp() as ReturnType<typeof useNuxtApp> & { [GIFTS_STARTED]?: true }
   /** When a read last succeeded in this browser, so a later visit reads the gifts again. */
@@ -69,14 +70,14 @@ export function useAccountGifts(options: AccountGiftsOptions = {}) {
 
   async function setAnonymous(id: string, anonymous: boolean) {
     const gone = goneEntry(id)
-    await trackTreeChange($fetch<AccountGift>(`/api/account/gifts/${id}`, { method: 'PATCH', body: { anonymous } }), gift => [gift.id])
+    await trackTreeChange($accountFetch<AccountGift>(`/api/account/gifts/${id}`, { method: 'PATCH', body: { anonymous } }), gift => [gift.id])
     forgetOnTree(user.value?.id, [gone])
     await refresh()
   }
 
   async function remove(id: string) {
     const gone = goneEntry(id)
-    await trackTreeChange($fetch(`/api/account/gifts/${id}`, { method: 'DELETE' }))
+    await trackTreeChange($accountFetch(`/api/account/gifts/${id}`, { method: 'DELETE' }))
     forgetOnTree(user.value?.id, [gone])
     await refresh()
   }

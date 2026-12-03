@@ -39,6 +39,7 @@ const BULBS = 24
 const route = useRoute()
 const router = useRouter()
 const { loggedIn } = useUserSession()
+const $accountFetch = useAccountFetch()
 const { repos, error: reposError, loading: repoListLoading, loadingMore: repoPageLoading } = useAccountRepos()
 
 const message = ref('')
@@ -282,7 +283,7 @@ async function readRepo(name: string) {
   if (reading.value) return
   reading.value = true
   try {
-    const found = await $fetch<RepoManifest[]>(`/api/account/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/manifests`)
+    const found = await $accountFetch<RepoManifest[]>(`/api/account/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/manifests`)
     await scanParsed(found, `${owner}/${repoName}`, `${owner}/${repoName}`)
   }
   catch (error) {

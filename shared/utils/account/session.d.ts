@@ -25,10 +25,10 @@ declare module '#auth-utils' {
     /** When the visitor signed in, in epoch milliseconds. Refreshing the token does not move the session's end. */
     signedInAt?: number
     /**
-     * When the GitHub access token stops working, in epoch milliseconds, for the browser to refresh
-     * it before its reads. A moment, never the token, which stays in `secure`.
+     * Seconds the GitHub access token has left, as the server counted them, for the browser to
+     * count its own deadline from. Never the token, which stays in `secure`.
      */
-    githubTokenExpiresAt?: number
+    githubTokenExpiresIn?: number
   }
 }
 

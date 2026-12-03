@@ -1,3 +1,5 @@
+import { GITHUB_TOKEN_REFRESH_TIMEOUT_MS } from '#shared/utils/account/token'
+
 const TOKEN_URL = 'https://github.com/login/oauth/access_token'
 /** The error GitHub names when it will not trade the refresh token it was given. */
 const BAD_REFRESH_TOKEN = 'bad_refresh_token'
@@ -65,7 +67,7 @@ export function readGitHubTokens(response: GitHubTokenResponse, now = Date.now()
 export async function refreshGitHubTokens(
   app: GitHubOAuthApp,
   refreshToken: string,
-  options: { fetch?: typeof globalThis.fetch, now?: () => number } = {},
+  options: { fetch?: typeof globalThis.fetch, now?: () => number, timeoutMs?: number } = {},
 ): Promise<GitHubRefresh> {
   if (!app.clientId || !app.clientSecret) {
     return { type: 'unavailable' }
@@ -74,6 +76,8 @@ export async function refreshGitHubTokens(
   try {
     response = await (options.fetch ?? globalThis.fetch)(TOKEN_URL, {
       method: 'POST',
+      // A token endpoint that never answers must not hold a page open, so it counts as unreachable.
+      signal: AbortSignal.timeout(options.timeoutMs ?? GITHUB_TOKEN_REFRESH_TIMEOUT_MS),
       headers: { 'accept': 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',

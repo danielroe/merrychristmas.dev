@@ -15,6 +15,7 @@ export function useDiscoverScan() {
   const finalRanking = shallowRef<DiscoveryRanking | null>(null)
   const stopped = ref<Extract<DiscoverEvent, { type: 'stopped' }> | null>(null)
   const failure = ref<string | null>(null)
+  const refreshIfExpiring = useGitHubTokenRefresh()
   let controller: AbortController | undefined
 
   const ranking = computed(() => finalRanking.value ?? rankDiscovery(repos.value, profiles.value, accounts.value))
@@ -73,6 +74,8 @@ export function useDiscoverScan() {
     failure.value = null
 
     try {
+      // The scan streams, so a refresh inside it could not reach the browser: refresh first.
+      await refreshIfExpiring()
       const response = await fetch('/api/discover', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'accept': 'application/x-ndjson' },
