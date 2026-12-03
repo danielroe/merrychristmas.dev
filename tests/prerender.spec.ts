@@ -163,11 +163,8 @@ function expectRuleFunction(root: string) {
 }
 
 test('prerenders the home page only with VERCEL', async () => {
-  const env = { ...process.env }
-  delete env.VERCEL
-  delete env.NITRO_PRESET
-  expect((await configuredRouteRules(dir, env))?.['/']).toEqual({ prerender: false })
-  expect((await configuredRouteRules(dir, { ...env, VERCEL: '1' }))?.['/']).toEqual({ prerender: true })
+  expect((await configuredRouteRules(dir, { VERCEL: undefined, NITRO_PRESET: undefined }))?.['/']).toEqual({ prerender: false })
+  expect((await configuredRouteRules(dir, { VERCEL: '1', NITRO_PRESET: undefined }))?.['/']).toEqual({ prerender: true })
 })
 
 test('fails the Vercel build when the prerender cannot read the tree stats', async () => {

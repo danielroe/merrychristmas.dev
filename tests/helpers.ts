@@ -38,7 +38,7 @@ export async function buildApp(dir: string, env: Record<string, string | undefin
   }
 }
 
-/** The route rules Nuxt configures for this checkout in a child process, so one test's environment cannot leak into another's. */
+/** The route rules Nuxt configures for this checkout in a child process, so one test's environment cannot leak into another's. An `undefined` value removes that variable from the child's environment. */
 export async function configuredRouteRules(dir: string, env: Record<string, string | undefined>) {
   mkdirSync(dir, { recursive: true })
   const buildDir = mkdtempSync(join(rootDir, 'node_modules/.cache/test-config-'))
@@ -52,7 +52,10 @@ export async function configuredRouteRules(dir: string, env: Record<string, stri
     await nuxt.close()
   `)
   try {
-    const { stdout } = await promisify(execFile)(process.execPath, [script], { cwd: rootDir, env: { ...process.env, ...env } })
+    const childEnv = Object.fromEntries(
+      Object.entries({ ...process.env, ...env }).filter(([, value]) => value !== undefined),
+    )
+    const { stdout } = await promisify(execFile)(process.execPath, [script], { cwd: rootDir, env: childEnv })
     return JSON.parse(stdout.trim().split('\n').at(-1)!) as Record<string, unknown> | null
   }
   finally {
