@@ -215,6 +215,21 @@ describe('each migration on a database that already holds data', () => {
     await client.query(`INSERT INTO gifts (${[...columns, 'message'].join(', ')}) VALUES (${[...values, '\'thanks\''].join(', ')})`)
   }
 
+  it('backfills a sender login only from a public present that is already published', async () => {
+    const { PGlite } = await import('@electric-sql/pglite')
+    const client = new PGlite()
+    const executor = pgliteExecutor(client)
+    await applyMigrations(executor, migrations.slice(0, migrations.findIndex(migration => migration.name === '0011_sender_logins')))
+    await client.query(`INSERT INTO gifts (id, kind, sender_id, sender_login, sender_type, sender_avatar_url, recipient_id, recipient_login, recipient_type, recipient_avatar_url, anonymous, since_year, placed_at, source_hash, publish_at) VALUES
+      ('00000000000000000001', 'present', 1001, 'Bob', 'User', 'https://avatars/1001', 2001, 'maintainer-one', 'User', 'https://avatars/2001', false, 2020, now() - interval '2 days', 'source-1', now() - interval '2 days'),
+      ('00000000000000000002', 'present', 1002, 'bob', 'User', 'https://avatars/1002', 2002, 'maintainer-two', 'User', 'https://avatars/2002', true, 2021, now() - interval '1 day', 'source-2', now() + interval '3 hours')`)
+    await applyMigrations(executor, migrations)
+
+    const { rows } = await client.query<{ login: string, display_login: string, account_id: number }>('SELECT login, display_login, account_id FROM sender_logins')
+    expect(rows).toEqual([{ login: 'bob', display_login: 'Bob', account_id: 1001 }])
+    await client.close()
+  })
+
   it('applies every later migration on top of an existing gift', async () => {
     const { PGlite } = await import('@electric-sql/pglite')
     const client = new PGlite()

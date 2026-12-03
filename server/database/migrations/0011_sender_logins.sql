@@ -12,4 +12,5 @@ CREATE INDEX "sender_logins_account_idx" ON "sender_logins" USING btree ("accoun
 INSERT INTO "sender_logins" ("login", "account_id", "display_login", "avatar_url", "type", "confirmed_at")
 SELECT DISTINCT ON (lower("sender_login")) lower("sender_login"), "sender_id", "sender_login", "sender_avatar_url", "sender_type", "placed_at"
 FROM "gifts"
+WHERE "kind" = 'present' and not "anonymous" and "publish_at" <= now()
 ORDER BY lower("sender_login"), "seq" DESC;
