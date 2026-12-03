@@ -1,4 +1,5 @@
-import { isPackageName } from '../../account/validation'
+import { isEcosystemPackageName, normalisePackageName } from '../ecosystems'
+import type { Ecosystem } from '../ecosystems'
 import type { ManifestFormat, ParsedManifest } from './types'
 
 export const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const
@@ -38,16 +39,19 @@ export class PackageCollector {
   readonly #packages = new Map<string, boolean>()
   readonly #excluded = new Set<string>()
 
+  constructor(readonly ecosystem: Ecosystem = 'npm') {}
+
   add(name: string, direct: boolean) {
-    if (!isPackageName(name)) {
+    const normalised = normalisePackageName(this.ecosystem, name)
+    if (!isEcosystemPackageName(this.ecosystem, normalised)) {
       return
     }
-    this.#packages.set(name, direct || this.#packages.get(name) === true)
+    this.#packages.set(normalised, direct || this.#packages.get(normalised) === true)
   }
 
   /** Local workspace packages are never looked up on the registry. */
   exclude(name: string) {
-    this.#excluded.add(name)
+    this.#excluded.add(normalisePackageName(this.ecosystem, name))
   }
 
   /**
@@ -76,7 +80,7 @@ export class PackageCollector {
   result(format: ManifestFormat, knowsDirect: boolean): ParsedManifest {
     const packages = [...this.#packages]
       .filter(([name]) => !this.#excluded.has(name))
-      .map(([name, direct]) => ({ name, direct }))
+      .map(([name, direct]) => ({ ecosystem: this.ecosystem, name, direct }))
       .sort((a, b) => a.name.localeCompare(b.name))
     return { format, packages, knowsDirect }
   }

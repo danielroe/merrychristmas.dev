@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, check, index, integer, jsonb, pgTable, real, text, timestamp } from 'drizzle-orm/pg-core'
+import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp } from 'drizzle-orm/pg-core'
+import type { Ecosystem } from '../../shared/utils/discovery/ecosystems'
 import type { FundingLink, RepoStatus } from '../../shared/utils/discovery/types'
 import type { CachedContributor } from '../utils/discovery/contributors'
 
@@ -115,13 +116,17 @@ export const sponsorshipTotals = pgTable('sponsorship_totals', {
 })
 
 export const packageRepos = pgTable('package_repos', {
-  name: text().primaryKey(),
+  /** The package URL type, such as `npm` or `pypi`. */
+  ecosystem: text().$type<Ecosystem>().notNull().default('npm'),
+  name: text().notNull(),
   /** Lowercased `owner/name`, or null when the package has no GitHub repository. */
   repo: text(),
   /** The registry has no such package. Shared for a day only. */
   missing: boolean().notNull().default(false),
   fetchedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-})
+}, table => [
+  primaryKey({ columns: [table.ecosystem, table.name] }),
+])
 
 export const repoAliases = pgTable('repo_aliases', {
   /** Lowercased `owner/name`, as a package's `repository` field names it. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import './database-timeout'
+import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 import type { DiscoverEvent, ScannedRepo } from '../../shared/utils/discovery/types'
 import { createPgliteDatabase } from '../../server/utils/database'
 import { activeContributors, isBot } from '../../server/utils/discovery/contributors'
@@ -97,7 +98,7 @@ function setup(login = 'alice') {
     world,
     requests,
     sleeps,
-    async run(db: Awaited<ReturnType<typeof createPgliteDatabase>>, packages: { name: string, direct: boolean }[]) {
+    async run(db: Awaited<ReturnType<typeof createPgliteDatabase>>, packages: ParsedPackage[]) {
       const github = createGitHubClient(`gho_${login}`, { fetch })
       return await collect(discover(packages, {
         db,
@@ -112,17 +113,17 @@ function setup(login = 'alice') {
   }
 }
 
-const PACKAGES = [
-  { name: 'one-core', direct: true },
-  { name: 'one-core-helpers', direct: false },
-  { name: 'two-utils', direct: false },
-  { name: 'two-utils-renamed', direct: false },
-  { name: 'three-empty', direct: false },
-  { name: 'four-lib', direct: false },
-  { name: 'secret-thing', direct: false },
-  { name: 'gitlab-thing', direct: false },
-  { name: 'no-repo', direct: false },
-  { name: 'not-on-npm', direct: false },
+const PACKAGES: ParsedPackage[] = [
+  { ecosystem: 'npm', name: 'one-core', direct: true },
+  { ecosystem: 'npm', name: 'one-core-helpers', direct: false },
+  { ecosystem: 'npm', name: 'two-utils', direct: false },
+  { ecosystem: 'npm', name: 'two-utils-renamed', direct: false },
+  { ecosystem: 'npm', name: 'three-empty', direct: false },
+  { ecosystem: 'npm', name: 'four-lib', direct: false },
+  { ecosystem: 'npm', name: 'secret-thing', direct: false },
+  { ecosystem: 'npm', name: 'gitlab-thing', direct: false },
+  { ecosystem: 'npm', name: 'no-repo', direct: false },
+  { ecosystem: 'npm', name: 'not-on-npm', direct: false },
 ]
 
 function repos(events: DiscoverEvent[]): Map<string, ScannedRepo> {
@@ -193,9 +194,45 @@ describe('discover', () => {
     }
   })
 
+  it('resolves packages from other ecosystems through ecosyste.ms, and Go modules on GitHub from their path', async () => {
+    const db = await createPgliteDatabase()
+    const { world, run, requests } = setup()
+    world.ecosystemPackages = {
+      'pypi:one-core': 'https://github.com/one/core',
+      'cargo:four-lib': 'https://github.com/four/lib/tree/main/crates/lib',
+      'composer:someone/no-repo': null,
+      'gem:on-gitlab': 'https://gitlab.com/someone/on-gitlab',
+    }
+    const events = await run(db, [
+      { ecosystem: 'pypi', name: 'one-core', direct: true },
+      { ecosystem: 'cargo', name: 'four-lib', direct: false },
+      { ecosystem: 'golang', name: 'github.com/two-org/utils/v2', direct: false },
+      { ecosystem: 'composer', name: 'someone/no-repo', direct: false },
+      { ecosystem: 'gem', name: 'on-gitlab', direct: false },
+      { ecosystem: 'gem', name: 'not-indexed', direct: false },
+    ])
+
+    expect(events[0]).toEqual({ type: 'resolved', repos: 3, unresolved: ['someone/no-repo', 'on-gitlab', 'not-indexed'] })
+    const byName = repos(events)
+    expect(byName.get('one/core')).toMatchObject({ status: 'ok', direct: true, packages: ['one-core'] })
+    expect(byName.get('four/lib')).toMatchObject({ status: 'ok', packages: ['four-lib'] })
+    expect(byName.get('two-org/utils')).toMatchObject({ status: 'ok', packages: ['github.com/two-org/utils/v2'] })
+
+    const lookups = requests.filter(r => r.url.startsWith('https://packages.ecosyste.ms/'))
+    expect(lookups.map(r => new URL(r.url).pathname).sort()).toEqual([
+      '/api/v1/registries/crates.io/packages/four-lib/codemeta',
+      '/api/v1/registries/packagist.org/packages/someone%2Fno-repo/codemeta',
+      '/api/v1/registries/pypi.org/packages/one-core/codemeta',
+      '/api/v1/registries/rubygems.org/packages/not-indexed/codemeta',
+      '/api/v1/registries/rubygems.org/packages/on-gitlab/codemeta',
+    ])
+    expect(lookups.every(r => r.authorization === null)).toBe(true)
+    expect(requests.some(r => r.url.startsWith('https://registry.npmjs.org/'))).toBe(false)
+  })
+
   it('returns every active contributor whatever the funding configuration names', async () => {
     const db = await createPgliteDatabase()
-    const events = await setup().run(db, [{ name: 'two-utils', direct: true }, { name: 'four-lib', direct: false }])
+    const events = await setup().run(db, [{ ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }])
     const byName = repos(events)
     expect(byName.get('two-org/utils')!.funding).toEqual([{ platform: 'OPEN_COLLECTIVE', url: 'https://opencollective.com/two' }])
     expect(byName.get('two-org/utils')!.contributors.map(c => c.login)).toEqual(['maintainer-two', 'helper'])
@@ -245,7 +282,7 @@ describe('discover', () => {
     )
     world.packages['two-more'] = 'two-org/more'
     world.packages['two-extra'] = 'two-org/extra'
-    const byName = repos(await run(db, [{ name: 'two-utils', direct: true }, { name: 'two-more', direct: true }, { name: 'two-extra', direct: true }]))
+    const byName = repos(await run(db, [{ ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'two-more', direct: true }, { ecosystem: 'npm', name: 'two-extra', direct: true }]))
     for (const name of ['two-org/utils', 'two-org/more', 'two-org/extra']) {
       expect(byName.get(name)!.funding).toEqual([{ platform: 'OPEN_COLLECTIVE', url: 'https://opencollective.com/two' }])
     }
@@ -291,7 +328,7 @@ describe('discover', () => {
     let clock = 0
     const requestTimes: number[] = []
     const fetch = createFakeFetch(createWorld(), { onRequest: () => requestTimes.push(clock) })
-    const events = await collect(discover([{ name: 'one-core', direct: true }], {
+    const events = await collect(discover([{ ecosystem: 'npm', name: 'one-core', direct: true }], {
       db,
       github: createGitHubClient('gho_alice', { fetch }),
       fetch,
@@ -316,7 +353,7 @@ describe('discover', () => {
         })
       : fake(input, init)
     const started = Date.now()
-    const events = await collect(discover([{ name: 'four-lib', direct: true }], {
+    const events = await collect(discover([{ ecosystem: 'npm', name: 'four-lib', direct: true }], {
       db,
       github: createGitHubClient('gho_alice', { fetch: hanging }),
       fetch: hanging,
@@ -332,7 +369,7 @@ describe('discover', () => {
     const db = await createPgliteDatabase()
     const started = Date.now()
     const fetch = createFakeFetch(createWorld())
-    const events = await collect(discover([{ name: 'one-core', direct: true }], {
+    const events = await collect(discover([{ ecosystem: 'npm', name: 'one-core', direct: true }], {
       db,
       github: createGitHubClient('gho_alice', { fetch }),
       fetch,

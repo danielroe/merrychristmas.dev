@@ -85,9 +85,9 @@ test('parses a 5 MB pnpm-lock.yaml without a long task on the main thread, and s
   expect(Math.max(0, ...tasks), `long tasks: ${tasks.join(', ')}`).toBeLessThan(250)
 
   await expect(page.getByText('A scan covers up to 500 packages, so only the first 500 are scanned, direct dependencies first.')).toBeVisible()
-  const body = (await scan).postDataJSON() as { packages: { name: string, direct: boolean }[] }
+  const body = (await scan).postDataJSON() as { packages: { ecosystem: string, name: string, direct: boolean }[] }
   expect(body.packages).toHaveLength(500)
-  expect(body.packages.every(p => Object.keys(p).sort().join() === 'direct,name')).toBe(true)
+  expect(body.packages.every(p => Object.keys(p).sort().join() === 'direct,ecosystem,name' && p.ecosystem === 'npm')).toBe(true)
   expect(bodies.some(text => text.includes(MARKER) || text.includes('resolution') || text.includes('lockfileVersion'))).toBe(false)
 })
 
@@ -108,10 +108,59 @@ test('parses on the main thread when a worker cannot start', async ({ page }) =>
   await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText('Scan finished: 5 people and 3 projects.', { timeout: FIRST_LOAD_TIMEOUT })
 })
 
+const CARGO_LOCK = [
+  'version = 4',
+  '',
+  '[[package]]',
+  'name = "app"',
+  'version = "0.1.0"',
+  'dependencies = [',
+  ' "one-core",',
+  ']',
+  '',
+  '[[package]]',
+  'name = "four-lib"',
+  'version = "1.0.0"',
+  'source = "registry+https://github.com/rust-lang/crates.io-index"',
+  '',
+  '[[package]]',
+  'name = "one-core"',
+  'version = "1.0.0"',
+  'source = "registry+https://github.com/rust-lang/crates.io-index"',
+  'dependencies = [',
+  ' "four-lib",',
+  ']',
+  '',
+].join('\n')
+
+for (const where of ['in a worker', 'on the main thread'] as const) {
+  test(`scans a pasted Cargo.lock, reading it ${where}`, async ({ page }) => {
+    if (where === 'on the main thread') {
+      await page.addInitScript(() => {
+        window.Worker = function () {
+          throw new Error('Workers are not allowed here.')
+        } as unknown as typeof Worker
+      })
+    }
+    await signIn(page, 'dave')
+    await page.goto('/discover')
+    await page.getByLabel('Or choose files').setInputFiles({ name: 'Cargo.lock', mimeType: 'text/plain', buffer: Buffer.from(CARGO_LOCK) })
+    const scan = page.waitForRequest('**/api/discover', { timeout: FIRST_LOAD_TIMEOUT })
+    await page.getByRole('button', { name: 'Scan the file' }).click()
+    expect((await scan).postDataJSON()).toEqual({
+      packages: [
+        { ecosystem: 'cargo', name: 'one-core', direct: true },
+        { ecosystem: 'cargo', name: 'four-lib', direct: false },
+      ],
+    })
+    await expect(page.getByRole('region', { name: 'The people behind it' }).getByRole('status')).toHaveText(/^Scan finished: \d+ people and 2 projects\.$/, { timeout: FIRST_LOAD_TIMEOUT })
+  })
+}
+
 test('names the file that is not a lockfile', async ({ page }) => {
   await signIn(page, 'dave')
   await page.goto('/discover')
   await page.getByLabel('Or choose files').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
   await page.getByRole('button', { name: 'Scan the file' }).click()
-  await expect(page.getByRole('alert')).toHaveText('notes.txt: This is not a pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock or package.json.')
+  await expect(page.getByRole('alert')).toHaveText('notes.txt: This is not a supported file. These work: pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock, package.json, Cargo.lock, uv.lock, poetry.lock, pyproject.toml, requirements.txt, Gemfile.lock, go.mod, composer.lock, composer.json.')
 })

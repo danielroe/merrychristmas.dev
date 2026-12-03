@@ -9,5 +9,5 @@ const scope = globalThis as unknown as {
 
 scope.addEventListener('message', async ({ data }) => {
   const response = await parseAndPack(data, lockfile)
-  scope.postMessage(response, response.ok ? [response.direct.buffer] : [])
+  scope.postMessage(response, response.ok ? [response.direct.buffer, response.ecosystems.buffer] : [])
 })

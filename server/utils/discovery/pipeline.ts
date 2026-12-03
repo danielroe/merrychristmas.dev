@@ -18,7 +18,7 @@ import type { FundingFileResult } from './funding'
 import { ACCOUNT_BATCH_SIZE, PROFILE_BATCH_SIZE, REPOSITORY_BATCH_SIZE, fetchNamedAccounts, fetchRepositories, fetchSponsorProfiles } from './graphql'
 import type { FetchedAccount } from './graphql'
 import { checkIdentities } from './identity'
-import { fetchPackageRepository } from './npm'
+import { lookupPackageRepository } from './packages'
 import { repoKey } from './repository'
 import type { GitHubRepoRef } from './repository'
 import type { OptedOut } from './opt-outs'
@@ -38,7 +38,7 @@ export const REGISTRY_CONCURRENCY = 16
 export interface DiscoverOptions {
   db: Database
   github: GitHubClient
-  /** Used for the npm registry. */
+  /** Used for the npm registry and ecosyste.ms. */
   fetch?: typeof globalThis.fetch
   now?: () => Date
   sleep?: (ms: number) => Promise<void>
@@ -213,11 +213,12 @@ function isBudgetError(error: unknown): boolean {
 }
 
 /**
- * Finds the people and projects behind a list of packages, as a stream of events: npm registry
- * `repository` fields, then each repository's canonical name and active contributors, then its
- * funding links, then which contributors and funded accounts have a Sponsors listing, then the
- * final ranking. A repository's contributors are shown whatever happens to its funding lookup. Only results GitHub or npm
- * gave authoritatively are cached and shared between users.
+ * Finds the people and projects behind a list of packages, as a stream of events: each package's
+ * repository, from the npm registry or ecosyste.ms, then each repository's canonical name and
+ * active contributors, then its funding links, then which contributors and funded accounts have a
+ * Sponsors listing, then the final ranking. A repository's contributors are shown whatever happens
+ * to its funding lookup. Only results GitHub or the registries gave authoritatively are cached and
+ * shared between users.
  */
 export function discover(packages: ParsedPackage[], options: DiscoverOptions): AsyncIterable<DiscoverEvent> {
   const channel = new Channel<DiscoverEvent>()
@@ -366,27 +367,32 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
     }
   }
 
-  const names = [...new Set(packages.map(p => p.name))]
+  const packageKey = (pkg: Pick<ParsedPackage, 'ecosystem' | 'name'>) => `${pkg.ecosystem}:${pkg.name}`
+  const merged = new Map<string, ParsedPackage>()
+  for (const pkg of packages) {
+    merged.set(packageKey(pkg), { ...pkg, direct: pkg.direct || merged.get(packageKey(pkg))?.direct === true })
+  }
+  const unique = [...merged.values()]
   const repoByPackage = new Map<string, string | null>()
-  if (names.length > 0) {
+  if (unique.length > 0) {
     const cached = await db.select().from(packageRepos)
-      .where(and(inArray(packageRepos.name, names), gt(packageRepos.fetchedAt, cutoff(PACKAGE_CACHE_TTL))))
+      .where(and(inArray(packageRepos.name, [...new Set(unique.map(pkg => pkg.name))]), gt(packageRepos.fetchedAt, cutoff(PACKAGE_CACHE_TTL))))
     for (const row of cached) {
       if (!row.missing || row.fetchedAt > cutoff(MISSING_CACHE_TTL)) {
-        repoByPackage.set(row.name, row.repo)
+        repoByPackage.set(packageKey(row), row.repo)
       }
     }
   }
-  const resolvedNow: { name: string, repo: string | null, missing: boolean }[] = []
-  await forEachConcurrent(names.filter(name => !repoByPackage.has(name)), REGISTRY_CONCURRENCY, async (name) => {
+  const resolvedNow: (typeof packageRepos.$inferInsert & Pick<ParsedPackage, 'ecosystem'>)[] = []
+  await forEachConcurrent(unique.filter(pkg => !repoByPackage.has(packageKey(pkg))), REGISTRY_CONCURRENCY, async (pkg) => {
     if (!canCall()) {
       return
     }
     try {
-      const lookup = await fetchPackageRepository(name, budget.fetch)
+      const lookup = await lookupPackageRepository(pkg, budget.fetch)
       const repo = lookup.kind === 'found' && lookup.repo ? `${lookup.repo.owner}/${lookup.repo.name}` : null
-      repoByPackage.set(name, repo)
-      resolvedNow.push({ name, repo, missing: lookup.kind === 'missing' })
+      repoByPackage.set(packageKey(pkg), repo)
+      resolvedNow.push({ ecosystem: pkg.ecosystem, name: pkg.name, repo, missing: lookup.kind === 'missing', fetchedAt: now })
     }
     catch (error) {
       if (isBudgetError(error)) {
@@ -395,14 +401,14 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
     }
   })
   if (resolvedNow.length > 0) {
-    await db.insert(packageRepos).values(byKey(resolvedNow, row => row.name).map(row => ({ ...row, fetchedAt: now })))
-      .onConflictDoUpdate({ target: packageRepos.name, set: { repo: sql`excluded.repo`, missing: sql`excluded.missing`, fetchedAt: sql`excluded.fetched_at` } })
+    await db.insert(packageRepos).values(byKey(resolvedNow, packageKey))
+      .onConflictDoUpdate({ target: [packageRepos.ecosystem, packageRepos.name], set: { repo: sql`excluded.repo`, missing: sql`excluded.missing`, fetchedAt: sql`excluded.fetched_at` } })
   }
 
   const declared = new Map<string, RepoGroup>()
   const unresolved: string[] = []
-  for (const pkg of packages) {
-    const repo = repoByPackage.get(pkg.name)
+  for (const pkg of unique) {
+    const repo = repoByPackage.get(packageKey(pkg))
     if (!repo) {
       unresolved.push(pkg.name)
       continue
@@ -410,7 +416,9 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
     const [owner, name] = repo.split('/') as [string, string]
     const key = repoKey({ owner, name })
     const group = declared.get(key) ?? { key, ref: { owner, name }, packages: [], direct: false, confirmed: false }
-    group.packages.push(pkg.name)
+    if (!group.packages.includes(pkg.name)) {
+      group.packages.push(pkg.name)
+    }
     group.direct ||= pkg.direct
     declared.set(key, group)
   }

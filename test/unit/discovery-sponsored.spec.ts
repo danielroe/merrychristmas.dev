@@ -10,8 +10,9 @@ import { createGitHubClient } from '../../server/utils/github'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import type { FakeRequest, FakeWorld } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
+import type { ParsedPackage } from '../../shared/utils/discovery/lockfile/types'
 
-const PACKAGES = [{ name: 'one-core', direct: true }, { name: 'two-utils', direct: true }, { name: 'four-lib', direct: false }]
+const PACKAGES: ParsedPackage[] = [{ ecosystem: 'npm', name: 'one-core', direct: true }, { ecosystem: 'npm', name: 'two-utils', direct: true }, { ecosystem: 'npm', name: 'four-lib', direct: false }]
 /** maintainer-one, maintainer-two (privately) and the tiny-org organisation. */
 const ALICE_SPONSORS = [2001, 2002, 3001]
 
