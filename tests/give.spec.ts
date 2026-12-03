@@ -608,6 +608,37 @@ test('keeps a newer read of the list over an older one that answers later', asyn
   expect(await cachedSponsorshipLogins(page)).toEqual(['tiny-org'])
 })
 
+test('takes the list\'s own row for a recipient a lookup cannot answer', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9609, login: 'give-own-row', type: 'User' })
+    world.codes['give-own-row'] = 'give-own-row'
+  })
+  await pasted(page, 'give-own-row')
+  await page.route(isLookup, route => new URL(route.request().url()).pathname.endsWith('/maintainer-two')
+    ? route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ statusCode: 404, message: 'GitHub has no account by that login.' }) })
+    : route.fallback())
+  const listed = rowFor('0123456789abcdef0044', 'maintainer-two', 2002, 2025)
+  let listReads = 0
+  await page.route('**/api/account/sponsorships', async (route) => {
+    listReads++
+    await route.fulfill({ json: [listReads === 1 ? { ...listed, placed: false, giftId: null } : { ...listed, placed: true, giftId: listed.id }] })
+  })
+
+  await row(page, 'maintainer-two').getByRole('button', { name: 'Give a present to maintainer-two' }).click()
+  const dialog = page.getByRole('dialog')
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-two on GitHub' }).click()
+  await (await popup).close()
+  await expect(dialog.getByRole('button', { name: 'Place under the tree' })).toBeVisible({ timeout: 15_000 })
+
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await row(page, 'maintainer-two').getByRole('button', { name: 'Give a present to maintainer-two' }).click()
+  await expect.poll(() => listReads, { timeout: 8000 }).toBe(2)
+  await expect(dialog.getByRole('link', { name: 'Show it on the tree' })).toBeVisible({ timeout: 15_000 })
+  await expect(dialog.getByRole('button', { name: 'Place under the tree' })).toHaveCount(0)
+})
+
 test('keeps a sponsorship found by its lookup when a later list read lags behind it', async ({ page, context }) => {
   server.updateWorld((world) => {
     world.accounts.push({ id: 9606, login: 'give-lag', type: 'User' })
