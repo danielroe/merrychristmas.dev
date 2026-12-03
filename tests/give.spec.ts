@@ -459,6 +459,78 @@ test('finds a new sponsorship by its recipient\'s account ID, not by its login',
   await expect(dialog.getByRole('status')).toHaveText('Your sponsorship of maintainer-one is here.')
 })
 
+/** A sponsorship row as the account API gives it, for a route that serves one. */
+function rowFor(id: string, login: string, recipientId: number, since: number) {
+  return {
+    id,
+    to: { login, type: 'User', avatarUrl: `https://avatars.githubusercontent.com/u/${recipientId}?v=4` },
+    recipientId,
+    since,
+    isNew: since >= 2026,
+    isOneTimePayment: false,
+    isPrivate: false,
+    placed: false,
+    giftId: null,
+    anonymous: false,
+    pending: false,
+    declined: false,
+  }
+}
+
+test('leaves a row its lookup no longer finds, and follows the sponsorship that replaced it', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9604, login: 'give-gone', type: 'User' })
+    world.codes['give-gone'] = 'give-gone'
+  })
+  await pasted(page, 'give-gone')
+  let served: unknown = rowFor('0123456789abcdef0123', 'maintainer-one', 2001, 2024)
+  await page.route(isLookup, route => route.fulfill({ json: served }))
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  const dialog = page.getByRole('dialog')
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' }).click()
+  await (await popup).close()
+  await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-one' })).toBeVisible({ timeout: 15_000 })
+  await expect(dialog.locator('.tree-tag:visible')).toContainText('Sponsoring since 2024')
+
+  served = null
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Give a present to maintainer-one' })).toBeVisible({ timeout: 8000 })
+  await expect(dialog.getByRole('status')).toHaveText(/^Waiting for your sponsorship of maintainer-one/)
+
+  served = rowFor('0123456789abcdef4567', 'maintainer-one', 2001, 2025)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' })).toBeVisible()
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-one' })).toBeVisible({ timeout: 15_000 })
+  await expect(dialog.locator('.tree-tag:visible')).toContainText('Sponsoring since 2025')
+})
+
+test('reads the list once when GitHub has no account by the login the row showed', async ({ page, context }) => {
+  server.updateWorld((world) => {
+    world.accounts.push({ id: 9605, login: 'give-renamed', type: 'User' })
+    world.codes['give-renamed'] = 'give-renamed'
+  })
+  await pasted(page, 'give-renamed')
+  let listReads = 0
+  await page.route('**/api/account/sponsorships', async (route) => {
+    listReads++
+    await route.fulfill({ json: [rowFor('0123456789abcdef0123', 'Maintainer-One', 2001, 2026)] })
+  })
+  await page.route(isLookup, route => route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ statusCode: 404, message: 'GitHub has no account by that login.' }) }))
+  await row(page, 'maintainer-one').getByRole('button', { name: 'Give a present to maintainer-one' }).click()
+  const dialog = page.getByRole('dialog')
+  const popup = context.waitForEvent('page')
+  await dialog.getByRole('link', { name: 'Sponsor maintainer-one on GitHub' }).click()
+  await (await popup).close()
+  await expect(dialog.getByRole('heading', { name: 'Your present for maintainer-one' })).toBeVisible({ timeout: 15_000 })
+  await expect(dialog.locator('.tree-tag:visible')).toContainText('Sponsoring since 2026')
+  expect(listReads).toBe(1)
+})
+
 test('stops waiting for the sponsorship once /discover is left, even if the dialog never reports closing', async ({ page, context }) => {
   await pasted(page, 'erin')
   await row(page, 'tiny-org').getByRole('button', { name: 'Give a present to tiny-org' }).click()
