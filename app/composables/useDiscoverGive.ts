@@ -364,7 +364,7 @@ export function useDiscoverGive() {
   function loadSponsorships() {
     if (sponsorshipsLoaded) return
     sponsorshipsLoaded = true
-    void readSponsorships().catch(() => {
+    void readList().catch(() => {
       sponsorshipsLoaded = false
     })
   }
