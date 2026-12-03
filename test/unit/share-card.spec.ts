@@ -184,8 +184,19 @@ describe('presentsCard', () => {
     }
   })
 
-  it('piles the presents up against each other, rather than laying them out apart', () => {
-    for (const count of [2, 3, 7, 12, 30]) {
+  it('stands a few presents side by side on the snow', () => {
+    for (const count of [2, 3, 4, 5]) {
+      const card = presentsCard('mitten', pile(count))
+      const bottoms = card.presents.map(foot)
+      expect(new Set(bottoms).size, `${count} presents should stand on one row`).toBe(1)
+      for (const present of card.presents) {
+        expect(card.presents.some(other => other !== present && touch(present, other)), `the present at ${present.x},${present.y} of ${count} overlaps no other`).toBe(true)
+      }
+    }
+  })
+
+  it('piles more presents up into a heap, against each other', () => {
+    for (const count of [6, 7, 12, 30]) {
       const card = presentsCard('mitten', pile(count))
       const bottoms = card.presents.map(foot)
       expect(Math.min(...bottoms), `the ${count} presents all stand on the ground`).toBeLessThan(Math.max(...bottoms))

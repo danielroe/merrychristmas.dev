@@ -375,19 +375,19 @@ function heap(images: GiftImage[], ids: readonly string[], rows: number): { plac
 }
 
 /**
- * The pile of presents drawn as large as the room allows: a big pile needs many rows to stay
- * within its width, a small one looks like a heap only in more than one row, and the row count
- * that leaves the presents largest, across as much of the room as possible, wins.
+ * The pile of presents drawn as large as the room allows: the row count that lets a present be
+ * drawn largest wins, so a few presents stand side by side and more of them pile up, and between
+ * two arrangements that draw them the same size, the one that fills more of the room wins.
  */
 function bestHeap(images: GiftImage[], ids: readonly string[], room: { width: number, height: number }): { pile: ReturnType<typeof heap>, scale: number } {
   let best = { pile: heap(images, ids, 1), scale: 1, area: 0 }
-  for (let rows = Math.min(2, images.length); rows <= images.length; rows++) {
+  for (let rows = 1; rows <= images.length; rows++) {
     const pile = heap(images, ids, rows)
     const width = pile.right - pile.left
     const height = -pile.top
     const scale = Math.min(MAX_SCALE, Math.floor(room.width / width), Math.floor(room.height / height))
     const area = width * height * scale * scale
-    if (scale > 0 && area > best.area) best = { pile, scale, area }
+    if (scale > best.scale || (scale === best.scale && area > best.area)) best = { pile, scale, area }
   }
   return best
 }
