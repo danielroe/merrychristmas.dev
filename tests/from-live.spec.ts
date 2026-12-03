@@ -80,23 +80,32 @@ test('a public present beside an anonymous one: the page, the API and the image 
   expect(await imageBytes(page, 'alice')).toEqual(bytesBefore)
 })
 
-test('a present switched to anonymous or removed gives the presents image drawn again', async ({ page }) => {
+test('a presents image URL issued before a change draws the presents the page shows now', async ({ page }) => {
   await signIn(page, 'erin')
   await place(page, { 'maint-001': false, 'maint-002': false })
-  const both = await imageBytes(page, 'erin')
-  const bothPath = await imagePath(page, 'erin')
+  const both = await imagePath(page, 'erin')
+  const bothBytes = await imageBytes(page, 'erin')
 
   const [first] = (await accountGifts(page)).filter(gift => !gift.anonymous)
   expect((await api(page, 'PATCH', `/api/account/gifts/${first!.id}`, { anonymous: true })).status).toBe(200)
-  const onePath = await imagePath(page, 'erin')
-  expect(onePath).not.toBe(bothPath)
-  expect(await imageBytes(page, 'erin')).not.toEqual(both)
+  const switched = await page.request.get(both)
+  expect(switched.status()).toBe(200)
+  expect((await switched.body()).equals(bothBytes)).toBe(false)
 
+  const one = await imagePath(page, 'erin')
+  const oneBytes = await imageBytes(page, 'erin')
   const [second] = (await accountGifts(page)).filter(gift => !gift.anonymous)
   expect((await api(page, 'DELETE', `/api/account/gifts/${second!.id}`)).status).toBe(204)
-  expect((await page.request.get('/from/erin')).status()).toBe(404)
-  expect((await page.request.get(onePath)).status()).toBe(404)
+  await place(page, { 'maint-003': false })
+  expect(await imagePath(page, 'erin')).toBe(one)
+  const swapped = await page.request.get(one)
+  expect(swapped.status()).toBe(200)
+  expect((await swapped.body()).equals(oneBytes)).toBe(false)
 
+  const [remaining] = (await accountGifts(page)).filter(gift => !gift.anonymous)
+  expect((await api(page, 'DELETE', `/api/account/gifts/${remaining!.id}`)).status).toBe(204)
+  expect((await page.request.get('/from/erin')).status()).toBe(404)
+  expect((await page.request.get(one)).status()).toBe(404)
   expect((await page.request.get(`/_og/d/c_Presents,login_erin.png`)).status()).toBe(404)
 })
 
