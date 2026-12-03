@@ -20,10 +20,10 @@ test.describe('gift list', () => {
     await expect(card.getByRole('term')).toHaveText(['To', 'From'])
     await expect(card).toContainText(first.anonymous ? 'Santa' : first.from.login)
     await expect(card.getByRole('img')).toHaveAccessibleName(/^A /)
-    await expect(card.getByRole('link', { name: /Show on the tree/ })).toHaveAttribute('href', `/?gift=${first.id}`)
-    await expect(card.getByRole('link', { name: /Show on the tree/ })).toHaveAccessibleName(`Show on the tree: ${title}`)
-    await expect(card.getByRole('link', { name: /Open this gift's page/ })).toHaveAttribute('href', `/gift/${first.id}`)
-    await expect(card.getByRole('link', { name: /Open this gift's page/ })).toHaveAccessibleName(`Open this gift's page: ${title}`)
+    await expect(card.getByRole('link', { name: /Show it on the tree/ })).toHaveAttribute('href', `/?gift=${first.id}`)
+    await expect(card.getByRole('link', { name: /Show it on the tree/ })).toHaveAccessibleName(`Show it on the tree: ${title}`)
+    await expect(card.getByRole('link', { name: /^View it/ })).toHaveAttribute('href', `/gift/${first.id}`)
+    await expect(card.getByRole('link', { name: /^View it/ })).toHaveAccessibleName(`View it: ${title}`)
   })
 
   test('shows an anonymous gift to its recipient from Santa', async ({ page, goto, request }) => {
@@ -97,10 +97,10 @@ test.describe('gift list', () => {
       }
     })
 
-    test(`keeps each "Show on the tree" link on one line at ${width} pixels wide`, async ({ page, goto }) => {
+    test(`keeps each "Show it on the tree" link on one line at ${width} pixels wide`, async ({ page, goto }) => {
       await page.setViewportSize({ width, height: 900 })
       await goto('/gifts', { waitUntil: 'hydration' })
-      const links = page.getByRole('link', { name: /^Show on the tree/ })
+      const links = page.getByRole('link', { name: /^Show it on the tree/ })
       await expect(links).toHaveCount(24)
       for (const link of await links.all()) {
         expect(await link.evaluate(a => a.getClientRects().length)).toBe(1)

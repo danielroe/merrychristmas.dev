@@ -230,7 +230,7 @@ test('restores the scroll position on /me after going back, without moving focus
 test('restores the scroll position on /gifts after going back', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 480 })
   await page.goto('/gifts')
-  const link = page.getByRole('link', { name: 'Open this gift\'s page: Ornament for helper', exact: true })
+  const link = page.getByRole('link', { name: 'View it: Ornament for helper', exact: true })
   await link.scrollIntoViewIfNeeded()
   const y = await page.evaluate(() => Math.round(window.scrollY))
   expect(y).toBeGreaterThan(100)

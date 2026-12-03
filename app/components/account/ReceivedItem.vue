@@ -40,6 +40,20 @@ const name = computed(() => `${props.gift.kind} for ${props.gift.to.login}`)
     :gift="gift"
     :heading-level="3"
   >
+    <template #actions>
+      <button
+        v-if="!confirming"
+        ref="removeButton"
+        type="button"
+        class="button button--danger remove"
+        :aria-label="`Remove the ${name}`"
+        :disabled="busy"
+        @click="ask"
+      >
+        <TreeIcon name="close" />
+        Remove
+      </button>
+    </template>
     <div
       v-if="confirming"
       class="confirm"
@@ -67,26 +81,14 @@ const name = computed(() => `${props.gift.kind} for ${props.gift.to.login}`)
         </button>
       </p>
     </div>
-    <p
-      v-else
-      class="actions"
-    >
-      <button
-        ref="removeButton"
-        type="button"
-        class="button button--danger"
-        :aria-label="`Remove the ${name}`"
-        :disabled="busy"
-        @click="ask"
-      >
-        <TreeIcon name="close" />
-        Remove
-      </button>
-    </p>
   </GiftCard>
 </template>
 
 <style scoped>
+.remove {
+  margin-inline-start: auto;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

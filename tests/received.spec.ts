@@ -51,8 +51,8 @@ test('shows the gifts for you on the account page, above your own gifts', async 
   await expect(present.getByRole('heading', { level: 3, name: 'Present for maintainer-one' })).toBeVisible()
   const received = (await api(page, 'GET', '/api/account/received')).json.gifts as { id: string, kind: string }[]
   const presentId = received.find(g => g.kind === 'present')!.id
-  await expect(present.getByRole('link', { name: 'Open this gift\'s page: Present for maintainer-one' })).toHaveAttribute('href', `/gift/${presentId}`)
-  await expect(present.getByRole('link', { name: 'Show on the tree: Present for maintainer-one' })).toHaveAttribute('href', `/?gift=${presentId}`)
+  await expect(present.getByRole('link', { name: 'View it: Present for maintainer-one' })).toHaveAttribute('href', `/gift/${presentId}`)
+  await expect(present.getByRole('link', { name: 'Show it on the tree: Present for maintainer-one' })).toHaveAttribute('href', `/?gift=${presentId}`)
   await expect(section.getByRole('listitem').filter({ hasText: 'Ornament for maintainer-one' })).toContainText('I depend on your work every day.')
 
   const headings = await page.getByRole('heading', { level: 2 }).allTextContents()

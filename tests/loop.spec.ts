@@ -126,7 +126,7 @@ test('places a present and finds it on the tree, in the list and on its page', a
   await page.goto('/gifts?q=maintainer-one')
   const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Present for maintainer-one' }) })
   await expect(card).toContainText('alice')
-  await expect(card.getByRole('link', { name: 'Open this gift\'s page: Present for maintainer-one', exact: true })).toHaveAttribute('href', `/gift/${gift!.id}`)
+  await expect(card.getByRole('link', { name: 'View it: Present for maintainer-one', exact: true })).toHaveAttribute('href', `/gift/${gift!.id}`)
 
   const response = await page.goto(`/gift/${gift!.id}`)
   expect(response!.status()).toBe(200)

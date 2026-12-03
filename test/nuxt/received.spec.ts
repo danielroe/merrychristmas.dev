@@ -23,7 +23,7 @@ describe('anonymous gifts for you', () => {
     expect(text).toContain('A sponsorship')
     expect(wrapper.findAll('img').map(img => img.attributes('src'))).toEqual([`${present!.to.avatarUrl}&s=40`])
     expect(wrapper.find('h3').text()).toBe('Present for maintainer-one')
-    expect(wrapper.find('a[href^="/gift/"]').attributes('aria-label')).toBe('Open this gift\'s page: Present for maintainer-one')
+    expect(wrapper.find('a[href^="/gift/"]').attributes('aria-label')).toBe('View it: Present for maintainer-one')
     expect(wrapper.find('a[href^="/?gift="]').attributes('href')).toBe(`/?gift=${present!.id}`)
   })
 
