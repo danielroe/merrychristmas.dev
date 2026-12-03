@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { createError } from 'nuxt/server'
 import type { OrnamentMessageKey } from '../../shared/utils/ornament-messages'
-import { gifts } from '../database/schema'
+import { customMessageBans, gifts } from '../database/schema'
 import { assertAccountAge, decideMessage, isBanned } from './custom-messages'
 import type { DecideMessage } from './custom-messages'
 import type { Database } from './database'
@@ -123,6 +123,7 @@ export async function hangOrnament(
     message: request.message,
     customMessage: customMessageScore === null ? null : request.customMessage,
     customMessageScore,
+    customMessageHidden: customMessageScore === null ? false : sql`exists (select 1 from ${customMessageBans} where ${customMessageBans.accountId} = ${sender.id})`,
   }).onConflictDoNothing().returning({ id: gifts.id })
   if (inserted.length === 0) {
     throw alreadyHung(await findExisting())

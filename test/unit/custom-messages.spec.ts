@@ -236,6 +236,28 @@ describe('messages of a sender\'s own', () => {
     expect((await listModeratedMessages(db, NOW)).filter(m => m.from.login === 'alice').map(m => m.hidden).sort()).toEqual([false, true, true])
   })
 
+  it('hides a message from a sender banned while the model was deciding', async () => {
+    const db = await createPgliteDatabase()
+    const { github, decide } = setup()
+    let release!: () => void
+    const held = new Promise<void>(resolve => release = resolve)
+    let started!: () => void
+    const deciding = new Promise<void>(resolve => started = resolve)
+    const checks = { decide: async (text: string) => {
+      started()
+      await held
+      return decide(text)
+    } }
+    const hanging = hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', customMessage: 'Thank you, truly.', anonymous: false }, context, checks)
+    await deciding
+    await setBanned(db, ALICE.id, true)
+    release()
+    const { id } = await hanging
+
+    expect(await getGift(db, id, NOW, SHOWN)).not.toHaveProperty('customMessage')
+    expect((await listModeratedMessages(db, NOW)).map(m => [m.text, m.hidden, m.from.banned])).toEqual([['Thank you, truly.', true, true]])
+  })
+
   it('cannot store a message on an anonymous ornament or a present', async () => {
     const db = await createPgliteDatabase()
     const base = { kind: 'ornament' as const, senderId: 1, senderLogin: 'a', senderType: 'User' as const, senderAvatarUrl: '', recipientId: 2, recipientLogin: 'b', recipientType: 'User' as const, recipientAvatarUrl: '', message: 'thanks', customMessage: 'Hi there', customMessageScore: 0.95 }
