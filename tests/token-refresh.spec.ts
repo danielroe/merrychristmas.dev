@@ -52,6 +52,14 @@ function gitHubCallsSince(count: number) {
   return requestsSince(count).filter(request => request.url.startsWith('https://api.github.com'))
 }
 
+/** The `nuxt-auth-session` cookies a response sets, if any. */
+function sessionCookiesSet(response: { headersArray: () => { name: string, value: string }[] }): string[] {
+  return response.headersArray()
+    .filter(header => header.name.toLowerCase() === 'set-cookie')
+    .map(header => header.value)
+    .filter(value => value.startsWith('nuxt-auth-session='))
+}
+
 test('refreshes a token that is about to expire before asking GitHub anything', async ({ page }) => {
   refreshable({ tokenExpirySeconds: 30, refreshedTokenExpirySeconds: 28800 })
   await signInWithoutPage(page, 'alice')
@@ -184,14 +192,85 @@ test('refreshes once through the gate before the reads of a visit', async ({ pag
 
   const count = server.requests().length
   await page.locator('.account-menu__toggle').click()
-  await page.getByRole('link', { name: 'Your gifts' }).click()
+  await page.getByRole('link', { name: 'Your gifts', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeVisible()
 
   expect(tradesSince(count)).toHaveLength(1)
   expect((await sessionCookie(page.context())).value).not.toBe(before.value)
   const session = await api(page, 'GET', '/api/_auth/session')
   expect(session.json.user.login).toBe('alice')
-  expect(session.json.githubTokenExpiresAt).toBeGreaterThan(Date.now())
+  expect(session.json.githubTokenExpiresIn).toBeGreaterThan(0)
+})
+
+test('refreshes before the repository pages a visit asks for', async ({ page }) => {
+  refreshable({ tokenExpirySeconds: 30 })
+  await signInQuietly(page, 'alice')
+  server.updateWorld((world) => {
+    world.refreshedTokenExpirySeconds = 28800
+  })
+
+  const seen: string[] = []
+  const statuses = new Map<string, number>()
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path === '/api/_auth/github-refresh' || path.startsWith('/api/account/')) seen.push(path)
+  })
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname
+    if (path.startsWith('/api/account/')) statuses.set(path, response.status())
+  })
+
+  await page.getByRole('link', { name: 'Discover' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Choose what to scan' })).toBeVisible()
+  await expect.poll(() => statuses.get('/api/account/repos')).toBe(200)
+  expect(seen[0]).toBe('/api/_auth/github-refresh')
+})
+
+test('sends the refresh before any account read of a visit', async ({ page }) => {
+  refreshable({ tokenExpirySeconds: 30 })
+  await signInQuietly(page, 'alice')
+  server.updateWorld((world) => {
+    world.refreshedTokenExpirySeconds = 28800
+  })
+
+  const seen: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path === '/api/_auth/github-refresh' || path.startsWith('/api/account/')) seen.push(path)
+  })
+
+  await page.locator('.account-menu__toggle').click()
+  await page.getByRole('link', { name: 'Your gifts', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeVisible()
+
+  expect(seen[0]).toBe('/api/_auth/github-refresh')
+  expect(seen.filter(path => path !== '/api/_auth/github-refresh').length).toBeGreaterThan(0)
+})
+
+test('refreshes at the right time on a browser whose clock is hours out', async ({ page }) => {
+  // Three hours behind the server, as a badly set machine is, so a deadline counted from a moment
+  // on the server's clock would look far away and the gate would never fire.
+  await page.addInitScript(() => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() - 3 * 60 * 60 * 1000
+  })
+  refreshable({ tokenExpirySeconds: 30 })
+  await signInQuietly(page, 'alice')
+  server.updateWorld((world) => {
+    world.refreshedTokenExpirySeconds = 28800
+  })
+
+  const seen: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path === '/api/_auth/github-refresh' || path.startsWith('/api/account/')) seen.push(path)
+  })
+
+  await page.locator('.account-menu__toggle').click()
+  await page.getByRole('link', { name: 'Your gifts', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Your presents and ornaments' })).toBeVisible()
+
+  expect(seen[0]).toBe('/api/_auth/github-refresh')
 })
 
 test('the refresh route answers with when the token stops working, and nothing else', async ({ page }) => {
@@ -202,8 +281,27 @@ test('the refresh route answers with when the token stops working, and nothing e
   const refreshed = await api(page, 'POST', '/api/_auth/github-refresh')
   expect(refreshed.status).toBe(200)
   expect(refreshed.headers['cache-control']).toBe('private, no-store')
-  expect(Object.keys(refreshed.json)).toEqual(['githubTokenExpiresAt'])
-  expect(refreshed.json.githubTokenExpiresAt).toBeGreaterThan(Date.now())
+  expect(Object.keys(refreshed.json)).toEqual(['expiresIn'])
+  expect(refreshed.json.expiresIn).toBeGreaterThan(0)
+  expect(tradesSince(count)).toHaveLength(1)
+})
+
+test('the refresh route reports GitHub unavailable, and stops asking for a while', async ({ page }) => {
+  refreshable({ tokenExpirySeconds: 30 })
+  await signInWithoutPage(page, 'alice')
+  server.updateWorld((world) => {
+    world.refreshStatus = 429
+  })
+
+  const count = server.requests().length
+  const refused = await api(page, 'POST', '/api/_auth/github-refresh')
+  expect(refused.status).toBe(503)
+  expect(refused.headers['cache-control']).toBe('private, no-store')
+  expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0)
+  expect(tradesSince(count)).toHaveLength(1)
+
+  expect((await api(page, 'POST', '/api/_auth/github-refresh')).status).toBe(503)
+  expect((await api(page, 'GET', '/api/account/sponsorships')).status).toBe(200)
   expect(tradesSince(count)).toHaveLength(1)
 })
 
@@ -268,6 +366,43 @@ test('stops keeping a signed-out visitor\'s tokens', async ({ page, context }) =
 
   await context.addCookies([stale])
   expect((await api(page, 'GET', '/api/account/sponsorships')).status).toBe(401)
+})
+
+test('a second sign-in does not stop the first session\'s token working', async ({ page, context }) => {
+  refreshable({ tokenExpirySeconds: 30, refreshedTokenExpirySeconds: 3600 })
+  await signInWithoutPage(page, 'alice')
+  expect((await api(page, 'GET', '/api/account/sponsorships')).status).toBe(200)
+  const refreshed = await sessionCookie(context)
+
+  await signInWithoutPage(page, 'alice')
+  server.updateWorld((world) => {
+    world.deadRefresh = ['alice']
+  })
+
+  await context.addCookies([refreshed])
+  expect((await api(page, 'GET', '/api/account/sponsorships')).status).toBe(200)
+})
+
+test('a visitor with no session cookie is sent none', async ({ page }) => {
+  await page.goto('/privacy')
+  const response = await page.request.get('/privacy')
+  expect(sessionCookiesSet(response)).toEqual([])
+})
+
+test('a cookie whose name only ends like the session cookie is ignored', async ({ page, context }) => {
+  await page.goto('/privacy')
+  await context.addCookies([{ name: 'merrychristmas-nuxt-auth-session', value: 'x', url: page.url() }])
+  const response = await page.request.get('/privacy')
+  expect(sessionCookiesSet(response)).toEqual([])
+})
+
+test('a cookie that does not unseal is never replaced with an empty session', async ({ page, context }) => {
+  await page.goto('/privacy')
+  await context.addCookies([{ name: 'nuxt-auth-session', value: 'not-a-session', url: page.url() }])
+  const response = await page.request.get('/privacy')
+  for (const value of sessionCookiesSet(response)) {
+    expect(value).toMatch(/max-age=0/i)
+  }
 })
 
 test('refreshing the token does not move the session end', async ({ page, context }) => {

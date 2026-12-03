@@ -96,6 +96,14 @@ describe('refreshGitHubTokens', () => {
     warn.mockRestore()
   })
 
+  it('reports a token endpoint that never answers as unavailable', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>((_input, init) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+    }))
+    expect(await refreshGitHubTokens(app, 'refresh_one', { fetch, timeoutMs: 5 })).toEqual({ type: 'unavailable' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('reports a request that never arrives as unavailable', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => {
       throw new TypeError('fetch failed')

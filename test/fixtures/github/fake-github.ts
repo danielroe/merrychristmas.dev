@@ -343,26 +343,32 @@ const STATE_PATH = process.env.FAKE_GITHUB_STATE
 
 const emptyState = (): FakeOAuthState => ({ current: {}, grants: {}, revoked: [], traded: [] })
 
-let memoryState = emptyState()
+/** The OAuth state of each world, so two worlds in one process never share a token. */
+const states = new WeakMap<FakeWorld, FakeOAuthState>()
 
-function readState(): FakeOAuthState {
-  if (!STATE_PATH) {
-    return memoryState
+function readState(world: FakeWorld): FakeOAuthState {
+  if (STATE_PATH) {
+    try {
+      return JSON.parse(readFileSync(STATE_PATH, 'utf8')) as FakeOAuthState
+    }
+    catch {
+      return emptyState()
+    }
   }
-  try {
-    return JSON.parse(readFileSync(STATE_PATH, 'utf8')) as FakeOAuthState
+  let state = states.get(world)
+  if (!state) {
+    state = emptyState()
+    states.set(world, state)
   }
-  catch {
-    return emptyState()
-  }
+  return state
 }
 
-function writeState(state: FakeOAuthState) {
+function writeState(world: FakeWorld, state: FakeOAuthState) {
   if (STATE_PATH) {
     writeFileSync(STATE_PATH, JSON.stringify(state))
   }
   else {
-    memoryState = state
+    states.set(world, state)
   }
 }
 
@@ -376,7 +382,7 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
   function loginForToken(authorization: string | null): string | null {
     const token = authorization?.replace(/^(?:Bearer|token) /, '')
     const code = token ? codeOfToken(token) : null
-    if (!code || world.expiredTokens?.includes(token!) || readState().revoked.includes(token!)) {
+    if (!code || world.expiredTokens?.includes(token!) || readState(world).revoked.includes(token!)) {
       return null
     }
     return world.codes[code] ?? null
@@ -702,20 +708,21 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
     return notFound()
   }
 
-  /** Issues tokens for a code, revoking the access token it replaces as GitHub does on a refresh. */
+  /** Issues tokens for a code, revoking the access token a refresh replaces, as GitHub does. */
   function grant(code: string, restart = false): Response {
-    const state = readState()
+    const state = readState(world)
     const grantNumber = restart ? 0 : (state.grants[code] ?? 0)
     const accessToken = accessTokenFor(code, grantNumber)
     const expiresIn = (restart ? world.tokenExpirySeconds : world.refreshedTokenExpirySeconds ?? world.tokenExpirySeconds) ?? 28_800
-    const replaced = state.current[code]
+    // A refresh replaces one access token with another and revokes the first. Signing in again does not.
+    const replaced = restart ? undefined : state.current[code]
     state.revoked = state.revoked.filter(token => token !== accessToken && token !== replaced)
     if (replaced && replaced !== accessToken) {
       state.revoked = [...state.revoked, replaced].slice(-200)
     }
     state.current[code] = accessToken
     state.grants[code] = grantNumber + 1
-    writeState(state)
+    writeState(world, state)
     return json({
       access_token: accessToken,
       token_type: 'bearer',
@@ -745,12 +752,12 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
         }
         const refreshToken = params.refresh_token ?? ''
         const code = refreshToken.replace(/^refresh_/, '').replace(/_[^_]+$/, '')
-        const state = readState()
+        const state = readState(world)
         if (!world.codes[code] || world.deadRefresh?.includes(code) || state.traded.includes(refreshToken)) {
           return json({ error: 'bad_refresh_token', error_description: 'The refresh token passed is incorrect or expired.' })
         }
         state.traded.push(refreshToken)
-        writeState(state)
+        writeState(world, state)
         if (world.refreshDelayMs) {
           await new Promise(resolve => setTimeout(resolve, world.refreshDelayMs))
         }
