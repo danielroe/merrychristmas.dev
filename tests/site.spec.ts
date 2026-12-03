@@ -323,7 +323,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
     const list = (await page.getByRole('contentinfo').getByRole('list').boundingBox())!
     expect(Math.abs(list.x + list.width / 2 - (footer.x + footer.width / 2))).toBeLessThanOrEqual(1)
     await expect(page.getByRole('contentinfo').locator('svg')).toHaveCount(4)
-    await expect(page.getByRole('contentinfo').getByRole('listitem')).toHaveText(['Privacy', 'Source', 'Made with by @danielroe.dev', 'Hosted on Vercel'])
+    const credit = viewport.width >= 1344 ? 'Made with by @danielroe and @trueberryless' : 'Made with by @danielroe'
+    await expect(page.getByRole('contentinfo').getByRole('listitem')).toHaveText(['Privacy', 'Source', credit, 'Hosted on Vercel'], { useInnerText: true })
     const items = await Promise.all((await page.getByRole('contentinfo').getByRole('listitem').all()).map(async item => (await item.boundingBox())!))
     expect(new Set(items.map(box => Math.round(box.y))).size).toBe(1)
     for (const panel of [page.locator('.home__intro'), page.locator('.home__stats'), ...await page.locator('.tree-view__controls button').all()]) {
@@ -404,22 +405,23 @@ test.describe('on a touch screen', () => {
   })
 })
 
-test('the footer links to the privacy page, the source, the author and the host', async ({ page }) => {
+test('the footer links to the privacy page, the source, the authors and the host', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/gifts')
   const footer = page.getByRole('contentinfo')
   const links = footer.getByRole('link')
-  await expect(links).toHaveCount(4)
-  await expect(links).toHaveText(['Privacy', 'Source', '@danielroe.dev', 'Vercel'])
+  await expect(links).toHaveCount(5)
+  await expect(links).toHaveText(['Privacy', 'Source', '@danielroe', '@trueberryless', 'Vercel'])
   await expect(footer.getByRole('img')).toHaveCount(1)
   await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
   await expect(footer.getByRole('link', { name: 'Source' })).toHaveAttribute('href', 'https://github.com/danielroe/merrychristmas.dev')
-  await expect(footer.getByRole('link', { name: '@danielroe.dev' })).toHaveAttribute('href', 'https://bsky.app/profile/danielroe.dev')
+  await expect(footer.getByRole('link', { name: '@danielroe' })).toHaveAttribute('href', 'https://github.com/danielroe')
+  await expect(footer.getByRole('link', { name: '@trueberryless' })).toHaveAttribute('href', 'https://github.com/trueberryless')
   await expect(footer.getByRole('link', { name: 'Vercel' })).toHaveAttribute('href', 'https://vercel.com')
   for (const link of await footer.getByRole('link').all()) {
     await expect(link).not.toHaveAttribute('target', /./)
   }
-  await expect(footer.getByRole('listitem')).toHaveText(['Privacy', 'Source', 'Made with by @danielroe.dev', 'Hosted on Vercel'])
+  await expect(footer.getByRole('listitem')).toHaveText(['Privacy', 'Source', 'Made with by @danielroe and @trueberryless', 'Hosted on Vercel'])
   const flakes = footer.locator('.site-footer__flake')
   await expect(flakes).toHaveCount(3)
   for (const flake of await flakes.all()) {

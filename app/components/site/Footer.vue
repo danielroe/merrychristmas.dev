@@ -76,7 +76,7 @@ const Flake: FunctionalComponent = () => h('svg', {
         /><path
           class="site-footer__heart-shine"
           :d="heart.shine"
-        /></svg> by <a href="https://bsky.app/profile/danielroe.dev">@danielroe.dev</a>
+        /></svg> by <a href="https://github.com/danielroe">@danielroe</a><span class="site-footer__coauthor"> and <a href="https://github.com/trueberryless">@trueberryless</a></span>
       </li>
       <li>
         <Flake />Hosted on <a href="https://vercel.com">Vercel</a>
@@ -118,7 +118,9 @@ const Flake: FunctionalComponent = () => h('svg', {
 
 .site-footer li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 0.375em;
   min-height: 3rem;
 }
@@ -129,6 +131,11 @@ const Flake: FunctionalComponent = () => h('svg', {
 
 .site-footer a:hover {
   color: var(--color-accent-strong);
+}
+
+/* Its words and link sit in the line like the ones before them, with the same gaps. */
+.site-footer__coauthor {
+  display: contents;
 }
 
 .site-footer__heart {
@@ -201,6 +208,13 @@ const Flake: FunctionalComponent = () => h('svg', {
 
   .site-footer--snow li {
     min-height: 2.5rem;
+  }
+
+  /* The second credit fits on the snow, between the tree's panels, only in wider windows. */
+  @media (width < 84rem) {
+    .site-footer--snow .site-footer__coauthor {
+      display: none;
+    }
   }
 
   .site-footer--snow :deep(.site-footer__flake) {
