@@ -10,6 +10,7 @@ import { hangOrnament } from '../../server/utils/ornaments'
 import { listAccountSponsorships, placePresents } from '../../server/utils/presents'
 import type { PublishContext } from '../../server/utils/publish'
 import { listDeclinedOrnaments, removeReceivedGift, setGiftOptOut } from '../../server/utils/recipients'
+import { readTotals } from '../../server/utils/totals'
 import { createFakeFetch } from '../fixtures/github/fake-github'
 import { createWorld, NOW } from '../fixtures/github/world'
 
@@ -21,6 +22,10 @@ const CAROL = { id: 1003, login: 'carol', type: 'User' as const, avatarUrl: 'htt
 const ONE = 2001
 const ctx: PublishContext = { now: () => NOW, random: () => 0.5 }
 const later = new Date(NOW.getTime() + 7 * HOUR)
+const EMPTY = { count: 0, cents: 0, unpriced: 0 }
+const NO_TOTALS = { christmas: { monthly: EMPTY, oneTime: EMPTY }, all: { monthly: EMPTY, oneTime: EMPTY } }
+/** What alice's one placed sponsorship of maintainer-one adds: its monthly tier. */
+const ONE_TIER = { count: 1, cents: 104729, unpriced: 0 }
 
 const github = (login: string) => createGitHubClient(`gho_${login}`, { fetch: createFakeFetch(createWorld()) })
 
@@ -170,6 +175,7 @@ describe('no gifts for me', () => {
     const racing = beforeGiftInsert(db, () => setGiftOptOut(db, ONE, true))
     expect(await placePresents(racing, github('alice'), SECRET, ALICE, [{ id: ref, anonymous: false }], ctx)).toMatchObject({ placed: [], optedOut: [ref] })
     expect(await db.select().from(gifts)).toEqual([])
+    expect(await readTotals(db)).toEqual(NO_TOTALS)
 
     await setGiftOptOut(db, ONE, false)
     const racingOrnament = beforeGiftInsert(db, () => setGiftOptOut(db, ONE, true))
@@ -186,6 +192,7 @@ describe('no gifts for me', () => {
     const racing = beforeGiftInsert(db, () => removeReceivedGift(db, SECRET, ONE, gift!.id, NOW))
     expect(await placePresents(racing, github('alice'), SECRET, ALICE, [{ id: ref, anonymous: true }], ctx)).toMatchObject({ placed: [], declined: [ref] })
     expect(await db.select().from(gifts)).toEqual([])
+    expect((await readTotals(db)).all.monthly).toEqual(ONE_TIER)
   })
 
   it('leaves no gift behind when placing races turning gifts off', async () => {
@@ -216,6 +223,7 @@ describe('no gifts for me', () => {
       if (round % 2 === 1) steps.reverse()
       await Promise.all(steps)
       expect(await db.select().from(gifts).where(eq(gifts.recipientId, ONE)), `round ${round}`).toEqual([])
+      expect((await readTotals(db)).all.monthly, `round ${round}`).toEqual(ONE_TIER)
     }
   })
 })

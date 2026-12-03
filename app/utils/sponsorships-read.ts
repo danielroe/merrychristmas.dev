@@ -49,6 +49,16 @@ export function trackSponsorshipsRead(read: SponsorshipsRead): ReadHooks {
     onRequest() {
       read.at = Date.now()
     },
+    ...trackSponsorshipLookup(read),
+  }
+}
+
+/**
+ * The hook that records how a lookup of one sponsorship was answered on `read`, without counting
+ * it as a read of them all.
+ */
+export function trackSponsorshipLookup(read: SponsorshipsRead): Pick<ReadHooks, 'onResponse'> {
+  return {
     onResponse({ response }) {
       settleSponsorshipsRead(read, response.status, retryAfterMs({ response, data: response._data }))
     },

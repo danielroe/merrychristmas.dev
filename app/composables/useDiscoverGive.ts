@@ -2,7 +2,7 @@ import type { InjectionKey } from 'vue'
 import type { PlaceRequest } from '~/composables/usePresentPlacement'
 import type { Gift, GiftParty } from '#shared/types/gift'
 import type { AccountSponsorship } from '#shared/utils/account/types'
-import { retryAfterMs, trackSponsorshipsRead } from '~/utils/sponsorships-read'
+import { retryAfterMs, trackSponsorshipLookup, trackSponsorshipsRead } from '~/utils/sponsorships-read'
 import { useSponsorshipsRead } from '~/composables/useSponsorshipsRead'
 import { createSponsorshipWatch } from '~/utils/sponsorship-watch'
 import type { SponsorshipWatch, WatchOutcome, WatchState } from '~/utils/sponsorship-watch'
@@ -79,8 +79,9 @@ export const DISCOVER_GIVE: InjectionKey<DiscoverGiveContext> = Symbol('discover
  * Giving a present to someone found on `/discover`, one recipient at a time: explaining, then
  * watching for the new sponsorship while the dialog is open and the tab visible, then placing it
  * through the same queue as `/me` once the visitor asks. Each recipient's progress is kept, so
- * closing and reopening the dialog carries on where it was. New sponsorships are matched by the
- * recipient's account ID. Call it in a page's setup.
+ * closing and reopening the dialog carries on where it was. Each check looks up the one
+ * sponsorship, and a sponsorship found is added to the list `/me` shows. New sponsorships are
+ * matched by the recipient's account ID. Call it in a page's setup.
  */
 export function useDiscoverGive() {
   const { user } = useUserSession()
@@ -93,29 +94,103 @@ export function useDiscoverGive() {
   const records = shallowReactive(new Map<number, FlowRecord>())
   const openId = ref<number | null>(null)
   const visible = ref(true)
-  /** Placements the server accepted from here, by sponsorship, each with how many reads of the sponsorships had started by then. */
+  /** Placements the server accepted from here, by sponsorship, each with how many lookups had started by then. */
   const accepted = shallowRef(new Map<string, { request: PlaceRequest, reads: number }>())
   let readsStarted = 0
-  let readShown = 0
+  let listsStarted = 0
+  let listShown = 0
+  /** The latest lookup of each recipient, and how many lookups had started when it did. */
+  const latest = new Map<number, { read: number, row: AccountSponsorship | null }>()
+  /** Recipients placed for since the last reconciliation. */
+  const placedFor = new Map<number, GiveRecipient>()
 
-  async function readSponsorships() {
-    const read = ++readsStarted
+  function statusOf(error: unknown): number | undefined {
+    const failure = error as { statusCode?: number, status?: number }
+    return failure.statusCode ?? failure.status
+  }
+
+  /** The list with this recipient's rows replaced by the one found, or with none of them when it is gone. */
+  function placeRow(list: AccountSponsorship[], recipientId: number, found: AccountSponsorship | null): AccountSponsorship[] {
+    const next: AccountSponsorship[] = []
+    let placed = false
+    for (const row of list) {
+      if (row.recipientId !== recipientId) {
+        next.push(row)
+      }
+      else if (found && !placed) {
+        next.push(found)
+        placed = true
+      }
+    }
+    if (found && !placed) {
+      next.push(found)
+    }
+    return next
+  }
+
+  async function readList() {
+    const started = ++listsStarted
     const list = await $fetch<AccountSponsorship[]>('/api/account/sponsorships', {
       retry: 0,
       ...trackSponsorshipsRead(lastRead),
     })
-    if (read < readShown) return
-    readShown = read
-    sponsorships.value = list
-    cached.data.value = list
-    if ([...accepted.value.values()].some(entry => entry.reads < read)) {
-      accepted.value = new Map([...accepted.value].filter(([, entry]) => entry.reads >= read))
+    if (started < listShown) return list
+    listShown = started
+    // The list lags behind a lookup, so the last lookup of each recipient is kept over it.
+    const rows = [...latest].reduce(
+      (rows, [recipientId, found]) => placeRow(rows, recipientId, found.row),
+      list,
+    )
+    sponsorships.value = rows
+    cached.data.value = rows
+    return list
+  }
+
+  async function findListed(recipient: GiveRecipient) {
+    return (await readList()).find(s => s.recipientId === recipient.id) ?? null
+  }
+
+  async function lookUp(recipient: GiveRecipient) {
+    const read = ++readsStarted
+    let found: AccountSponsorship | null
+    try {
+      found = await $fetch<AccountSponsorship | null>(`/api/account/sponsorships/${encodeURIComponent(recipient.login)}`, {
+        query: { type: recipient.type },
+        retry: 0,
+        ...trackSponsorshipLookup(lastRead),
+      })
     }
+    catch (error) {
+      if (statusOf(error) !== 404) throw error
+      // GitHub has no account by the login the row showed; the list gives the account's current one.
+      found = await findListed(recipient)
+    }
+    if (found && found.recipientId !== recipient.id) {
+      found = await findListed(recipient)
+    }
+    if (read < (latest.get(recipient.id)?.read ?? 0)) return
+    latest.set(recipient.id, { read, row: found })
+    sponsorships.value = placeRow(sponsorships.value, recipient.id, found)
+    if (cached.data.value) cached.data.value = placeRow(cached.data.value, recipient.id, found)
+    if (!found) {
+      restartIfStopped(recipient)
+      return
+    }
+    const entry = accepted.value.get(found.id)
+    if (entry && entry.reads < read) {
+      accepted.value = new Map([...accepted.value].filter(([id]) => id !== found.id))
+    }
+  }
+
+  function reconcile() {
+    const recipients = [...placedFor.values()]
+    placedFor.clear()
+    return Promise.all([refreshGifts(), ...recipients.map(recipient => lookUp(recipient).catch(() => {}))])
   }
 
   const placement = usePresentPlacement({
     sponsorships,
-    reconcile: () => Promise.all([refreshGifts(), readSponsorships().catch(() => {})]),
+    reconcile,
     onBatch: ({ requests, result }) => {
       const placed = requests.filter(request => result?.placed.includes(request.id))
       if (placed.length > 0) accepted.value = new Map([...accepted.value, ...placed.map(request => [request.id, { request, reads: readsStarted }] as const)])
@@ -126,16 +201,36 @@ export function useDiscoverGive() {
     return sponsorships.value.find(s => s.recipientId === id) ?? null
   }
 
-  async function check(id: number): Promise<WatchOutcome> {
+  async function check(recipient: GiveRecipient): Promise<WatchOutcome> {
     try {
-      await readSponsorships()
+      await lookUp(recipient)
     }
     catch (error) {
-      const status = (error as { statusCode?: number, status?: number }).statusCode ?? (error as { status?: number }).status
+      const status = statusOf(error)
       if (status === 401) return { type: 'failed' }
       return { type: 'slow', retryAfterMs: status === 429 ? retryAfterMs(error) : undefined }
     }
-    return sponsorshipOf(id) ? { type: 'found' } : { type: 'none' }
+    return sponsorshipOf(recipient.id) ? { type: 'found' } : { type: 'none' }
+  }
+
+  function watchFor(recipient: GiveRecipient): SponsorshipWatch {
+    return createSponsorshipWatch({
+      check: () => check(recipient),
+      active: () => openId.value === recipient.id && visible.value,
+      onState: (state) => {
+        const current = records.get(recipient.id)
+        if (current) records.set(recipient.id, { ...current, watchState: state })
+      },
+    })
+  }
+
+  /** Checks again for a recipient whose sponsorship went away after the watch had stopped on it. */
+  function restartIfStopped(recipient: GiveRecipient) {
+    const current = records.get(recipient.id)
+    if (!current?.followed || sponsorshipOf(recipient.id) || current.watch.state() !== 'found') return
+    const watch = watchFor(recipient)
+    records.set(recipient.id, { ...current, watch, watchState: 'idle' })
+    watch.start()
   }
 
   function record(recipient: GiveRecipient): FlowRecord {
@@ -146,14 +241,7 @@ export function useDiscoverGive() {
       followed: false,
       watchState: 'idle',
       anonymous: false,
-      watch: createSponsorshipWatch({
-        check: () => check(recipient.id),
-        active: () => openId.value === recipient.id && visible.value,
-        onState: (state) => {
-          const current = records.get(recipient.id)
-          if (current) records.set(recipient.id, { ...current, watchState: state })
-        },
-      }),
+      watch: watchFor(recipient),
     }
     records.set(recipient.id, created)
     return created
@@ -237,7 +325,7 @@ export function useDiscoverGive() {
     const found = record(recipient)
     openId.value = recipient.id
     found.watch.resume()
-    if (sponsorshipOf(recipient.id)) void readSponsorships().catch(() => {})
+    if (sponsorshipOf(recipient.id)) void lookUp(recipient).catch(() => {})
   }
 
   function hide() {
@@ -268,7 +356,9 @@ export function useDiscoverGive() {
   function place() {
     const flow = current.value
     if (!flow?.sponsorship || flow.phase !== 'found' || flow.sponsorship.declined) return
-    void placement.place([{ id: flow.sponsorship.id, anonymous: flow.anonymous }])
+    const { id, to, recipientId } = flow.sponsorship
+    placedFor.set(flow.recipient.id, flow.recipient)
+    void placement.place([{ id, to: { id: recipientId, login: to.login, type: to.type }, anonymous: flow.anonymous }])
   }
 
   function onVisibility() {
@@ -291,7 +381,7 @@ export function useDiscoverGive() {
   function loadSponsorships() {
     if (sponsorshipsLoaded) return
     sponsorshipsLoaded = true
-    void readSponsorships().catch(() => {
+    void readList().catch(() => {
       sponsorshipsLoaded = false
     })
   }

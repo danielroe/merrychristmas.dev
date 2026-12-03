@@ -6,7 +6,8 @@ import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
 import { CUSTOM_MESSAGE_FALLBACK, customMessageProblem, isOrnamentMessageKey, normaliseCustomMessage } from '../../shared/utils/ornament-messages'
 import type { GiftQuery } from './gifts'
 import type { HangOrnamentRequest } from './ornaments'
-import type { PlacePresentRequest } from './presents'
+import type { PlacePresentRecipient, PlacePresentRequest } from './presents'
+import type { Sponsorable } from './sponsorships'
 
 export const MAX_GIFT_PAGE_SIZE = 100
 export const DEFAULT_GIFT_PAGE_SIZE = 50
@@ -80,7 +81,7 @@ export function parseGiftQuery(query: Record<string, unknown>): GiftQuery {
 /** Validates the body of `POST /api/account/presents`. */
 export function parsePlacePresentsBody(body: unknown): PlacePresentRequest[] {
   if (!isRecord(body) || !Array.isArray(body.presents)) {
-    invalid('Send `presents`, a list of `{ id, anonymous }`.')
+    invalid('Send `presents`, a list of `{ id, to, anonymous }`.')
   }
   if (body.presents.length === 0 || body.presents.length > MAX_PRESENTS_PER_REQUEST) {
     invalid(`Place between 1 and ${MAX_PRESENTS_PER_REQUEST} presents at a time.`)
@@ -94,8 +95,38 @@ export function parsePlacePresentsBody(body: unknown): PlacePresentRequest[] {
       invalid('Each present may be listed once.')
     }
     seen.add(item.id)
-    return { id: item.id, anonymous: item.anonymous }
+    if (item.to === undefined) {
+      return { id: item.id, anonymous: item.anonymous }
+    }
+    return { id: item.id, to: parseRecipient(item.to), anonymous: item.anonymous }
   })
+}
+
+function parseRecipient(to: unknown): PlacePresentRecipient {
+  if (!isRecord(to) || !isAccountId(to.id) || !isGitHubLogin(to.login) || !isAccountType(to.type)) {
+    invalid('A present\'s `to` needs the recipient\'s `id`, `login` and `type`.')
+  }
+  return { id: to.id, login: to.login, type: to.type }
+}
+
+function isAccountId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+function isAccountType(value: unknown): value is Sponsorable['type'] {
+  return value === 'User' || value === 'Organization'
+}
+
+/** Validates the route parameters of `GET /api/account/sponsorships/:login`. */
+export function parseSponsorableQuery(login: string | undefined, query: Record<string, unknown>): Sponsorable {
+  if (!isGitHubLogin(login)) {
+    invalid('The login must be a GitHub login.')
+  }
+  const type = single(query.type)
+  if (!isAccountType(type)) {
+    invalid('`type` must be `User` or `Organization`.')
+  }
+  return { login, type }
 }
 
 /** Validates the body of `POST /api/account/ornaments`. */

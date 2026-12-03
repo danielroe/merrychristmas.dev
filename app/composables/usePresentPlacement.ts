@@ -1,3 +1,4 @@
+import type { GiftParty } from '#shared/types/gift'
 import type { AccountSponsorship, PlacePresentsResult } from '#shared/utils/account/types'
 import { MAX_PRESENTS_PER_REQUEST } from '#shared/utils/account/validation'
 
@@ -6,6 +7,8 @@ const COLLECT_MS = 500
 
 export interface PlaceRequest {
   id: string
+  /** The sponsorship's recipient as its row shows it, so the server checks only that sponsorship. */
+  to?: { id: number, login: string, type: GiftParty['type'] }
   anonymous: boolean
 }
 

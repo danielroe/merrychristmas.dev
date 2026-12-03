@@ -27,7 +27,14 @@ export interface FakeSponsorship {
   privacyLevel?: 'PUBLIC' | 'PRIVATE'
   /** Past sponsorships are only listed with `activeOnly: false`. */
   isActive?: boolean
+  /** Left out of `sponsorshipsAsSponsor`, as a new sponsorship is for some minutes after it is created. */
+  unlisted?: boolean
+  /** Returned by the single lookup even when the viewer asks for active ones only, as GitHub does for an ended one it has not settled yet. */
+  returnInactive?: boolean
+  /** The recipient's login. One missing from `accounts` is a deleted account. */
   to: string
+  /** The type the recipient's node reports, when it is not the type of the account it names. */
+  sponsorableType?: 'User' | 'Organization' | 'Bot'
   /** The tier's price, $5 a month when unset. Null when GitHub reports no readable tier. */
   tier?: { monthlyPriceInCents: number } | null
 }
@@ -84,6 +91,10 @@ export interface FakeWorld {
   rateLimitRemaining?: Record<string, number>
   /** The OAuth scopes each login's token was granted. Defaults to `read:user`, all the site asks for. */
   scopes?: Record<string, string[]>
+  /** Answers `user(login)` and `organization(login)` for an account of the other type, rather than `NOT_FOUND`. */
+  looseTypes?: boolean
+  /** Errors to add to every single-sponsorship lookup, with the paths the test gives. */
+  lookupErrors?: { type?: string, path?: (string | number)[], message: string }[]
   /** How the fake decision model answers. */
   decisions?: {
     /** Words that make a message unkind. Defaults to `useless` and `hate`. */
@@ -97,16 +108,27 @@ export interface FakeWorld {
 export const FAKE_GATEWAY_KEY = 'test-gateway-key'
 
 /**
- * GraphQL fields that need an OAuth scope, as GitHub enforces them: the field, a pattern that finds
- * it in a query, and the scopes any one of which grants it. A scope also grants its narrower ones.
+ * GraphQL fields that need an OAuth scope, as GitHub enforces them: the field, or the first of the
+ * fields the query asks inside it, a pattern that finds the field in a query, and the scopes any
+ * one of which grants it. A scope also grants its narrower ones.
  */
-const SCOPED_FIELDS: { field: string, pattern: RegExp, scopes: string[] }[] = [
+const SCOPED_FIELDS: { field: string | ((query: string) => string), pattern: RegExp, scopes: string[] }[] = [
   { field: 'platform', pattern: /\bfundingLinks\s*\{[^}]*\bplatform\b/, scopes: ['public_repo'] },
   { field: 'url', pattern: /\bfundingLinks\s*\{[^}]*\burl\b/, scopes: ['public_repo'] },
   { field: 'sponsorshipsAsSponsor', pattern: /\bviewer\b[\s\S]*\bsponsorshipsAsSponsor\b/, scopes: ['read:user'] },
   // GitHub reads an organisation in user search results only with `read:org`, even its login.
   { field: 'login', pattern: /\bsearch\s*\([^)]*type:\s*USER[\s\S]*\.\.\.\s*on\s+Organization\b/, scopes: ['read:org'] },
+  {
+    field: query => firstSelected(query, ['id', 'createdAt', 'isActive', 'isOneTimePayment', 'privacyLevel']) ?? 'sponsorshipForViewerAsSponsor',
+    pattern: /\bsponsorshipForViewerAsSponsor\b/,
+    scopes: ['read:user'],
+  },
 ]
+
+/** The first of `fields` the query selects, in the order given, or null when it selects none. */
+function firstSelected(query: string, fields: string[]): string | null {
+  return fields.find(field => new RegExp(`(?:^|[\\s{(])${field}(?=[\\s}])`).test(query)) ?? null
+}
 const SCOPE_IMPLIES: Record<string, string[]> = {
   repo: ['public_repo', 'repo:status', 'repo_deployment', 'repo:invite', 'security_events'],
   user: ['read:user', 'user:email', 'user:follow'],
@@ -118,23 +140,61 @@ function grants(granted: string[], scope: string): boolean {
 
 /** GitHub's response to a query with a field the token's scopes do not cover. */
 function insufficientScopes(query: string, granted: string[]): { type: string, message: string, locations: { line: number, column: number }[] }[] {
-  return SCOPED_FIELDS
-    .filter(rule => rule.pattern.test(query) && !rule.scopes.some(scope => grants(granted, scope)))
+  const violations = [
+    ...SCOPED_FIELDS
+      .filter(rule => rule.pattern.test(query))
+      .map(rule => ({ field: typeof rule.field === 'function' ? rule.field(query) : rule.field, scopes: rule.scopes })),
+    ...organisationRootFields(query),
+  ]
+  return violations
+    .filter(rule => !rule.scopes.some(scope => grants(granted, scope)))
     .map((rule) => {
       const before = query.slice(0, query.search(new RegExp(`\\b${rule.field}\\b`)))
       const lines = before.split('\n')
       return {
         type: 'INSUFFICIENT_SCOPES',
         locations: [{ line: lines.length, column: lines.at(-1)!.length + 1 }],
-        message: `Your token has not been granted the required scopes to execute this query. The '${rule.field}' field requires one of the following scopes: [${rule.scopes.map(s => `'${s}'`).join(', ')}], but your token has only been granted the: [${granted.map(s => `'${s}'`).join(', ')}] scopes. Please modify your token's scopes at: https://github.com/settings/tokens.`,
+        message: `Your token has not been granted the required scopes to execute this query. The '${rule.field}' field requires one of the following scopes: [${rule.scopes.map(s => `'${s}'`).join(', ')}], but your token has only been granted the: [${granted.length > 0 ? granted.map(s => `'${s}'`).join(', ') : `''`}] scopes. Please modify your token's scopes at: https://github.com/settings/tokens.`,
       }
     })
+}
+
+/**
+ * The root fields of `organization(login:)` that read the organisation itself, which need `read:org`.
+ * `__typename` and the sponsorship inside it do not, so the sponsorship can be read with `read:user`.
+ */
+function organisationRootFields(query: string): { field: string, scopes: string[] }[] {
+  const opening = /\borganization\s*\([^)]*\)\s*\{/.exec(query)
+  if (!opening) {
+    return []
+  }
+  const selections = query.slice(opening.index + opening[0].length)
+  let root = ''
+  let depth = 0
+  for (const character of selections) {
+    if (character === '{') {
+      depth++
+    }
+    else if (character === '}') {
+      if (depth === 0) {
+        break
+      }
+      depth--
+    }
+    else if (depth === 0) {
+      root += character
+    }
+  }
+  const field = /(?:^|\s)(id|databaseId|login|avatarUrl)(?=\s|$)/.exec(root)?.[1]
+  return field ? [{ field, scopes: ['read:org'] }] : []
 }
 
 export interface FakeRequest {
   method: string
   url: string
   authorization: string | null
+  /** The query of a GraphQL request. */
+  query?: string
 }
 
 interface FakeDecisionRequest {
@@ -276,6 +336,31 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
     }
   }
 
+  function tierOf(s: FakeSponsorship) {
+    return { tier: s.tier === null ? null : { monthlyPriceInCents: s.tier?.monthlyPriceInCents ?? 500, isOneTime: s.isOneTimePayment ?? false } }
+  }
+
+  function sponsorableOf(s: FakeSponsorship) {
+    const account = byLogin(s.to)
+    if (!account) {
+      return null
+    }
+    const node = graphqlAccount(account)
+    return s.sponsorableType ? { ...node, __typename: s.sponsorableType } : node
+  }
+
+  function sponsorshipNode(s: FakeSponsorship, withTier: boolean) {
+    return {
+      id: s.id,
+      createdAt: s.createdAt,
+      isActive: s.isActive !== false,
+      isOneTimePayment: s.isOneTimePayment ?? false,
+      privacyLevel: s.privacyLevel ?? 'PUBLIC',
+      ...(withTier ? tierOf(s) : {}),
+      sponsorable: sponsorableOf(s),
+    }
+  }
+
   function stats(repo: FakeRepo) {
     const weeks = 60
     return (repo.contributors ?? []).map((contributor) => {
@@ -294,7 +379,7 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
     const { query, variables = {} } = body
     const scopeErrors = insufficientScopes(query, scopesOf(login))
     if (scopeErrors.length > 0) {
-      return json({ errors: scopeErrors }, { headers })
+      return json({ data: null, errors: scopeErrors }, { headers })
     }
     if (query.includes('sponsorshipsAsSponsor')) {
       const viewer = byLogin(login)!
@@ -302,17 +387,9 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
       const activeOnly = !/activeOnly:\s*false/.test(query)
       const pageSize = Math.min(100, Number(/first:\s*(\d+)/.exec(query)?.[1] ?? 100))
       const offset = typeof variables.after === 'string' ? Number(variables.after) : 0
-      const all = (world.sponsorships[login] ?? []).filter(s => !activeOnly || s.isActive !== false)
+      const all = (world.sponsorships[login] ?? []).filter(s => !s.unlisted && (!activeOnly || s.isActive !== false))
       const hasNextPage = offset + pageSize < all.length
-      const nodes = all.slice(offset, offset + pageSize).map(s => ({
-        id: s.id,
-        createdAt: s.createdAt,
-        isActive: s.isActive !== false,
-        isOneTimePayment: s.isOneTimePayment ?? false,
-        privacyLevel: s.privacyLevel ?? 'PUBLIC',
-        ...(withTier ? { tier: s.tier === null ? null : { monthlyPriceInCents: s.tier?.monthlyPriceInCents ?? 500, isOneTime: s.isOneTimePayment ?? false } } : {}),
-        sponsorable: graphqlAccount(byLogin(s.to)!),
-      }))
+      const nodes = all.slice(offset, offset + pageSize).map(s => sponsorshipNode(s, withTier))
       return json({
         data: {
           viewer: {
@@ -321,6 +398,30 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
           },
         },
       }, { headers })
+    }
+    if (query.includes('sponsorshipForViewerAsSponsor')) {
+      const field = /\b(user|organization)\s*\(\s*login:/.exec(query)?.[1] as 'user' | 'organization' | undefined
+      if (!field) {
+        return json({ errors: [{ message: 'The test GitHub does not know this query.' }] }, { headers })
+      }
+      const viewer = graphqlAccount(byLogin(login)!)
+      const requested = String(variables.login)
+      const account = byLogin(requested)
+      const expected = field === 'user' ? 'User' : 'Organization'
+      if (!account || (account.type !== expected && !world.looseTypes)) {
+        return json({
+          data: { viewer, [field]: null },
+          errors: [{ type: 'NOT_FOUND', path: [field], message: `Could not resolve to ${field === 'user' ? 'a User' : 'an Organization'} with the login of '${requested}'.` }],
+        }, { headers })
+      }
+      const activeOnly = !/activeOnly:\s*false/.test(query)
+      const s = (world.sponsorships[login] ?? []).find(s => s.to.toLowerCase() === account.login.toLowerCase())
+      const inactive = !!s && activeOnly && s.isActive === false && !s.returnInactive
+      const value = {
+        __typename: graphqlAccount(account).__typename,
+        sponsorshipForViewerAsSponsor: s && !inactive ? sponsorshipNode(s, /\btier\s*\{/.test(query)) : null,
+      }
+      return json({ data: { viewer, [field]: value }, ...(world.lookupErrors ? { errors: world.lookupErrors } : {}) }, { headers })
     }
     if (query.includes('repository(owner:')) {
       const data: Record<string, unknown> = {}
@@ -517,7 +618,10 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
     const request = new Request(input, init)
     const url = new URL(request.url)
     const authorization = request.headers.get('authorization')
-    options.onRequest?.({ method: request.method, url: url.href, authorization })
+    const query = url.href === 'https://api.github.com/graphql' && request.method === 'POST'
+      ? (JSON.parse(await request.clone().text()) as { query?: string }).query
+      : undefined
+    options.onRequest?.({ method: request.method, url: url.href, authorization, ...(query === undefined ? {} : { query }) })
 
     if (url.origin === 'https://github.com' && url.pathname === '/login/oauth/access_token' && request.method === 'POST') {
       const text = await request.text()

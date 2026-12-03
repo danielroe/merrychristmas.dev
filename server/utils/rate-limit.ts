@@ -20,17 +20,17 @@ export const RATE_LIMITS = {
 
 export type RateLimitBucket = keyof typeof RATE_LIMITS
 
-/** Counts one request in a fixed window, and returns whether it is within the limit. */
-export async function consumeRateLimit(db: Database, bucket: RateLimitBucket, userId: number, now = new Date()): Promise<{ allowed: boolean, retryAfter: number }> {
+/** Counts `cost` requests in a fixed window, and returns whether it is within the limit. */
+async function countInWindow(db: Database, bucket: RateLimitBucket, userId: number, cost: number, now: Date): Promise<{ allowed: boolean, retryAfter: number }> {
   const { limit, windowSeconds } = RATE_LIMITS[bucket]
   const windowEnd = new Date(now.getTime() - windowSeconds * 1000).toISOString()
   const expired = sql`${rateLimits.windowStart} <= ${windowEnd}::timestamptz`
   const [row] = await db.insert(rateLimits)
-    .values({ key: `${bucket}:${userId}`, windowStart: now, count: 1 })
+    .values({ key: `${bucket}:${userId}`, windowStart: now, count: cost })
     .onConflictDoUpdate({
       target: rateLimits.key,
       set: {
-        count: sql`case when ${expired} then 1 else ${rateLimits.count} + 1 end`,
+        count: sql`case when ${expired} then ${cost} else ${rateLimits.count} + ${cost} end`,
         windowStart: sql`case when ${expired} then ${now.toISOString()}::timestamptz else ${rateLimits.windowStart} end`,
       },
     })
@@ -39,9 +39,17 @@ export async function consumeRateLimit(db: Database, bucket: RateLimitBucket, us
   return { allowed: row!.count <= limit, retryAfter }
 }
 
-/** @throws a `429` with `Retry-After` when the user is over the limit. */
-export async function enforceRateLimit(db: Database, bucket: RateLimitBucket, userId: number, message = 'Too many requests. Wait a moment and try again.'): Promise<void> {
-  const { allowed, retryAfter } = await consumeRateLimit(db, bucket, userId)
+/** The `429` message a bucket gives unless it says otherwise. */
+export const TOO_MANY_REQUESTS = 'Too many requests. Wait a moment and try again.'
+
+/** Counts one request in a fixed window, and returns whether it is within the limit. */
+export async function consumeRateLimit(db: Database, bucket: RateLimitBucket, userId: number, now = new Date()): Promise<{ allowed: boolean, retryAfter: number }> {
+  return await countInWindow(db, bucket, userId, 1, now)
+}
+
+/** @throws a `429` with `Retry-After` when the user is over the limit, `cost` requests counting as that many. */
+export async function enforceRateLimit(db: Database, bucket: RateLimitBucket, userId: number, message = TOO_MANY_REQUESTS, cost = 1): Promise<void> {
+  const { allowed, retryAfter } = await countInWindow(db, bucket, userId, cost, new Date())
   if (!allowed) {
     throw createError({
       status: 429,
