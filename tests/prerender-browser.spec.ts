@@ -22,6 +22,12 @@ const CACHED_STATS = {
   ],
 }
 
+const TAMPERED_STATS: [string, Record<string, unknown>][] = [
+  ['a prototype icon', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 3 ? { ...row, icon: 'constructor' } : row) }],
+  ['a duplicate icon', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 3 ? { ...row, icon: 'ornament' } : row) }],
+  ['a qualifier on an unqualified row', { ...CACHED_STATS, rows: CACHED_STATS.rows.map((row, index) => index === 2 ? { ...row, qualifier: 'this Christmas', label: 'thank-yous this Christmas' } : row) }],
+]
+
 const CACHED_ACCOUNT = { id: 1001, login: 'alice', avatarUrl: 'https://avatars.githubusercontent.com/u/1001?v=4' }
 
 const TAMPERED_ACCOUNTS = [
@@ -116,7 +122,7 @@ function shiftRecorder() {
   }
 }
 
-async function contextFor(browser: Browser, options: { signedIn?: boolean, cached?: boolean, account?: Record<string, unknown> | null }) {
+async function contextFor(browser: Browser, options: { signedIn?: boolean, cached?: boolean | Record<string, unknown>, account?: Record<string, unknown> | null }) {
   const storageState = options.signedIn
     ? { cookies: signedIn.cookies, origins: options.cached || options.account !== undefined ? signedIn.origins : [] }
     : { cookies: [], origins: [] }
@@ -128,7 +134,7 @@ async function contextFor(browser: Browser, options: { signedIn?: boolean, cache
     if (removeAccount) localStorage.removeItem('mc:account')
     else if (account) localStorage.setItem('mc:account', JSON.stringify(account))
   }, {
-    cached: options.cached ? CACHED_STATS : null,
+    cached: options.cached === true ? CACHED_STATS : options.cached || null,
     account: options.account ?? null,
     removeAccount: options.account === null,
   })
@@ -344,6 +350,33 @@ test('ignores and removes a tampered account before hydration', async ({ browser
     expect(errors, label).toEqual([])
     expect(requests.some(url => url.includes('evil.example')), label).toBe(false)
     await expect(account(page), label).toBeHidden()
+    await context.close()
+  }
+})
+
+test('ignores and removes stored stats that are not the four rows', async ({ browser }) => {
+  for (const [name, tampered] of TAMPERED_STATS) {
+    const context = await contextFor(browser, { signedIn: false, cached: tampered })
+    const page = await context.newPage()
+    const errors: string[] = []
+    const warnings = hydrationWarnings(page)
+    page.on('pageerror', error => errors.push(error.message))
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/_nuxt/*.js', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto(base + '/', { waitUntil: 'commit' })
+    const value = page.locator('.tree-stats__row--present .tree-stats__value')
+    await expect.poll(() => value.textContent().catch(() => null), { timeout: 15_000, message: name }).toBe('0')
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('mc:stats')), { timeout: 15_000, message: name }).toBeNull()
+    release()
+    await page.waitForFunction(() => window.useNuxtApp?.()?.isHydrating === false, undefined, { timeout: 60_000 })
+    expect(errors, name).toEqual([])
+    expect(warnings, name).toEqual([])
     await context.close()
   }
 })

@@ -4,7 +4,7 @@ import { GIFT_ID_PATTERN } from '#shared/types/gift'
 import { statRows } from '#shared/utils/art/stats'
 import type { ParsedTree } from '~/composables/useTreeView'
 import { treeMark } from '~/composables/useTreeView'
-import { cachedTreeStats, rememberTreeStats } from '~/composables/useTreeStatsCache'
+import { cachedTreeStats, rememberTreeStats, treeStatsPrehydrateScript } from '~/composables/useTreeStatsCache'
 
 const description = 'Thank the people behind your dependencies.'
 const NOT_ON_TREE = 'That gift is not on the tree. It may have been removed.'
@@ -34,37 +34,7 @@ if (import.meta.server && prerendered) {
   useHead({
     script: [{
       tagPosition: 'bodyClose',
-      innerHTML: `(() => {
-  try {
-    const raw = localStorage.getItem('mc:stats')
-    const cached = raw ? JSON.parse(raw) : null
-    const stats = cached && cached.stats
-    const icons = { light: 1, present: 1, ornament: 1, tree: 1 }
-    const isCount = count => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
-    if (!stats || !isCount(stats.presents) || !isCount(stats.ornaments) || !isCount(stats.newThisChristmas)) return
-    if (!Array.isArray(cached.rows) || cached.rows.length !== 4) return
-    if (!cached.rows.every(row => row && icons[row.icon] && typeof row.value === 'string' && row.value.length > 0 && row.value.length <= 24 && typeof row.label === 'string' && row.label.length <= 64 && typeof row.shortLabel === 'string' && typeof row.qualifier === 'string')) return
-    const list = document.querySelector('.tree-stats')
-    if (!list) return
-    for (const row of cached.rows) {
-      const item = list.querySelector('.tree-stats__row--' + row.icon)
-      if (!item) continue
-      const value = item.querySelector('.tree-stats__value')
-      if (value) value.textContent = row.value
-      const label = item.querySelector('.tree-stats__label')
-      if (!label) continue
-      for (let node = label.firstChild; node; node = node.nextSibling) {
-        if (node.nodeType === 3) {
-          node.data = row.shortLabel
-          break
-        }
-      }
-      const qualifier = label.querySelector('.tree-stats__qualifier')
-      if (qualifier) qualifier.textContent = row.qualifier ? ' ' + row.qualifier : ''
-    }
-    list.removeAttribute('aria-busy')
-  } catch {}
-})()`,
+      innerHTML: treeStatsPrehydrateScript(),
     }],
   })
   onPrehydrate(() => {
