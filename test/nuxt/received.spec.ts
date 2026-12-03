@@ -13,17 +13,17 @@ registerEndpoint('/api/account/gifts', () => [])
 registerEndpoint('/api/account/sponsorships', () => [])
 
 describe('anonymous gifts for you', () => {
-  it('shows an anonymous present as from Santa, with its day and nothing about the sender', async () => {
+  it('shows an anonymous present as from Santa, with the day it was placed and nothing about the sender', async () => {
     const wrapper = await mountSuspended(ReceivedItem, { props: { gift: present! } })
     const text = wrapper.text()
     expect(text).toMatch(/From\s*Santa/)
-    expect(text.match(/Santa/g)).toHaveLength(2)
-    expect(text).toContain('On the tree since 1 December 2026.')
+    expect(text.match(/Santa/g)).toHaveLength(1)
+    expect(text).toContain('Placed on 1 December 2026.')
     expect(text).not.toContain('Sponsoring')
     expect(text).toContain('A sponsorship')
     expect(wrapper.findAll('img').map(img => img.attributes('src'))).toEqual([`${present!.to.avatarUrl}&s=40`])
-    expect(wrapper.find(`#${wrapper.find('[id$="-title"]').attributes('id')}`).text()).toBe('A present from Santa')
-    expect(wrapper.find('a[href^="/gift/"]').attributes('aria-labelledby')).toMatch(/-view .+-title$/)
+    expect(wrapper.find('h3').text()).toBe('Present for maintainer-one')
+    expect(wrapper.find('a[href^="/gift/"]').attributes('aria-label')).toBe('Open this gift\'s page: Present for maintainer-one')
     expect(wrapper.find('a[href^="/?gift="]').attributes('href')).toBe(`/?gift=${present!.id}`)
   })
 

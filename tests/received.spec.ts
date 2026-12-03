@@ -46,14 +46,14 @@ test('shows the gifts for you on the account page, above your own gifts', async 
   await expect(section.getByText('1 present and 1 ornament for you so far.')).toBeVisible({ timeout: 30_000 })
   await expect(section).not.toContainText('organisations')
 
-  const present = section.getByRole('listitem').filter({ hasText: 'A present from alice' })
+  const present = section.getByRole('listitem').filter({ hasText: 'Present for maintainer-one' })
   await expect(present).toContainText('Sponsoring since 2022')
   await expect(present.getByRole('heading', { level: 3, name: 'Present for maintainer-one' })).toBeVisible()
   const received = (await api(page, 'GET', '/api/account/received')).json.gifts as { id: string, kind: string }[]
   const presentId = received.find(g => g.kind === 'present')!.id
-  await expect(present.getByRole('link', { name: 'View the gift A present from alice' })).toHaveAttribute('href', `/gift/${presentId}`)
-  await expect(present.getByRole('link', { name: 'Show it on the tree A present from alice' })).toHaveAttribute('href', `/?gift=${presentId}`)
-  await expect(section.getByRole('listitem').filter({ hasText: 'An ornament from bob' })).toContainText('I depend on your work every day.')
+  await expect(present.getByRole('link', { name: 'Open this gift\'s page: Present for maintainer-one' })).toHaveAttribute('href', `/gift/${presentId}`)
+  await expect(present.getByRole('link', { name: 'Show on the tree: Present for maintainer-one' })).toHaveAttribute('href', `/?gift=${presentId}`)
+  await expect(section.getByRole('listitem').filter({ hasText: 'Ornament for maintainer-one' })).toContainText('I depend on your work every day.')
 
   const headings = await page.getByRole('heading', { level: 2 }).allTextContents()
   expect(headings.map(h => h.trim())).toEqual(['Gifts for you', 'Your ornaments', 'Your presents'])
@@ -95,11 +95,11 @@ test('the recipient removes a gift, and the same sender cannot place it again', 
 
   await signIn(page, 'maintainer-one')
   const section = page.getByRole('region', { name: 'Gifts for you' })
-  const present = section.getByRole('listitem').filter({ hasText: 'A present from bob' })
-  await present.getByRole('button', { name: 'Remove A present from bob' }).click({ timeout: 30_000 })
+  const present = section.getByRole('listitem').filter({ hasText: 'Present for maintainer-one' })
+  await present.getByRole('button', { name: 'Remove the present for maintainer-one' }).click({ timeout: 30_000 })
   const confirm = present.getByRole('button', { name: 'Yes, remove it' })
   await expect(confirm).toBeFocused()
-  await expect(confirm).toHaveAccessibleDescription('Remove this present from the tree? It cannot be placed for you again by the same person.')
+  await expect(confirm).toHaveAccessibleDescription('Remove the present for maintainer-one from the tree? It cannot be placed for you again by the same person.')
   await confirm.click()
   await expect(page.getByRole('main').getByRole('status').first()).toHaveText('Removed from the tree. The same person cannot place it for you again.')
   await expect(section.getByRole('heading', { level: 2, name: 'Gifts for you' })).toBeFocused()
