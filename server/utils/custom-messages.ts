@@ -185,12 +185,14 @@ export async function setMessageHidden(db: Database, id: string, hidden: boolean
   return updated.length > 0
 }
 
-/** Bars an account from writing messages of its own and hides the ones it wrote, or lifts the bar. */
+/** Bars an account from writing messages of its own and hides the ones it wrote, in one statement, or lifts the bar. */
 export async function setBanned(db: Database, accountId: number, banned: boolean): Promise<void> {
   if (!banned) {
     await db.delete(customMessageBans).where(eq(customMessageBans.accountId, accountId))
     return
   }
-  await db.insert(customMessageBans).values({ accountId }).onConflictDoNothing()
-  await db.update(gifts).set({ customMessageHidden: true }).where(and(eq(gifts.senderId, accountId), isNotNull(gifts.customMessage)))
+  await db.execute(sql`
+    with ban as (insert into ${customMessageBans} (account_id) values (${accountId}) on conflict do nothing)
+    update ${gifts} set custom_message_hidden = true where sender_id = ${accountId} and custom_message is not null
+  `)
 }
