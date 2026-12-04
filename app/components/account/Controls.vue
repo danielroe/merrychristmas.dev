@@ -56,7 +56,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerdown)
         <li>
           <NuxtLink
             to="/me"
-            class="account-menu__item"
+            class="button account-menu__item"
           >
             Your gifts
           </NuxtLink>
@@ -156,27 +156,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerdown)
   list-style: none;
 }
 
-.account-menu__item {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0 0.5rem;
-  border: 0;
-  background: none;
-  color: var(--color-accent-strong);
-  font-weight: 700;
-  text-align: start;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.2em;
-  cursor: pointer;
-}
-
-.account-menu__item:hover {
-  color: var(--color-text);
-}
-
+.account-menu__item,
 .account-menu__sign-out {
   width: 100%;
 }
