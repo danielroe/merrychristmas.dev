@@ -6,5 +6,5 @@ import { parseGiftQuery } from '../../utils/validation'
 
 export default defineHandler(async (event) => {
   const query = parseGiftQuery(getQuery(event))
-  return await listGifts(await useDatabase(), query, new Date(), useGiftView())
+  return await listGifts(await useDatabase(), { ...query, recent: true }, new Date(), useGiftView())
 })

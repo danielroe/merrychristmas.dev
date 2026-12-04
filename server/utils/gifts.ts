@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { SENDER_PRESENTS_PAGE_OVERFLOW, SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
 import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
@@ -142,6 +142,8 @@ export interface GiftQuery {
   /** The ID of the last gift on the previous page. */
   cursor?: string
   limit: number
+  /** Newest published first instead of by ID. */
+  recent?: boolean
 }
 
 export interface PersonGiftQuery {
@@ -150,12 +152,17 @@ export interface PersonGiftQuery {
   limit: number
 }
 
-/** Public gifts ordered by ID, which says nothing about when or with what they were placed. */
+/** Public gifts ordered by ID, or with `recent` by when they went public, newest first. */
 export async function listGifts(db: Database, query: GiftQuery, now = new Date(), view = PRESETS_ONLY): Promise<GiftPage> {
+  const after = query.cursor === undefined
+    ? undefined
+    : query.recent
+      ? sql`(${gifts.publishAt}, ${gifts.id}) < (select ${gifts.publishAt}, ${gifts.id} from ${gifts} where ${gifts.id} = ${query.cursor})`
+      : gt(gifts.id, query.cursor)
   const conditions = [
     isPublic(now),
     query.kind ? eq(gifts.kind, query.kind) : undefined,
-    query.cursor === undefined ? undefined : gt(gifts.id, query.cursor),
+    after,
     query.q
       ? or(ilike(gifts.recipientLogin, `%${query.q}%`), and(eq(gifts.anonymous, false), ilike(gifts.senderLogin, `%${query.q}%`)))
       : undefined,
@@ -163,7 +170,7 @@ export async function listGifts(db: Database, query: GiftQuery, now = new Date()
   ]
   const rows = await db.select().from(gifts)
     .where(and(...conditions))
-    .orderBy(asc(gifts.id))
+    .orderBy(...query.recent ? [desc(gifts.publishAt), desc(gifts.id)] : [asc(gifts.id)])
     .limit(query.limit + 1)
   const page = rows.slice(0, query.limit)
   return {
