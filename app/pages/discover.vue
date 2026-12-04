@@ -620,7 +620,7 @@ function formatDate(iso: string) {
               <span
                 class="step__number"
                 aria-hidden="true"
-              >1</span>
+              />
               <span class="step__label">Choose a sample scan</span>
             </button>
             <span
@@ -630,7 +630,7 @@ function formatDate(iso: string) {
               <span
                 class="step__number"
                 aria-hidden="true"
-              >1</span>
+              />
               <span class="step__label">Choose a sample scan</span>
             </span>
           </li>
@@ -642,7 +642,7 @@ function formatDate(iso: string) {
               <span
                 class="step__number"
                 aria-hidden="true"
-              >2</span>
+              />
               <span class="step__label">The people behind it</span>
             </span>
           </li>
@@ -696,7 +696,7 @@ function formatDate(iso: string) {
               <span
                 class="step__number"
                 aria-hidden="true"
-              >1</span>
+              />
               <span class="step__label">Choose what to scan</span>
             </button>
             <span
@@ -706,7 +706,7 @@ function formatDate(iso: string) {
               <span
                 class="step__number"
                 aria-hidden="true"
-              >1</span>
+              />
               <span class="step__label">Choose what to scan</span>
             </span>
           </li>
@@ -720,7 +720,7 @@ function formatDate(iso: string) {
               <span
                 class="step__number"
                 aria-hidden="true"
-              >2</span>
+              />
               <span class="step__label">The people behind it</span>
               <span
                 v-if="peopleStepNote"
@@ -735,7 +735,7 @@ function formatDate(iso: string) {
               <span
                 class="step__number"
                 aria-hidden="true"
-              >2</span>
+              />
               <span class="step__label">The people behind it</span>
               <span
                 v-if="!hasScan"
@@ -1172,6 +1172,7 @@ section > * {
 }
 
 .steps ol {
+  counter-reset: step;
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 1rem;
@@ -1211,6 +1212,7 @@ section > * {
 }
 
 .steps li {
+  counter-increment: step;
   flex: 1 1 14rem;
   min-width: 0;
 }
@@ -1245,6 +1247,10 @@ button.step:hover {
   border: 2px solid currentColor;
   font-family: var(--font-label);
   line-height: 1;
+}
+
+.step__number::before {
+  content: counter(step);
 }
 
 .step__label {
