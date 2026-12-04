@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, fixtureGifts, fixtureServer, fixtureTree, test } from './helpers'
+import type { TreeStar } from '../shared/types/gift'
 
 test.use({ nuxt: fixtureServer('small') })
 // Every test here reads the fixtures and writes nothing, so they run side by side.
@@ -46,6 +47,31 @@ async function expectTreeClearOf(page: Page, panel: Box, label = '') {
 }
 
 test.describe('tree', () => {
+  test('names today\'s star on hover and opens their gifts when the star is clicked', async ({ page, goto, request }) => {
+    const { star } = await (await request.get('/_fixtures/api/small/tree/star')).json() as TreeStar
+    test.skip(!star, 'The fixtures have no gift from before today.')
+    await page.addInitScript(() => {
+      window.__TREE_PERF__ = { frames: [] }
+    })
+    await goto('/', { waitUntil: 'hydration' })
+    await page.waitForFunction(() => !!window.__TREE_PERF__?.fit?.star)
+    const note = page.locator('.tree-view__star-note')
+    await expect(note).toHaveCount(0)
+    await expect(page.locator('#tree-help')).toContainText(`Today the star shines for ${star!.login}.`)
+
+    const canvas = (await page.locator('.tree-view__canvas').boundingBox())!
+    const box = await page.evaluate(() => window.__TREE_PERF__!.fit!.star!)
+    // The star's box runs from twice its radius above its centre to its radius below.
+    const centre = { x: canvas.x + box.x + box.width / 2, y: canvas.y + box.y + (box.height * 2) / 3 }
+    await page.mouse.move(centre.x, centre.y)
+    await expect(note).toHaveText(`Today the star shines for ${star!.login}`)
+    await page.mouse.move(centre.x + 200, centre.y + 200)
+    await expect(note).toHaveCount(0)
+
+    await page.mouse.click(centre.x, centre.y)
+    await expect(page).toHaveURL(`/to/${star!.login}`)
+  })
+
   test('shows the stats in the page', async ({ page, goto, request }) => {
     const { stats } = await fixtureTree(request)
     await goto('/', { waitUntil: 'hydration' })

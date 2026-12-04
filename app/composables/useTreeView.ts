@@ -7,6 +7,7 @@ import type { FarLevels } from '#shared/utils/art/far'
 import { artRenderer } from '#shared/utils/art/style'
 import { branchHalfWidth, treeLayout } from '#shared/utils/art/layout'
 import type { TreeLayout } from '#shared/utils/art/layout'
+import { getStarGlow, STAR_GLOW_MAX } from '#shared/utils/star'
 
 /** Zoom steps, in device pixels per art pixel. Below 1 the scene is drawn at a coarser level of detail. */
 const ZOOMS = [1 / 32, 1 / 24, 1 / 16, 1 / 12, 1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 1, 2, 3, 4, 6, 8, 12, 16]
@@ -95,6 +96,8 @@ const MAX_STARS_PER_CHECK = 3
 const STAR_MS = 1400
 /** How often the lights twinkle, in milliseconds. */
 const TWINKLE_MS = 650
+/** The longest the star's rays get, in screen pixel blocks, however far the view is zoomed in. */
+const STAR_RAY_MAX_UNITS = 5
 /** The shortest time between two frames that only move the snow. */
 const SNOW_FRAME_MS = 1000 / 30
 /** How long before the next snow frame is due its animation frame is asked for, so it lands on the display's next refresh. */
@@ -113,6 +116,10 @@ export type TreeSelectSource = 'pointer' | 'keyboard' | 'focus' | 'revert'
 
 export interface TreeViewCallbacks {
   onHover: (index: number) => void
+  /** Whether the mouse is over the star, with no gift under it. */
+  onStarHover?: (hovered: boolean) => void
+  /** The star was clicked or tapped. */
+  onStarActivate?: () => void
   onSelect: (index: number, source: TreeSelectSource) => void
   onActivate: (index: number) => void
   onCamera: () => void
@@ -377,7 +384,9 @@ class TreeEngine {
     this.listen(canvas, 'pointerup', e => this.pointerUp(e as PointerEvent))
     this.listen(canvas, 'pointercancel', e => this.pointerUp(e as PointerEvent, true))
     this.listen(canvas, 'pointerleave', (e) => {
-      if ((e as PointerEvent).pointerType === 'mouse') this.setHover(-1)
+      if ((e as PointerEvent).pointerType !== 'mouse') return
+      this.setHover(-1)
+      this.setStarHover(false)
     })
     this.listen(canvas, 'wheel', e => this.wheel(e as WheelEvent), { passive: false })
     this.listen(canvas, 'gesturestart', e => this.gesture(e as PinchGesture, 'start'), { passive: false })
@@ -535,6 +544,7 @@ class TreeEngine {
     this.sizedFor = `${stats.presents}x${stats.ornaments}`
     this.plannedReceived = false
     this.planned = { key: countsKey(stats.presents, stats.ornaments, stats.newThisChristmas), layout: treeLayout(stats.presents, stats.ornaments) }
+    this.glow = getStarGlow(stats.presents, stats.ornaments)
     this.worker.postMessage({ type: 'layout', generation: this.generation, presents: stats.presents, ornaments: stats.ornaments, newThisChristmas: stats.newThisChristmas })
     this.measure()
     this.fit()
@@ -566,6 +576,7 @@ class TreeEngine {
       return
     }
     this.plannedReceived = true
+    this.glow = getStarGlow(snapshot.presents.length, snapshot.ornaments.length)
     this.dataAt = performance.now()
     treeMark('data')
     this.clearTiles()
@@ -899,14 +910,50 @@ class TreeEngine {
   private setHover(index: number) {
     if (index === this.hovered) return
     this.hovered = index
-    this.canvas.style.cursor = index === -1 ? 'grab' : 'pointer'
+    this.canvas.style.cursor = this.idleCursor()
     this.callbacks.onHover(index)
     this.request()
+  }
+
+  private starHovered = false
+
+  private setStarHover(hovered: boolean) {
+    if (hovered === this.starHovered) return
+    this.starHovered = hovered
+    this.canvas.style.cursor = this.idleCursor()
+    this.callbacks.onStarHover?.(hovered)
+  }
+
+  /** The cursor while no button is down: a pointer over a gift or the star, a hand to drag elsewhere. */
+  private idleCursor() {
+    return this.hovered === -1 && !this.starHovered ? 'grab' : 'pointer'
+  }
+
+  /** The star's reach for the pointer, in device pixels: the star itself, and never less than 12 CSS pixels. */
+  private starHitRadius(layout: TreeLayout) {
+    return Math.max(layout.starRadius * this.scale, 12 * this.dpr)
+  }
+
+  /** Whether a point, in device pixels, is on the star. */
+  private onStar(sx: number, sy: number) {
+    const layout = this.layout
+    if (!layout) return false
+    const c = this.toScreen(0, 0)
+    return Math.hypot(sx - c.x, sy - c.y) <= this.starHitRadius(layout)
   }
 
   /** Device pixels per art pixel at which every gift is drawn whole. */
   get readable() {
     return Math.max(1, Math.round(this.dpr))
+  }
+
+  /** CSS-pixel rectangle of the star relative to the canvas, or null before there is a tree. */
+  starRect() {
+    const layout = this.layout
+    if (!layout) return null
+    const r = this.starHitRadius(layout)
+    const c = this.toScreen(0, 0)
+    return { x: (c.x - r) / this.dpr, y: (c.y - r) / this.dpr, width: (2 * r) / this.dpr, height: (2 * r) / this.dpr }
   }
 
   /** CSS-pixel rectangle of a gift relative to the canvas. */
@@ -1051,7 +1098,10 @@ class TreeEngine {
     const p = this.devicePoint(e)
     const previous = this.pointers.get(e.pointerId)
     if (!previous) {
-      if (e.pointerType === 'mouse') this.setHover(this.hitAt(p.x, p.y))
+      if (e.pointerType !== 'mouse') return
+      const index = this.hitAt(p.x, p.y)
+      this.setHover(index)
+      this.setStarHover(index === -1 && this.onStar(p.x, p.y))
       return
     }
     if (this.pointers.size === 2) {
@@ -1078,7 +1128,7 @@ class TreeEngine {
     if (this.pointers.size === 0) {
       const start = this.dragStart
       this.dragStart = null
-      this.canvas.style.cursor = this.hovered === -1 ? 'grab' : 'pointer'
+      this.canvas.style.cursor = this.idleCursor()
       if (!cancelled && start && !start.moved) this.tap(p, e)
     }
     if (this.pointers.size < 2) this.pinchDistance = 0
@@ -1101,7 +1151,9 @@ class TreeEngine {
       return
     }
     this.lastTap = { t: now, x: p.x, y: p.y, type: e.pointerType, selected: this.selected }
-    this.select(this.hitAt(p.x, p.y), 'pointer')
+    const index = this.hitAt(p.x, p.y)
+    this.select(index, 'pointer')
+    if (index === -1 && this.onStar(p.x, p.y)) this.callbacks.onStarActivate?.()
   }
 
   private pinchScale = 1
@@ -1532,6 +1584,7 @@ class TreeEngine {
       }
       if (fade || !giftsReady) this.request()
       if (this.farLevel < 0) this.drawTwinkles()
+      this.drawStarGlow()
       this.drawMarkers(time)
     }
     return complete
@@ -1858,6 +1911,46 @@ class TreeEngine {
     ctx.fillRect(x, y + h - arm, t, arm)
     ctx.fillRect(x + w - arm, y + h - t, arm, t)
     ctx.fillRect(x + w - t, y + h - arm, t, arm)
+  }
+
+  /** How brightly the star glows, from `getStarGlow`. */
+  private glow = 0
+
+  /**
+   * Short pixel rays around the star that shine brighter as gifts are added.
+   * They stay the same length, so the star never looks bigger. None points
+   * down, where it would cross the tree. At full glow a spark sometimes sits
+   * at the end of one ray.
+   */
+  private drawStarGlow() {
+    const layout = this.layout
+    if (!layout || this.glow === 0) return
+    const ctx = this.ctx
+    const s = this.scale
+    const unit = Math.max(Math.round(this.dpr), Math.round(s))
+    const centre = this.toScreen(0, 0)
+    const cx = Math.round(centre.x)
+    const cy = Math.round(centre.y)
+    const inner = Math.max(unit * 2, Math.round(layout.starRadius * s)) + unit
+    const length = Math.min(STAR_RAY_MAX_UNITS, Math.max(2, Math.round((layout.starRadius * s * 0.3) / unit)))
+    const strength = 0.15 + (0.65 * this.glow) / STAR_GLOW_MAX
+    const rays: [number, number, number][] = [[1, 0, length], [-1, 0, length], [0, -1, length]]
+    if (this.glow >= 3) rays.push([1, 1, length >> 1], [-1, 1, length >> 1], [1, -1, length >> 1], [-1, -1, length >> 1])
+    ctx.fillStyle = THEME.sparkle
+    for (const [dx, dy, steps] of rays) {
+      const start = dx && dy ? Math.round(inner * 0.7) : inner
+      for (let j = 0; j < steps; j++) {
+        ctx.globalAlpha = strength * (1 - j / steps)
+        ctx.fillRect(cx + dx * (start + j * unit) - unit / 2, cy + dy * (start + j * unit) - unit / 2, unit, unit)
+      }
+    }
+    ctx.globalAlpha = 1
+    const tick = this.twinkleTick
+    if (this.glow < STAR_GLOW_MAX || !this.motion || this.reducedMotion.matches || tick % 3 !== 0) return
+    const [dx, dy, steps] = rays[(tick / 3) % rays.length]!
+    const reach = inner + (steps - 1) * unit
+    ctx.fillStyle = THEME.snow
+    ctx.fillRect(cx + dx * reach - unit / 2, cy + dy * reach - unit / 2, unit, unit)
   }
 
   private stars: { start: number, x0: number, y0: number, x1: number, y1: number }[] = []

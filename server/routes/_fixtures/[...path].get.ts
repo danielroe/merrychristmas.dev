@@ -6,6 +6,8 @@ import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
 import { hashString, mix32 } from '#shared/utils/art/random'
 import { renderTreeForTerminal } from '#shared/utils/art/terminal'
+import { getStarDay, pickStar } from '#shared/utils/star'
+import type { StarCandidate } from '#shared/utils/star'
 
 const PRESETS: Record<string, [presents: number, ornaments: number]> = {
   empty: [0, 0],
@@ -166,6 +168,19 @@ function listGifts(data: Dataset, query: URLSearchParams): GiftPage {
   return { items, nextCursor: next < matches.length ? next.toString(36) : null }
 }
 
+/** The star of the day the API would draw, with the fixtures' placement dates standing in for publication. */
+function treeStar(data: Dataset): GiftParty | null {
+  const day = getStarDay(new Date())
+  const candidates = new Map<string, StarCandidate>()
+  for (const gift of data.listed) {
+    const firstAt = new Date(gift.placedAt)
+    if (firstAt >= day) continue
+    const known = candidates.get(gift.to.login)
+    if (!known || firstAt < known.firstAt) candidates.set(gift.to.login, { key: gift.to.login, party: gift.to, firstAt })
+  }
+  return pickStar([...candidates.values()], day)
+}
+
 function senderPresents(data: Dataset, login: string, query: URLSearchParams): SenderPresents | undefined {
   const cursor = query.get('cursor')
   if (cursor !== null && !GIFT_ID_PATTERN.test(cursor)) throw createError({ status: 400, statusText: 'Invalid cursor' })
@@ -248,6 +263,7 @@ export default defineHandler((event) => {
   }
   if (resource === 'tree' && id === undefined) return data.snapshot
   if (resource === 'tree' && id === 'stats' && rest.length === 0) return data.snapshot.stats
+  if (resource === 'tree' && id === 'star' && rest.length === 0) return { star: treeStar(data) }
   if (resource === 'gifts' && id === undefined) return listGifts(data, event.url.searchParams)
   if (resource === 'gifts' && id !== undefined && rest.length === 0) {
     const gift = GIFT_ID_PATTERN.test(id) ? data.byId.get(id) : undefined

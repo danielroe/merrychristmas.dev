@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { Gift, TreeSnapshot, TreeStats } from '#shared/types/gift'
+import type { Gift, GiftParty, TreeSnapshot, TreeStats } from '#shared/types/gift'
 import { snapshotChanges } from '#shared/utils/art/snapshot'
 import type { TreeSelectSource } from '~/composables/useTreeView'
 
-const { snapshot, expected, opening, keepClear = [], keepClearThinned = [], keepOut = [], overlays } = defineProps<{
+const { snapshot, star, expected, opening, keepClear = [], keepClearThinned = [], keepOut = [], overlays } = defineProps<{
   snapshot: TreeSnapshot | null
+  /** The recipient the star shines for today, named while the star is hovered and opened when it is clicked. */
+  star?: GiftParty | null
   /** A gift the first frame shows centred, zoomed in and selected, when it is on the tree. */
   opening?: string
   /** The counts the snapshot is expected to have, so the whole-tree backdrop can be drawn while it loads. */
@@ -62,6 +64,9 @@ const tagCovered = shallowRef(false)
 const announcement = shallowRef('')
 const keyboardHint = shallowRef(false)
 const zoomState = shallowRef({ in: true, out: true })
+const starHovered = shallowRef(false)
+/** Where the star's note sits, in CSS pixels relative to the canvas: just below and right of the star. */
+const starNotePosition = shallowRef({ left: 0, top: 0 })
 let lastSource: TreeSelectSource = 'pointer'
 let cameraFrame = 0
 let thinnedTimer: ReturnType<typeof setTimeout> | undefined
@@ -86,6 +91,13 @@ const view = useTreeView(canvas, {
     if (index === -1 && keepHover.value) return
     hovered.value = index
   },
+  onStarHover(hovered) {
+    starHovered.value = hovered
+    if (hovered) placeStarNote()
+  },
+  onStarActivate() {
+    if (star) navigateTo(`/to/${star.login}`)
+  },
   onSelect(index, source) {
     lastSource = source === 'revert' ? 'pointer' : source
     selected.value = index
@@ -103,6 +115,7 @@ const view = useTreeView(canvas, {
     cameraFrame = requestAnimationFrame(() => {
       cameraFrame = 0
       placeTag()
+      if (starHovered.value) placeStarNote()
       const engine = view.engine()
       if (engine) zoomState.value = { in: engine.canZoomIn, out: engine.canZoomOut }
     })
@@ -125,6 +138,12 @@ const view = useTreeView(canvas, {
   keepClearThinned: () => boxesOf(keepClearThinned),
   keepOut: () => boxesOf(keepOut),
 })
+
+function placeStarNote() {
+  const rect = view.engine()?.starRect()
+  if (!rect) return
+  starNotePosition.value = { left: Math.round(rect.x + rect.width), top: Math.round(rect.y + rect.height * 0.75) }
+}
 
 let shown: TreeSnapshot | null = null
 let lastCamera = 0
@@ -469,6 +488,9 @@ const label = computed(() => {
       id="tree-help"
       class="visually-hidden"
     >
+      <template v-if="star">
+        {{ copy.starOfTheDay }} {{ star.login }}.
+      </template>
       Arrow keys move from gift to gift and read its tag. Shift with an arrow key pans. Plus and minus zoom, zero shows the whole tree, Enter opens the selected gift's page and Escape clears the selection. Scroll or pinch to zoom, drag to pan, and double-click or double-tap to zoom in. Every gift is also listed on the All gifts page.
     </p>
     <p
@@ -477,6 +499,14 @@ const label = computed(() => {
       aria-hidden="true"
     >
       <kbd>←↑↓→</kbd> next gift <kbd>⇧</kbd>+arrows pan <kbd>+</kbd><kbd>−</kbd> zoom <kbd>0</kbd> whole tree <kbd>Enter</kbd> open
+    </p>
+    <p
+      v-if="star && starHovered"
+      class="tree-view__star-note frame"
+      aria-hidden="true"
+      :style="{ left: `${starNotePosition.left}px`, top: `${starNotePosition.top}px` }"
+    >
+      {{ copy.starOfTheDay }} <strong>{{ star.login }}</strong>
     </p>
     <div
       class="visually-hidden"
@@ -638,6 +668,18 @@ const label = computed(() => {
   font-size: 0.875rem;
   pointer-events: none;
   text-align: center;
+}
+
+.tree-view__star-note {
+  position: absolute;
+  max-width: min(18rem, calc(100% - 2rem));
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+
+.tree-view__star-note strong {
+  color: var(--color-accent-strong);
 }
 
 .tree-view__hint kbd {

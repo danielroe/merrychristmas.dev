@@ -1,14 +1,15 @@
-import { and, asc, desc, eq, gt, ilike, lte, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, ilike, lt, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { SENDER_PRESENTS_PAGE_OVERFLOW, SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
 import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
 import type { AccountGift, ReceivedGift, ReceivedGifts } from '../../shared/utils/account/types'
 import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
+import { getStarDay, pickStar } from '../../shared/utils/star'
 import { gifts, recipientHandles } from '../database/schema'
 import type { Database } from './database'
 import { createGiftId } from './gift-id'
 import { handlesFor, handlesFresh, handlesOf } from './handles'
-import { isOptedOut } from './recipients'
+import { isOptedOut, optedOutAmong } from './recipients'
 import { anonymousNonce, defaultPublishContext, publishAt } from './publish'
 import type { PublishContext } from './publish'
 import { resolveSenderAccount } from './sender-logins'
@@ -108,6 +109,28 @@ export async function getTreeSnapshot(db: Database, now = new Date()): Promise<T
     presents: presents.map(row => row.id),
     ornaments: rows.filter(row => !row.present).map(row => row.id),
   }
+}
+
+/**
+ * The recipient the tree's star shines for today, drawn from everyone with a gift that was public
+ * before the day began. A recipient who refuses gifts is left out.
+ */
+export async function getTreeStar(db: Database, now = new Date()): Promise<GiftParty | null> {
+  const day = getStarDay(now)
+  const rows = await db.select({
+    id: gifts.recipientId,
+    login: sql<string>`max(${gifts.recipientLogin})`,
+    type: sql<GiftParty['type']>`max(${gifts.recipientType})`,
+    avatarUrl: sql<string>`max(${gifts.recipientAvatarUrl})`,
+    firstAt: sql<Date>`min(${gifts.publishAt})`.mapWith(value => new Date(value)),
+  }).from(gifts).where(lt(gifts.publishAt, day)).groupBy(gifts.recipientId)
+  const refused = await optedOutAmong(db, rows.map(row => row.id))
+  const candidates = rows.filter(row => !refused.has(row.id)).map(row => ({
+    key: String(row.id),
+    party: { login: row.login, type: row.type, avatarUrl: row.avatarUrl },
+    firstAt: row.firstAt,
+  }))
+  return pickStar(candidates, day)
 }
 
 /** The tree snapshot's stats alone, counted in the database. */

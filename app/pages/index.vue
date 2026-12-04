@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TreeSnapshot, TreeStats } from '#shared/types/gift'
+import type { TreeSnapshot, TreeStar, TreeStats } from '#shared/types/gift'
 import { GIFT_ID_PATTERN } from '#shared/types/gift'
 import type { ParsedTree } from '~/composables/useTreeView'
 import { treeMark } from '~/composables/useTreeView'
@@ -29,6 +29,7 @@ useHead({
 const sample = base.startsWith('/_fixtures/')
 
 const { data: initialStats } = await useFetch<TreeStats>(`${base}/tree/stats`, { key: 'tree-stats' })
+const { data: treeStar } = useLazyFetch<TreeStar>(`${base}/tree/star`, { key: 'tree-star' })
 
 const snapshot = shallowRef<TreeSnapshot | null>(null)
 const status = shallowRef<'loading' | 'ready' | 'error'>('loading')
@@ -162,6 +163,7 @@ watch(() => route.query.gift, focusFromQuery)
       ref="tree"
       class="home__tree"
       :snapshot="shown"
+      :star="treeStar?.star"
       :expected="opening ? null : initialStats"
       :opening="opening"
       :keep-clear="keepClear"

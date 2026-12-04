@@ -13,6 +13,8 @@ export function useTreeCopy() {
     allGifts: 'See all gifts',
     /** What each stats icon stands for, for screen readers. */
     statTerms: { light: 'Lights', present: 'Presents', ornament: 'Ornaments', tree: 'Tree height' },
+    /** Read before the login of the recipient the star shines for today. */
+    starOfTheDay: 'Today the star shines for',
     /** Shown while the far view leaves some gifts out. */
     thinned: 'Zoom in to see more.',
   }

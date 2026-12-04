@@ -76,6 +76,11 @@ export interface TreeSnapshot {
   ornaments: string[]
 }
 
+/** Response of `GET /api/tree/star`: the recipient the tree's star shines for today, if anyone has a gift yet. */
+export interface TreeStar {
+  star: GiftParty | null
+}
+
 /** Response of `GET /api/gifts`. */
 export interface GiftPage {
   items: Gift[]
