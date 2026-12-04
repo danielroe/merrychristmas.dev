@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { PersonGiftPage } from '#shared/types/gift'
+import { isGiftId } from '#shared/utils/account/validation'
 import { sponsorsUrl } from '#shared/utils/discovery/rank'
+import type { PageCursor } from '#shared/utils/paging'
 import { recipientShareLink } from '#shared/utils/share'
 
 const PAGE_SIZE = 24
@@ -20,15 +22,19 @@ function single(value: unknown): string {
   return typeof value === 'string' ? value : Array.isArray(value) && typeof value[0] === 'string' ? value[0] : ''
 }
 
-const cursor = computed(() => single(route.query.cursor) || undefined)
-const back = computed(() => {
-  const value = route.query.back
-  return (Array.isArray(value) ? value : value === undefined ? [] : [value]).filter((v): v is string => typeof v === 'string')
-})
+/** The page the URL asks for: the gifts after one, before one, or the first. */
+const cursor = computed<PageCursor>(() => ({
+  after: giftIdOrUndefined(single(route.query.after)),
+  before: giftIdOrUndefined(single(route.query.before)),
+}))
+
+function giftIdOrUndefined(value: string) {
+  return isGiftId(value) ? value : undefined
+}
 
 const { data, status, error, refresh } = await useFetch<PersonGiftPage>(() => `${base}/people/${encodeURIComponent(login)}`, {
   key: computed(() => `person-${login.toLowerCase()}`),
-  query: computed(() => ({ cursor: cursor.value, limit: PAGE_SIZE })),
+  query: computed(() => ({ after: cursor.value.after, before: cursor.value.before, limit: PAGE_SIZE })),
 })
 
 if (error.value?.status === 404 || (!error.value && !data.value)) {
@@ -68,30 +74,19 @@ useSeoMeta({
 useHead({ link: [{ rel: 'canonical', href: canonical }] })
 defineOgImage('Person', { login: page.value.login }, { cacheMaxAgeSeconds: 300, alt: `${countText.value} for ${page.value.login} under a pixel-art Christmas tree.` })
 
-const pageNumber = computed(() => back.value.length + 1)
-const hasMultiplePages = computed(() => pageNumber.value > 1 || !!data.value?.nextCursor)
 const summary = computed(() => {
   if (status.value === 'pending') return 'Loading gifts…'
   if (error.value) return ''
   const count = data.value?.items.length ?? 0
-  if (count === 0) return pageNumber.value > 1 ? 'No more gifts.' : 'No gifts.'
+  if (count === 0) return 'No gifts.'
   const label = `${count} ${count === 1 ? 'gift' : 'gifts'}.`
-  return hasMultiplePages.value ? `Page ${pageNumber.value}: ${label}` : label
+  const position = data.value!.position
+  return position.pages > 1 ? `Page ${position.page}: ${label}` : label
 })
 
-const nextLink = computed(() => data.value?.nextCursor
-  ? { path: `/to/${encodeURIComponent(page.value.login)}`, query: { cursor: data.value.nextCursor, back: [...back.value, cursor.value ?? '-'] }, hash: '#gifts' }
-  : undefined)
-
-const previousLink = computed(() => {
-  if (back.value.length === 0) return undefined
-  const previous = back.value.at(-1)!
-  return {
-    path: `/to/${encodeURIComponent(page.value.login)}`,
-    query: { ...(previous === '-' ? {} : { cursor: previous }), back: back.value.slice(0, -1) },
-    hash: '#gifts',
-  }
-})
+function pageLink(next: PageCursor) {
+  return { path: `/to/${encodeURIComponent(page.value.login)}`, query: { ...next }, hash: '#gifts' }
+}
 
 const results = useTemplateRef<HTMLElement>('results')
 /** What the status region says. A page change is read from the focused summary instead, so it is said once. */
@@ -190,28 +185,13 @@ function changePage() {
       />
     </ol>
 
-    <nav
-      v-if="previousLink || nextLink"
-      class="person__pages"
-      aria-label="Pages of gifts"
-    >
-      <NuxtLink
-        v-if="previousLink"
-        class="button"
-        :to="previousLink"
-        @click="changePage"
-      >
-        Previous page
-      </NuxtLink>
-      <NuxtLink
-        v-if="nextLink"
-        class="button button--primary"
-        :to="nextLink"
-        @click="changePage"
-      >
-        Next page
-      </NuxtLink>
-    </nav>
+    <PageNav
+      v-if="data?.items.length"
+      label="Pages of gifts"
+      :position="data.position"
+      :link-to="pageLink"
+      @navigate="changePage"
+    />
   </div>
 </template>
 
@@ -261,15 +241,5 @@ function changePage() {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.person__pages {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.person__pages .button--primary {
-  margin-inline-start: auto;
 }
 </style>

@@ -1,3 +1,4 @@
+import type { PageCursor } from '../utils/paging'
 import type { OrnamentMessageKey } from '../utils/ornament-messages'
 
 export type GiftKind = 'present' | 'ornament'
@@ -81,23 +82,48 @@ export interface TreeStar {
   star: GiftParty | null
 }
 
+/**
+ * Where a page sits in its list. Pages are found by cursor, the ID of a gift, so the page after or
+ * before one stays right while gifts are added and removed elsewhere in the list.
+ */
+export interface PagePosition {
+  /** ID of the last gift shown, to ask for the page `after` it, or null on the last page. */
+  nextCursor: string | null
+  /** ID of the first gift shown, to ask for the page `before` it, or null on the first page. */
+  previousCursor: string | null
+  /** The page shown, from 1, counted from the gifts before it. */
+  page: number
+  pages: number
+}
+
 /** Response of `GET /api/gifts`. */
 export interface GiftPage {
   items: Gift[]
-  nextCursor: string | null
+  position: PagePosition
 }
 
-/** Response of `GET /api/senders/:login`: a page of the open presents one account has put under the tree. */
+/**
+ * Response of `GET /api/senders/:login`: a page of the open presents one account has put under the
+ * tree and a page of the open ornaments it has hung, each paged on its own. A page holds
+ * {@link SENDER_PRESENTS_PAGE_SIZE} gifts, ordered by ID, and one at either end up to
+ * {@link SENDER_PRESENTS_PAGE_OVERFLOW} more.
+ */
 export interface SenderPresents {
   sender: GiftParty
   /** How many open presents the sender has in all, which may be more than `presents` holds. */
   total: number
-  /** How many of them come after this page. */
-  remaining: number
-  /** Usually {@link SENDER_PRESENTS_PAGE_SIZE} of them, or up to {@link SENDER_PRESENTS_PAGE_OVERFLOW} more on the final page, ordered by ID. */
   presents: OpenPresent[]
-  /** The ID of the last present on this page, for the `cursor` of the next one, or null when this is the last. */
-  nextCursor: string | null
+  presentPosition: PagePosition
+  /** How many open ornaments the sender has hung in all. */
+  ornamentTotal: number
+  ornaments: OpenOrnament[]
+  ornamentPosition: PagePosition
+}
+
+/** Which page of each list `GET /api/senders/:login` gives. */
+export interface SenderPages {
+  presents?: PageCursor
+  ornaments?: PageCursor
 }
 
 /** The default page size of `GET /api/senders/:login`, and the most presents the share image draws. */
@@ -122,7 +148,7 @@ export interface PersonGiftPage {
   summary: { presents: number, ornaments: number }
   /** Ordered by ID. */
   items: Gift[]
-  nextCursor: string | null
+  position: PagePosition
 }
 
 export const GIFT_ID_PATTERN = /^[0-9a-f]{20}$/

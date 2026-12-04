@@ -1,9 +1,11 @@
-import { and, asc, desc, eq, gt, ilike, lt, lte, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ilike, lt, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { SENDER_PRESENTS_PAGE_OVERFLOW, SENDER_PRESENTS_PAGE_SIZE } from '../../shared/types/gift'
-import type { Gift, GiftKind, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
+import type { Gift, GiftKind, GiftPage, GiftParty, OpenOrnament, OpenPresent, PagePosition, PersonGiftPage, SenderPages, SenderPresents, TreeSnapshot, TreeStats } from '../../shared/types/gift'
 import type { AccountGift, ReceivedGift, ReceivedGifts } from '../../shared/utils/account/types'
 import { isOrnamentMessageKey } from '../../shared/utils/ornament-messages'
+import { getPagePosition } from '../../shared/utils/paging'
+import type { PageCursor, PageSize } from '../../shared/utils/paging'
 import { getStarDay, pickStar } from '../../shared/utils/star'
 import { gifts, recipientHandles } from '../database/schema'
 import type { Database } from './database'
@@ -162,48 +164,80 @@ export interface GiftQuery {
   q?: string
   /** Lowercase recipient login, matched exactly. */
   recipient?: string
-  /** The ID of the last gift on the previous page. */
-  cursor?: string
+  /** Which page to show. */
+  cursor?: PageCursor
   limit: number
   /** Newest published first instead of by ID. */
   recent?: boolean
 }
 
 export interface PersonGiftQuery {
-  /** The ID of the last gift on the previous page. */
-  cursor?: string
+  /** Which page to show. */
+  cursor?: PageCursor
   limit: number
 }
 
 /** Public gifts ordered by ID, or with `recent` by when they went public, newest first. */
 export async function listGifts(db: Database, query: GiftQuery, now = new Date(), view = PRESETS_ONLY): Promise<GiftPage> {
-  const after = query.cursor === undefined
-    ? undefined
-    : query.recent
-      ? sql`(${gifts.publishAt}, ${gifts.id}) < (select ${gifts.publishAt}, ${gifts.id} from ${gifts} where ${gifts.id} = ${query.cursor})`
-      : gt(gifts.id, query.cursor)
   const conditions = [
     isPublic(now),
     query.kind ? eq(gifts.kind, query.kind) : undefined,
-    after,
     query.q
       ? or(ilike(gifts.recipientLogin, `%${query.q}%`), and(eq(gifts.anonymous, false), ilike(gifts.senderLogin, `%${query.q}%`)))
       : undefined,
     query.recipient ? eq(sql`lower(${gifts.recipientLogin})`, query.recipient) : undefined,
   ]
-  const rows = await db.select().from(gifts)
-    .where(and(...conditions))
-    .orderBy(...query.recent ? [desc(gifts.publishAt), desc(gifts.id)] : [asc(gifts.id)])
-    .limit(query.limit + 1)
-  const page = rows.slice(0, query.limit)
-  return {
-    items: publicGifts(page, view),
-    nextCursor: rows.length > query.limit ? page.at(-1)!.id : null,
+  const { rows, position } = await getGiftPage(db, and(...conditions), query.cursor ?? {}, { size: query.limit }, query.recent)
+  return { items: publicGifts(rows, view), position }
+}
+
+/**
+ * One page of the gifts `where` selects, found by cursor: the gifts just after one, just before
+ * one, or the first. Gifts are in ID order, or newest published first with `newestFirst`. A cursor
+ * past either end, or naming a gift that is gone, gives the page at that end.
+ */
+async function getGiftPage(db: Database, where: SQL | undefined, cursor: PageCursor, sizing: PageSize, newestFirst = false): Promise<{ rows: GiftRow[], position: PagePosition }> {
+  const key = newestFirst ? sql`(${gifts.publishAt}, ${gifts.id})` : sql`${gifts.id}`
+  const keyOf = (id: string) => newestFirst ? sql`(select ${gifts.publishAt}, ${gifts.id} from ${gifts} where ${gifts.id} = ${id})` : sql`${id}`
+  const later = (id: string) => newestFirst ? sql`${key} < ${keyOf(id)}` : sql`${key} > ${keyOf(id)}`
+  const earlier = (id: string) => newestFirst ? sql`${key} > ${keyOf(id)}` : sql`${key} < ${keyOf(id)}`
+  const forward = newestFirst ? [desc(gifts.publishAt), desc(gifts.id)] : [asc(gifts.id)]
+  const backward = newestFirst ? [asc(gifts.publishAt), asc(gifts.id)] : [desc(gifts.id)]
+  const most = sizing.size + (sizing.overflow ?? 0)
+  const take = (rows: GiftRow[]) => rows.length > most ? rows.slice(0, sizing.size) : rows
+  const fromStart = async () => take(await db.select().from(gifts).where(where).orderBy(...forward).limit(most + 1))
+  const fromEnd = async () => take(await db.select().from(gifts).where(where).orderBy(...backward).limit(most + 1)).reverse()
+
+  let rows: GiftRow[]
+  if (cursor.before !== undefined) {
+    rows = take(await db.select().from(gifts).where(and(where, earlier(cursor.before))).orderBy(...backward).limit(most + 1)).reverse()
+    if (rows.length === 0) rows = await fromStart()
   }
+  else if (cursor.after !== undefined) {
+    rows = take(await db.select().from(gifts).where(and(where, later(cursor.after))).orderBy(...forward).limit(most + 1))
+    if (rows.length === 0) rows = await fromEnd()
+  }
+  else {
+    rows = await fromStart()
+  }
+
+  const first = rows[0]
+  const [counts] = await db.select({
+    total: sql<number>`count(*)`.mapWith(Number),
+    before: first ? sql<number>`count(*) filter (where ${earlier(first.id)})`.mapWith(Number) : sql<number>`0`.mapWith(Number),
+  }).from(gifts).where(where)
+  const before = counts?.before ?? 0
+  const after = (counts?.total ?? 0) - before - rows.length
+  return { rows, position: getPagePosition(before, after, first?.id, rows.at(-1)?.id, sizing) }
 }
 
 function isOpenPresent(now: Date) {
   return and(eq(gifts.kind, 'present'), eq(gifts.anonymous, false), isPublic(now))
+}
+
+/** Every open, public ornament one account has hung on the tree. */
+function openOrnamentsOf(senderId: number, now: Date) {
+  return and(eq(gifts.senderId, senderId), eq(gifts.kind, 'ornament'), eq(gifts.anonymous, false), isPublic(now))
 }
 
 /** Every open present one account has put under the tree. */
@@ -212,38 +246,40 @@ function openPresentsOf(senderId: number, now: Date) {
 }
 
 /**
- * A page of the open, public presents of the account that recorded `login`. Anonymous gifts are
- * never counted, so an account with only those has no presents to show, and neither does one whose
- * presents are all still pending. Null when the account has no open presents at all.
+ * A page of the open, public presents of the account that recorded `login`, and a page of its open
+ * ornaments, each numbered on its own. Anonymous gifts are never counted, so an account with only those has
+ * nothing to show, and neither does one whose gifts are all still pending. Null when the account
+ * has no open present or ornament at all.
  */
-export async function getSenderPresents(db: Database, login: string, now = new Date(), cursor?: string): Promise<SenderPresents | null> {
+export async function getSenderPresents(db: Database, login: string, now = new Date(), pages: SenderPages = {}): Promise<SenderPresents | null> {
   const sender = await resolveSenderAccount(db, login)
   if (!sender) {
     return null
   }
-  const open = openPresentsOf(sender.id, now)
-  const maxPage = SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW
-  const rows = await db.select().from(gifts)
-    .where(cursor === undefined ? open : and(open, gt(gifts.id, cursor)))
-    .orderBy(asc(gifts.id))
-    .limit(maxPage + 1)
-  const hasMore = rows.length > maxPage
-  const page = hasMore ? rows.slice(0, SENDER_PRESENTS_PAGE_SIZE) : rows
+  const openPresents = openPresentsOf(sender.id, now)
+  const openOrnaments = openOrnamentsOf(sender.id, now)
   const [counts] = await db.select({
-    total: sql<number>`count(*)`.mapWith(Number),
-    through: sql<number>`count(*) filter (where ${gifts.id} <= ${page.at(-1)?.id ?? ''})`.mapWith(Number),
-  }).from(gifts).where(open)
-  const total = counts?.total ?? 0
-  if (total === 0) {
+    presents: sql<number>`count(*) filter (where ${gifts.kind} = 'present')`.mapWith(Number),
+    ornaments: sql<number>`count(*) filter (where ${gifts.kind} = 'ornament')`.mapWith(Number),
+  }).from(gifts).where(or(openPresents, openOrnaments))
+  const total = counts?.presents ?? 0
+  const ornamentTotal = counts?.ornaments ?? 0
+  if (total === 0 && ornamentTotal === 0) {
     return null
   }
-  const presents = page.map(row => toPublicGift(row)).filter((gift): gift is OpenPresent => gift?.kind === 'present' && !gift.anonymous)
+  const sizing = { size: SENDER_PRESENTS_PAGE_SIZE, overflow: SENDER_PRESENTS_PAGE_OVERFLOW }
+  const [presentPage, ornamentPage] = await Promise.all([
+    getGiftPage(db, openPresents, pages.presents ?? {}, sizing),
+    getGiftPage(db, openOrnaments, pages.ornaments ?? {}, sizing),
+  ])
   return {
     sender: { login: sender.login, type: sender.type, avatarUrl: sender.avatarUrl },
     total,
-    remaining: page.length === 0 ? 0 : total - (counts?.through ?? 0),
-    presents,
-    nextCursor: hasMore ? page.at(-1)!.id : null,
+    presents: presentPage.rows.map(row => toPublicGift(row)).filter((gift): gift is OpenPresent => gift?.kind === 'present' && !gift.anonymous),
+    presentPosition: presentPage.position,
+    ornamentTotal,
+    ornaments: ornamentPage.rows.map(row => toPublicGift(row)).filter((gift): gift is OpenOrnament => gift?.kind === 'ornament' && !gift.anonymous),
+    ornamentPosition: ornamentPage.position,
   }
 }
 
@@ -257,12 +293,12 @@ async function giftDigest(db: Database, where: SQL | undefined): Promise<string 
 }
 
 /**
- * A digest of the open presents an account has under the tree, or null when it has none. The
- * presents share image is cached under it, so placing, publishing, removing or hiding one gives an
+ * A digest of the open presents and ornaments an account has given, or null when it has none. The
+ * sender's share image is cached under it, so placing, publishing, removing or hiding one gives an
  * image drawn again.
  */
 export function senderPresentsDigest(db: Database, senderId: number, now = new Date()): Promise<string | null> {
-  return giftDigest(db, openPresentsOf(senderId, now))
+  return giftDigest(db, and(eq(gifts.senderId, senderId), eq(gifts.anonymous, false), isPublic(now)))
 }
 
 /**
@@ -296,7 +332,7 @@ export async function listPersonGifts(db: Database, login: string, query: Person
     person: { ...recipientOf(first), ...handles },
     summary: { presents: counts?.presents ?? 0, ornaments: counts?.ornaments ?? 0 },
     items: page.items,
-    nextCursor: page.nextCursor,
+    position: page.position,
   }
 }
 

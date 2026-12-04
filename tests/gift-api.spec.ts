@@ -121,7 +121,7 @@ test('a mixed open and anonymous batch shows only the open gift until the others
 
   const first = await api(page, 'GET', '/api/gifts?limit=1')
   expect(first.json.items.map((g: { placedAt: string }) => g.placedAt)).toEqual([TODAY])
-  expect(first.json.nextCursor).toBeNull()
+  expect(first.json.position.nextCursor).toBeNull()
 })
 
 test('the tree is shared-cached for 15 seconds at most, never stale, and names nobody', async ({ page }) => {
@@ -273,12 +273,14 @@ test('the gift list pages through public gifts, newest first, and never finds a 
   await api(page, 'POST', '/api/account/ornaments', { to: 'helper', message: 'merry', anonymous: false })
   const all = await api(page, 'GET', '/api/gifts?limit=2')
   expect(all.json.items).toHaveLength(2)
-  expect(all.json.nextCursor).toBe(all.json.items[1].id)
-  const rest = await api(page, 'GET', `/api/gifts?limit=100&cursor=${all.json.nextCursor}`)
+  expect(all.json.position).toEqual({ previousCursor: null, nextCursor: all.json.items[1].id, page: 1, pages: 2 })
+  const rest = await api(page, 'GET', `/api/gifts?limit=100&after=${all.json.position.nextCursor}`)
   const ids = [...all.json.items, ...rest.json.items].map((g: { id: string }) => g.id)
   expect(new Set(ids).size).toBe(ids.length)
   expect(ids).toHaveLength(3)
-  expect(rest.json.nextCursor).toBeNull()
+  expect(rest.json.position).toEqual({ previousCursor: rest.json.items[0].id, nextCursor: null, page: 2, pages: 2 })
+  const back = await api(page, 'GET', `/api/gifts?limit=2&before=${rest.json.position.previousCursor}`)
+  expect(back.json.items).toEqual(all.json.items)
 
   const ornaments = await api(page, 'GET', '/api/gifts?kind=ornament')
   expect(ornaments.json.items.every((g: { kind: string }) => g.kind === 'ornament')).toBe(true)
@@ -289,7 +291,7 @@ test('the gift list pages through public gifts, newest first, and never finds a 
 })
 
 test('validates every query and route parameter', async ({ page }) => {
-  for (const query of ['kind=tree', 'q=%25', 'q=a_b', `q=${'a'.repeat(40)}`, 'cursor=-1', 'cursor=abc', 'cursor=12', 'cursor=0123456789ABCDEF0123', 'limit=0', 'limit=101', 'limit=1&limit=2']) {
+  for (const query of ['kind=tree', 'q=%25', 'q=a_b', `q=${'a'.repeat(40)}`, 'after=-1', 'after=abc', 'after=12', 'after=0123456789ABCDEF0123', 'before=abc', 'before=0123456789ABCDEF0123', 'limit=0', 'limit=101', 'limit=1&limit=2']) {
     const response = await api(page, 'GET', `/api/gifts?${query}`)
     expect(response.status, query).toBe(400)
   }

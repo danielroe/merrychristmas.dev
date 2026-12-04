@@ -5,8 +5,8 @@ import { parseSenderLoginParam, parseSenderPresentsQuery } from '../../utils/val
 
 export default defineHandler(async (event) => {
   const login = parseSenderLoginParam(getRouterParam(event, 'login'))
-  const { cursor } = parseSenderPresentsQuery(getQuery(event))
-  const presents = await getSenderPresents(await useDatabase(), login, new Date(), cursor)
+  const pages = parseSenderPresentsQuery(getQuery(event))
+  const presents = await getSenderPresents(await useDatabase(), login, new Date(), pages)
   if (!presents) {
     throw createError({ status: 404, message: 'Sender not found.' })
   }

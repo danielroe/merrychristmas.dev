@@ -26,7 +26,7 @@ export default defineHandler(async (event) => {
       ? createError({ status: 409, message: 'This present is for a private sponsorship, so it stays anonymous.' })
       : createError({ status: 404, message: 'Gift not found.' })
   }
-  if (sender && result.changed && result.gift.kind === 'present') {
+  if (sender && result.changed) {
     await recordSenderLogin(db, sender)
   }
   return result.gift

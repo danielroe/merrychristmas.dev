@@ -26,14 +26,14 @@ export async function fixtureLogins(request: APIRequestContext, size = 'small'):
   const logins = new Set<string>()
   let cursor: string | null = null
   do {
-    const response = await request.get(`/_fixtures/api/${size}/gifts?limit=100${cursor ? `&cursor=${cursor}` : ''}`)
+    const response = await request.get(`/_fixtures/api/${size}/gifts?limit=100${cursor ? `&after=${cursor}` : ''}`)
     const page = await response.json() as GiftPage
     for (const gift of page.items) {
       if (gift.anonymous) continue
       logins.add(gift.to.login)
       logins.add(gift.from.login)
     }
-    cursor = page.nextCursor
+    cursor = page.position.nextCursor
   } while (cursor)
   return [...logins]
 }

@@ -1,4 +1,4 @@
-import type { Gift } from '../../types/gift'
+import type { Gift, GiftKind } from '../../types/gift'
 import { giftDescription } from './description'
 import { hashString } from './random'
 import type { GiftImage } from './renderer'
@@ -413,9 +413,9 @@ function pile(images: GiftImage[], ids: readonly string[], place: { centre: numb
 }
 
 /** Where everything on a sender's share image goes: their presents heaped on the snow, and their login beside them. */
-export function presentsCard(login: string, presentIds: readonly string[]): PresentsCard {
+export function presentsCard(login: string, presentIds: readonly string[], kind: GiftKind = 'present'): PresentsCard {
   const ids = [...presentIds].sort().slice(0, MAX_PILE_PRESENTS)
-  const images = ids.map(id => artRenderer.giftImage(giftDescription(id, 'present')))
+  const images = ids.map(id => artRenderer.giftImage(giftDescription(id, kind)))
   const ground = (ROWS - SNOW_ROWS) * UNIT + UNIT
   const presents = pile(images, ids, { centre: PILE.centre, ground, room: { width: PILE.width, height: ground - PILE.top } })
   const fitted = fitLogin(login, PILE_TEXT.width, 72, 48, 25)

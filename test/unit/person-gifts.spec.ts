@@ -64,20 +64,22 @@ describe('a recipient\'s page', () => {
     expect(await listPersonGifts(db, 'nobody', { limit: 10 }, ctx.now())).toBeNull()
   })
 
-  it('pages by cursor without repeating a gift, and keeps the counts for every page', async () => {
+  it('pages after and before a gift without repeating one, and keeps the counts for every page', async () => {
     const db = await createTestDatabase()
     await hang(db, BOB)
     await hang(db, CAROL)
     await hang(db, BOB, false, 'maintainer-two')
     const first = await listPersonGifts(db, 'maintainer-one', { limit: 1 }, ctx.now())
     expect(first!.items).toHaveLength(1)
-    expect(first!.nextCursor).not.toBeNull()
+    expect(first!.position).toMatchObject({ page: 1, pages: 2, previousCursor: null })
     expect(first!.summary).toEqual({ presents: 0, ornaments: 2 })
-    const second = await listPersonGifts(db, 'maintainer-one', { limit: 1, cursor: first!.nextCursor! }, ctx.now())
+    const second = await listPersonGifts(db, 'maintainer-one', { limit: 1, cursor: { after: first!.position.nextCursor! } }, ctx.now())
     expect(second!.items).toHaveLength(1)
     expect(second!.items[0]!.id).not.toBe(first!.items[0]!.id)
-    expect(second!.nextCursor).toBeNull()
+    expect(second!.position).toMatchObject({ page: 2, pages: 2, nextCursor: null })
     expect(second!.summary).toEqual(first!.summary)
+    const back = await listPersonGifts(db, 'maintainer-one', { limit: 1, cursor: { before: second!.position.previousCursor! } }, ctx.now())
+    expect(back!.items).toEqual(first!.items)
   })
 
   it('drops a gift as soon as its sender removes it, and a pending anonymous gift is not listed', async () => {

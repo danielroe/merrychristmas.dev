@@ -59,13 +59,24 @@ export function recipientShareLink(login: string | null, platform: SharePlatform
 }
 
 /** The text of a draft sharing a sender's presents page: what they put under the tree, then a blank line and the page. It mentions nobody. */
-export function presentsDraft(sender: GiftParty, total: number, pageUrl: string): string {
-  return `${sender.login} has put ${total} ${total === 1 ? 'present' : 'presents'} under the tree for the people behind open source. 🎁\n\n${pageUrl}`
+export function presentsDraft(sender: GiftParty, total: number, pageUrl: string, ornaments = 0): string {
+  return `${sender.login} ${senderGiftsLine(total, ornaments)} for the people behind open source. ${total ? '🎁' : '🎄'}\n\n${pageUrl}`
+}
+
+/**
+ * What a sender has given, as their page and its share draft say it after the login: "has put 3
+ * presents and 2 ornaments under the tree", or "has hung 2 ornaments on the tree" with no presents.
+ */
+export function senderGiftsLine(presents: number, ornaments: number): string {
+  const ornamentCount = `${ornaments} ${ornaments === 1 ? 'ornament' : 'ornaments'}`
+  if (presents === 0) return `has hung ${ornamentCount} on the tree`
+  const presentCount = `${presents} ${presents === 1 ? 'present' : 'presents'}`
+  return `has put ${ornaments ? `${presentCount} and ${ornamentCount}` : presentCount} under the tree`
 }
 
 /** The platform's compose link, prefilled with the draft for a sender's presents page. */
-export function presentsShareLink(sender: GiftParty, total: number, platform: SharePlatform, pageUrl: string): string {
-  return composeLink(platform, presentsDraft(sender, total, pageUrl))
+export function presentsShareLink(sender: GiftParty, total: number, platform: SharePlatform, pageUrl: string, ornaments = 0): string {
+  return composeLink(platform, presentsDraft(sender, total, pageUrl, ornaments))
 }
 
 /**

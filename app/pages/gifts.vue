@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { GiftKind, GiftPage } from '#shared/types/gift'
+import { isGiftId } from '#shared/utils/account/validation'
+import type { PageCursor } from '#shared/utils/paging'
 
 const PAGE_SIZE = 24
 
@@ -25,17 +27,22 @@ const kind = computed<GiftKind | ''>(() => {
   const value = single(route.query.kind)
   return value === 'present' || value === 'ornament' ? value : ''
 })
-const cursor = computed(() => single(route.query.cursor) || undefined)
-const back = computed(() => {
-  const value = route.query.back
-  return (Array.isArray(value) ? value : value === undefined ? [] : [value]).filter((v): v is string => typeof v === 'string')
-})
+/** The page the URL asks for: the gifts after one, before one, or the first. */
+const cursor = computed<PageCursor>(() => ({
+  after: giftIdOrUndefined(single(route.query.after)),
+  before: giftIdOrUndefined(single(route.query.before)),
+}))
+
+function giftIdOrUndefined(value: string) {
+  return isGiftId(value) ? value : undefined
+}
 
 const { data, status, error, refresh } = await useFetch<GiftPage>(`${base}/gifts`, {
   query: computed(() => ({
     kind: kind.value || undefined,
     q: q.value || undefined,
-    cursor: cursor.value,
+    after: cursor.value.after,
+    before: cursor.value.before,
     limit: PAGE_SIZE,
   })),
 })
@@ -47,17 +54,16 @@ watch([q, kind], ([nextQ, nextKind]) => {
   draftKind.value = nextKind
 })
 
-const pageNumber = computed(() => back.value.length + 1)
-const hasMultiplePages = computed(() => pageNumber.value > 1 || !!data.value?.nextCursor)
 const kindLabel = computed(() => kind.value === 'present' ? 'presents' : kind.value === 'ornament' ? 'ornaments' : 'gifts')
 const summary = computed(() => {
   if (status.value === 'pending') return 'Loading gifts…'
   if (error.value) return ''
   const count = data.value?.items.length ?? 0
   const matching = q.value ? ` matching “${q.value}”` : ''
-  if (count === 0) return pageNumber.value > 1 ? `No more ${kindLabel.value}${matching}.` : `No ${kindLabel.value}${matching}.`
+  if (count === 0) return `No ${kindLabel.value}${matching}.`
   const label = `${count} ${count === 1 ? kindLabel.value.replace(/s$/, '') : kindLabel.value}${matching}.`
-  return hasMultiplePages.value ? `Page ${pageNumber.value}: ${label}` : label
+  const position = data.value!.position
+  return position.pages > 1 ? `Page ${position.page}: ${label}` : label
 })
 
 function baseQuery() {
@@ -67,19 +73,9 @@ function baseQuery() {
   }
 }
 
-const nextLink = computed(() => data.value?.nextCursor
-  ? { path: '/gifts', query: { ...baseQuery(), cursor: data.value.nextCursor, back: [...back.value, cursor.value ?? '-'] }, hash: '#results' }
-  : undefined)
-
-const previousLink = computed(() => {
-  if (back.value.length === 0) return undefined
-  const previous = back.value.at(-1)!
-  return {
-    path: '/gifts',
-    query: { ...baseQuery(), cursor: previous === '-' ? undefined : previous, back: back.value.slice(0, -1) },
-    hash: '#results',
-  }
-})
+function pageLink(next: PageCursor) {
+  return { path: '/gifts', query: { ...baseQuery(), ...next }, hash: '#results' }
+}
 
 const results = useTemplateRef<HTMLElement>('results')
 /** What the status region says. A page change is read from the focused summary instead, so it is said once. */
@@ -212,28 +208,13 @@ function search() {
       />
     </ol>
 
-    <nav
-      v-if="previousLink || nextLink"
-      class="gifts__pages"
-      aria-label="Pages of gifts"
-    >
-      <NuxtLink
-        v-if="previousLink"
-        class="button"
-        :to="previousLink"
-        @click="changePage"
-      >
-        Previous page
-      </NuxtLink>
-      <NuxtLink
-        v-if="nextLink"
-        class="button button--primary"
-        :to="nextLink"
-        @click="changePage"
-      >
-        Next page
-      </NuxtLink>
-    </nav>
+    <PageNav
+      v-if="data?.items.length"
+      label="Pages of gifts"
+      :position="data.position"
+      :link-to="pageLink"
+      @navigate="changePage"
+    />
   </div>
 </template>
 
@@ -316,15 +297,5 @@ function search() {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.gifts__pages {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.gifts__pages .button--primary {
-  margin-inline-start: auto;
 }
 </style>

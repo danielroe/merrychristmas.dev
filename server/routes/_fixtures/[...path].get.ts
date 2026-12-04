@@ -1,11 +1,13 @@
 import { createError, defineHandler } from 'nuxt/server'
-import type { Gift, GiftPage, GiftParty, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot } from '#shared/types/gift'
+import type { Gift, GiftPage, GiftParty, OpenOrnament, OpenPresent, PersonGiftPage, SenderPresents, TreeSnapshot } from '#shared/types/gift'
 import { GIFT_ID_PATTERN, SENDER_PRESENTS_PAGE_OVERFLOW, SENDER_PRESENTS_PAGE_SIZE } from '#shared/types/gift'
 import { isGitHubLogin } from '#shared/utils/account/validation'
 import { ORNAMENT_MESSAGES } from '#shared/utils/ornament-messages'
 import type { OrnamentMessageKey } from '#shared/utils/ornament-messages'
 import { hashString, mix32 } from '#shared/utils/art/random'
 import { renderTreeForTerminal } from '#shared/utils/art/terminal'
+import { getPageOf } from '#shared/utils/paging'
+import type { PageCursor } from '#shared/utils/paging'
 import { getStarDay, pickStar } from '#shared/utils/star'
 import type { StarCandidate } from '#shared/utils/star'
 
@@ -153,19 +155,14 @@ function dataset(size: string): Dataset {
 function listGifts(data: Dataset, query: URLSearchParams): GiftPage {
   const kind = query.get('kind')
   const q = query.get('q')?.trim().toLowerCase()
-  const cursor = query.get('cursor')
   const limit = Math.min(100, Math.max(1, Number(query.get('limit') ?? 20) || 20))
   if (kind && kind !== 'present' && kind !== 'ornament') throw createError({ status: 400, statusText: 'Invalid kind' })
-  const offset = cursor ? Number.parseInt(cursor, 36) : 0
-  if (!Number.isFinite(offset) || offset < 0) throw createError({ status: 400, statusText: 'Invalid cursor' })
   const matches = data.listed.filter((gift) => {
     if (kind && gift.kind !== kind) return false
     if (!q) return true
     return gift.to.login.toLowerCase().includes(q) || (!gift.anonymous && gift.from.login.toLowerCase().includes(q))
   })
-  const items = matches.slice(offset, offset + limit)
-  const next = offset + limit
-  return { items, nextCursor: next < matches.length ? next.toString(36) : null }
+  return getPageOf(matches, fixtureCursor(query), { size: limit })
 }
 
 /** The star of the day the API would draw, with the fixtures' placement dates standing in for publication. */
@@ -182,27 +179,43 @@ function treeStar(data: Dataset): GiftParty | null {
 }
 
 function senderPresents(data: Dataset, login: string, query: URLSearchParams): SenderPresents | undefined {
-  const cursor = query.get('cursor')
-  if (cursor !== null && !GIFT_ID_PATTERN.test(cursor)) throw createError({ status: 400, statusText: 'Invalid cursor' })
   const open = data.listed.filter((gift): gift is OpenPresent => gift.kind === 'present' && !gift.anonymous && gift.from.login.toLowerCase() === login.toLowerCase())
-  if (open.length === 0) return undefined
-  const after = cursor === null ? open : open.filter(gift => gift.id > cursor)
-  const maxPage = SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW
-  const presents = after.length > maxPage ? after.slice(0, SENDER_PRESENTS_PAGE_SIZE) : after
-  const remaining = after.length - presents.length
-  return { sender: open[0]!.from, total: open.length, remaining, presents, nextCursor: remaining > 0 ? presents.at(-1)!.id : null }
+  const ornaments = data.listed.filter((gift): gift is OpenOrnament => gift.kind === 'ornament' && !gift.anonymous && gift.from.login.toLowerCase() === login.toLowerCase())
+  const from = open[0]?.from ?? ornaments[0]?.from
+  if (!from) return undefined
+  const sizing = { size: SENDER_PRESENTS_PAGE_SIZE, overflow: SENDER_PRESENTS_PAGE_OVERFLOW }
+  const presentPage = getPageOf(open, fixtureCursor(query, 'presents-'), sizing)
+  const ornamentPage = getPageOf(ornaments, fixtureCursor(query, 'ornaments-'), sizing)
+  return {
+    sender: from,
+    total: open.length,
+    presents: presentPage.items,
+    presentPosition: presentPage.position,
+    ornamentTotal: ornaments.length,
+    ornaments: ornamentPage.items,
+    ornamentPosition: ornamentPage.position,
+  }
+}
+
+/** The `after` and `before` cursors of a list, under an optional prefix, as the API takes them. */
+function fixtureCursor(query: URLSearchParams, prefix = ''): PageCursor {
+  const cursor: PageCursor = {}
+  for (const side of ['after', 'before'] as const) {
+    const value = query.get(`${prefix}${side}`)
+    if (value === null) continue
+    if (!GIFT_ID_PATTERN.test(value)) throw createError({ status: 400, statusText: `Invalid ${prefix}${side}` })
+    cursor[side] = value
+  }
+  return cursor
 }
 
 /** One recipient's gifts in the shape `GET /api/people/:login` returns them. */
 function personPage(data: Dataset, login: string, query: URLSearchParams): PersonGiftPage {
-  const offset = query.get('cursor') ? Number.parseInt(query.get('cursor')!, 36) : 0
-  if (!Number.isFinite(offset) || offset < 0) throw createError({ status: 400, statusText: 'Invalid cursor' })
   const limit = Math.min(100, Math.max(1, Number(query.get('limit') ?? 20) || 20))
   const matches = data.listed.filter(gift => gift.to.login.toLowerCase() === login.toLowerCase())
   if (matches.length === 0) throw createError({ status: 404, statusText: 'Person not found' })
   const person = matches[0]!.to
-  const items = matches.slice(offset, offset + limit)
-  const next = offset + limit
+  const { items, position } = getPageOf(matches, fixtureCursor(query), { size: limit })
   return {
     login: person.login,
     person: matches.some(gift => gift.kind === 'present')
@@ -213,7 +226,7 @@ function personPage(data: Dataset, login: string, query: URLSearchParams): Perso
       ornaments: matches.filter(gift => gift.kind === 'ornament').length,
     },
     items,
-    nextCursor: next < matches.length ? next.toString(36) : null,
+    position,
   }
 }
 

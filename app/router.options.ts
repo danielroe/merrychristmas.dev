@@ -32,13 +32,27 @@ function tallEnough(top: number): Promise<void> {
   })
 }
 
+/**
+ * Where a link to another part of the same page scrolls: nowhere while the top of the target is
+ * already in view, so changing page in a list leaves the reader where they are; otherwise to the
+ * target, smoothly unless the reader prefers less motion.
+ */
+function revealOnPage(hash: string) {
+  const target = document.getElementById(decodeURIComponent(hash.slice(1)))
+  if (!target) return false
+  const { top } = target.getBoundingClientRect()
+  if (top >= 0 && top < window.innerHeight) return false
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  return { el: hash, behavior: reduced ? 'instant' as const : 'smooth' as const }
+}
+
 export default {
   async scrollBehavior(to, from, savedPosition) {
     if (from === START_LOCATION) {
       return savedPosition ?? (to.hash ? { el: to.hash } : false)
     }
     if (to.path === from.path && !savedPosition) {
-      return to.hash ? { el: to.hash } : false
+      return to.hash ? revealOnPage(to.hash) : false
     }
     const nuxtApp = useNuxtApp()
     const router = useRouter()

@@ -85,7 +85,6 @@ describe('the presents a sender has put under the tree', () => {
     expect(found).toEqual({
       sender: { login: 'alice', type: 'User', avatarUrl: ALICE.avatarUrl },
       total: 1,
-      remaining: 0,
       presents: [{
         id: expect.stringMatching(/^[0-9a-f]{20}$/),
         kind: 'present',
@@ -96,8 +95,24 @@ describe('the presents a sender has put under the tree', () => {
         since: 2022,
         isNew: false,
       }],
-      nextCursor: null,
+      presentPosition: { previousCursor: null, nextCursor: null, page: 1, pages: 1 },
+      ornamentTotal: 0,
+      ornaments: [],
+      ornamentPosition: { previousCursor: null, nextCursor: null, page: 1, pages: 1 },
     })
+    expect(JSON.stringify(found)).not.toContain('tiny-org')
+  })
+
+  it('lists their open ornaments with a count, and never an anonymous one', async () => {
+    const db = await createTestDatabase()
+    await place(db, { 'maintainer-one': false })
+    await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', anonymous: false }, context)
+    await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'tiny-org', message: 'merry', anonymous: true }, context)
+
+    const later = new Date(NOW.getTime() + DAY)
+    const found = await getSenderPresents(db, 'alice', later)
+    expect(found?.ornamentTotal).toBe(1)
+    expect(found?.ornaments).toEqual([expect.objectContaining({ kind: 'ornament', anonymous: false, to: expect.objectContaining({ login: 'maintainer-one' }), from: expect.objectContaining({ login: 'alice' }) })])
     expect(JSON.stringify(found)).not.toContain('tiny-org')
   })
 
@@ -109,16 +124,28 @@ describe('the presents a sender has put under the tree', () => {
     expect(await getSenderPresents(db, 'Alice', NOW)).not.toBeNull()
   })
 
-  it('has nothing for an account with no open present', async () => {
+  it('has nothing for an account with no open present or ornament', async () => {
     const db = await createTestDatabase()
     await place(db, { 'maintainer-one': true, 'tiny-org': true })
-    await hangOrnament(db, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'thanks', anonymous: false }, context)
+    await hangOrnament(db, github('alice'), SECRET, ALICE, { to: 'maintainer-one', message: 'thanks', anonymous: true }, context)
 
     const later = new Date(NOW.getTime() + DAY)
-    for (const login of ['alice', 'bob', 'nobody']) {
+    for (const login of ['alice', 'nobody']) {
       expect(await getSenderPresents(db, login, later)).toBeNull()
     }
     expect(await senderPresentsDigest(db, ALICE.id, later)).toBeNull()
+  })
+
+  it('records the sender of an open ornament, and gives an account with only ornaments a page', async () => {
+    const db = await createTestDatabase()
+    await hangOrnament(db, github('bob'), SECRET, BOB, { to: 'maintainer-one', message: 'thanks', anonymous: false }, context)
+
+    expect(await resolveSenderAccount(db, 'Bob')).toMatchObject({ id: BOB.id, login: 'bob' })
+    const later = new Date(NOW.getTime() + DAY)
+    const found = await getSenderPresents(db, 'bob', later)
+    expect(found).toMatchObject({ sender: { login: 'bob' }, total: 0, presents: [], presentPosition: { page: 1, pages: 1 }, ornamentTotal: 1 })
+    expect(found?.ornaments.map(o => o.to.login)).toEqual(['maintainer-one'])
+    expect(await senderPresentsDigest(db, BOB.id, later)).not.toBeNull()
   })
 
   it('never lists an anonymous present, before or after it becomes public', async () => {
@@ -206,76 +233,81 @@ describe('the presents a sender has put under the tree', () => {
     expect((await getSenderPresents(db, 'robert', NOW))?.presents.map(p => p.to.login)).toEqual(['maintainer-1'])
   })
 
-  it('pages through the presents by ID, and gives the count of the rest', async () => {
+  it('pages forward after a present and back before one, in ID order, and gives the number of pages', async () => {
     const db = await createTestDatabase()
     const tail = SENDER_PRESENTS_PAGE_OVERFLOW + 1
     const count = SENDER_PRESENTS_PAGE_SIZE * 2 + tail
     await db.insert(gifts).values(Array.from({ length: count }, (_, i) => placedBy(ALICE, i)))
     await recordSenderLogin(db, ALICE, NOW)
+    const ids = (from: number, length: number) => Array.from({ length }, (_, i) => (from + i).toString(16).padStart(20, '0'))
 
     const first = await getSenderPresents(db, 'alice', NOW)
-    expect(first?.total).toBe(count)
-    expect(first?.presents.map(p => p.id)).toEqual(Array.from({ length: SENDER_PRESENTS_PAGE_SIZE }, (_, i) => i.toString(16).padStart(20, '0')))
-    expect(first?.remaining).toBe(count - SENDER_PRESENTS_PAGE_SIZE)
-    expect(first?.nextCursor).toBe(first?.presents.at(-1)!.id)
+    expect(first).toMatchObject({ total: count, presentPosition: { page: 1, pages: 3, previousCursor: null } })
+    expect(first?.presents.map(p => p.id)).toEqual(ids(0, SENDER_PRESENTS_PAGE_SIZE))
 
-    const second = await getSenderPresents(db, 'alice', NOW, first!.nextCursor!)
-    expect(second?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE)
-    expect(second?.remaining).toBe(tail)
-    expect(second?.presents[0]!.id > first!.presents.at(-1)!.id).toBe(true)
+    const second = await getSenderPresents(db, 'alice', NOW, { presents: { after: first!.presentPosition.nextCursor! } })
+    expect(second?.presentPosition.page).toBe(2)
+    expect(second?.presents.map(p => p.id)).toEqual(ids(SENDER_PRESENTS_PAGE_SIZE, SENDER_PRESENTS_PAGE_SIZE))
 
-    const last = await getSenderPresents(db, 'alice', NOW, second!.nextCursor!)
-    expect(last?.presents).toHaveLength(tail)
-    expect(last?.remaining).toBe(0)
-    expect(last?.nextCursor).toBeNull()
+    const last = await getSenderPresents(db, 'alice', NOW, { presents: { after: second!.presentPosition.nextCursor! } })
+    expect(last?.presents.map(p => p.id)).toEqual(ids(SENDER_PRESENTS_PAGE_SIZE * 2, tail))
+    expect(last?.presentPosition).toMatchObject({ page: 3, pages: 3, nextCursor: null })
 
-    const past = await getSenderPresents(db, 'alice', NOW, last!.presents.at(-1)!.id)
-    expect(past?.presents).toEqual([])
-    expect(past?.remaining).toBe(0)
-    expect(past?.nextCursor).toBeNull()
+    const back = await getSenderPresents(db, 'alice', NOW, { presents: { before: last!.presentPosition.previousCursor! } })
+    expect(back?.presents).toEqual(second?.presents)
+  })
+
+  it('keeps the next page right when a present is added before the one it follows', async () => {
+    const db = await createTestDatabase()
+    await db.insert(gifts).values(Array.from({ length: SENDER_PRESENTS_PAGE_SIZE * 2 }, (_, i) => placedBy(ALICE, 100 + i)))
+    await recordSenderLogin(db, ALICE, NOW)
+    const first = await getSenderPresents(db, 'alice', NOW)
+
+    await db.insert(gifts).values(placedBy(ALICE, 1))
+    const second = await getSenderPresents(db, 'alice', NOW, { presents: { after: first!.presentPosition.nextCursor! } })
+    expect(second?.presents[0]!.id).toBe((100 + SENDER_PRESENTS_PAGE_SIZE).toString(16).padStart(20, '0'))
+    expect(second?.presentPosition.page).toBe(3)
   })
 
   it('absorbs a small trailing remainder onto the final page instead of leaving a near-empty page', async () => {
-    for (const count of [SENDER_PRESENTS_PAGE_SIZE + 1, SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW]) {
+    for (const [count, pages, firstPage] of [
+      [SENDER_PRESENTS_PAGE_SIZE + 1, 1, SENDER_PRESENTS_PAGE_SIZE + 1],
+      [SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW, 1, SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW],
+      [SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW + 1, 2, SENDER_PRESENTS_PAGE_SIZE],
+      [SENDER_PRESENTS_PAGE_SIZE * 2 + SENDER_PRESENTS_PAGE_OVERFLOW, 2, SENDER_PRESENTS_PAGE_SIZE],
+    ] as const) {
       const db = await createTestDatabase()
       await db.insert(gifts).values(Array.from({ length: count }, (_, i) => placedBy(ALICE, i)))
       await recordSenderLogin(db, ALICE, NOW)
 
-      const page = await getSenderPresents(db, 'alice', NOW)
-      expect(page?.total).toBe(count)
-      expect(page?.presents).toHaveLength(count)
-      expect(page?.remaining).toBe(0)
-      expect(page?.nextCursor).toBeNull()
+      const found = await getSenderPresents(db, 'alice', NOW)
+      expect(found?.presentPosition.pages, `${count} presents`).toBe(pages)
+      expect(found?.presents, `${count} presents`).toHaveLength(firstPage)
+      if (pages === 2) {
+        const last = await getSenderPresents(db, 'alice', NOW, { presents: { after: found!.presentPosition.nextCursor! } })
+        expect(last?.presents, `${count} presents`).toHaveLength(count - SENDER_PRESENTS_PAGE_SIZE)
+      }
     }
+  })
 
+  it('pages the ornaments on their own, whatever page the presents are on', async () => {
     const db = await createTestDatabase()
-    const split = SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW + 1
-    await db.insert(gifts).values(Array.from({ length: split }, (_, i) => placedBy(ALICE, i)))
+    const ornaments = SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW + 1
+    await db.insert(gifts).values([
+      ...Array.from({ length: SENDER_PRESENTS_PAGE_SIZE * 2 }, (_, i) => placedBy(ALICE, i)),
+      ...Array.from({ length: ornaments }, (_, i) => ({ ...placedBy(ALICE, 1000 + i), kind: 'ornament' as const, sinceYear: null, message: 'thanks' })),
+    ])
     await recordSenderLogin(db, ALICE, NOW)
 
-    const first = await getSenderPresents(db, 'alice', NOW)
-    expect(first?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE)
-    expect(first?.remaining).toBe(SENDER_PRESENTS_PAGE_OVERFLOW + 1)
-    expect(first?.nextCursor).toBe(first?.presents.at(-1)!.id)
-
-    const second = await getSenderPresents(db, 'alice', NOW, first!.nextCursor!)
-    expect(second?.presents).toHaveLength(SENDER_PRESENTS_PAGE_OVERFLOW + 1)
-    expect(second?.remaining).toBe(0)
-    expect(second?.nextCursor).toBeNull()
-
-    const dbMulti = await createTestDatabase()
-    const absorbedSecond = SENDER_PRESENTS_PAGE_SIZE * 2 + SENDER_PRESENTS_PAGE_OVERFLOW
-    await dbMulti.insert(gifts).values(Array.from({ length: absorbedSecond }, (_, i) => placedBy(ALICE, i)))
-    await recordSenderLogin(dbMulti, ALICE, NOW)
-
-    const pageOne = await getSenderPresents(dbMulti, 'alice', NOW)
-    expect(pageOne?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE)
-    expect(pageOne?.remaining).toBe(SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW)
-
-    const pageTwo = await getSenderPresents(dbMulti, 'alice', NOW, pageOne!.nextCursor!)
-    expect(pageTwo?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE + SENDER_PRESENTS_PAGE_OVERFLOW)
-    expect(pageTwo?.remaining).toBe(0)
-    expect(pageTwo?.nextCursor).toBeNull()
+    const start = await getSenderPresents(db, 'alice', NOW)
+    const found = await getSenderPresents(db, 'alice', NOW, {
+      presents: { after: start!.presentPosition.nextCursor! },
+      ornaments: { after: start!.ornamentPosition.nextCursor! },
+    })
+    expect(found).toMatchObject({ presentPosition: { page: 2, pages: 2 }, ornamentTotal: ornaments, ornamentPosition: { page: 2, pages: 2 } })
+    expect(found?.presents).toHaveLength(SENDER_PRESENTS_PAGE_SIZE)
+    expect(found?.ornaments).toHaveLength(SENDER_PRESENTS_PAGE_OVERFLOW + 1)
+    expect(found?.ornaments.every(o => o.kind === 'ornament')).toBe(true)
   })
 
   it('keys the share image on the set of presents it draws', async () => {

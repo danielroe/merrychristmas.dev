@@ -30,7 +30,7 @@ const page: PersonGiftPage = {
   person: { login, type: 'Organization', avatarUrl: '/a.png', hasSponsorsListing: true },
   summary: { presents: 2, ornaments: 1 },
   items: [present, ornament],
-  nextCursor: null,
+  position: { previousCursor: null, nextCursor: null, page: 1, pages: 1 },
 }
 
 registerEndpoint(`/api/people/${login}`, () => page)
@@ -76,24 +76,22 @@ describe('a person\'s page', () => {
     expect(words(og)).toEqual(['To', login, 'Presents', '2', 'Ornaments', '1', 'merrychristmas.dev'])
   })
 
-  it('pages with cursor and back links, and says which page it is on', async () => {
-    const cursor = 'aaaaaaaaaaaaaaaaaaaa'
-    registerEndpoint('/api/people/first-page', () => ({ ...page, login: 'first-page', items: [present], nextCursor: cursor }))
+  it('links to the page after the last gift and before the first, and says which page it is on', async () => {
+    registerEndpoint('/api/people/first-page', () => ({ ...page, login: 'first-page', items: [present], position: { previousCursor: null, nextCursor: present.id, page: 1, pages: 2 } }))
     const first = await mountSuspended(PersonGifts, { props: { login: 'first-page' }, route: '/to/first-page' })
     expect(first.find('#gifts').text()).toBe('Page 1: 1 gift.')
+    expect(first.find('nav').text()).toContain('Page 1 of 2')
     const next = new URL(first.findAll('a').find(a => a.text() === 'Next page')!.attributes('href')!, 'http://localhost')
     expect(next.pathname).toBe('/to/first-page')
-    expect(next.searchParams.get('cursor')).toBe(cursor)
-    expect(next.searchParams.get('back')).toBe('-')
+    expect([...next.searchParams]).toEqual([['after', present.id]])
     expect(next.hash).toBe('#gifts')
 
-    registerEndpoint('/api/people/second-page', () => ({ ...page, login: 'second-page', items: [ornament], nextCursor: null }))
-    const second = await mountSuspended(PersonGifts, { props: { login: 'second-page' }, route: `/to/second-page?cursor=${cursor}&back=-` })
+    registerEndpoint('/api/people/second-page', () => ({ ...page, login: 'second-page', items: [ornament], position: { previousCursor: ornament.id, nextCursor: null, page: 2, pages: 2 } }))
+    const second = await mountSuspended(PersonGifts, { props: { login: 'second-page' }, route: `/to/second-page?after=${present.id}` })
     expect(second.find('#gifts').text()).toBe('Page 2: 1 gift.')
     const previous = new URL(second.findAll('a').find(a => a.text() === 'Previous page')!.attributes('href')!, 'http://localhost')
     expect(previous.pathname).toBe('/to/second-page')
-    expect(previous.searchParams.get('cursor')).toBeNull()
-    expect(previous.searchParams.get('back')).toBeNull()
+    expect([...previous.searchParams]).toEqual([['before', ornament.id]])
     expect(previous.hash).toBe('#gifts')
   })
 

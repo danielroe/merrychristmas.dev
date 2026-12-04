@@ -6,6 +6,8 @@ import { MAX_SCAN_PACKAGES } from '../../shared/utils/discovery/types'
 import { CUSTOM_MESSAGE_FALLBACK, customMessageProblem, isOrnamentMessageKey, normaliseCustomMessage } from '../../shared/utils/ornament-messages'
 import type { ResultCardRequest } from '../../shared/utils/result-card'
 import { isRepoFullName, MAX_CARD_CANDIDATES, MAX_CARD_PACKAGES, MAX_CARD_PEOPLE, uniqueLogins } from '../../shared/utils/result-card'
+import type { SenderPages } from '../../shared/types/gift'
+import type { PageCursor } from '../../shared/utils/paging'
 import type { GiftQuery, PersonGiftQuery } from './gifts'
 import type { HangOrnamentRequest } from './ornaments'
 import type { PlacePresentRecipient, PlacePresentRequest } from './presents'
@@ -73,7 +75,7 @@ export function parsePersonSearchQuery(query: Record<string, unknown>): string {
 export function parseGiftQuery(query: Record<string, unknown>): GiftQuery {
   const kind = single(query.kind)
   const q = single(query.q)
-  const cursor = single(query.cursor)
+  const cursor = parsePageCursor(query)
   const limit = single(query.limit)
 
   if (kind !== undefined && kind !== '' && kind !== 'present' && kind !== 'ornament') {
@@ -81,9 +83,6 @@ export function parseGiftQuery(query: Record<string, unknown>): GiftQuery {
   }
   if (q !== undefined && q !== '' && !/^[a-z\d-]{1,39}$/i.test(q)) {
     invalid('`q` must be part of a GitHub login.')
-  }
-  if (cursor !== undefined && !isGiftId(cursor)) {
-    invalid('`cursor` is not a valid cursor.')
   }
   if (limit !== undefined && (!/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_GIFT_PAGE_SIZE)) {
     invalid(`\`limit\` must be between 1 and ${MAX_GIFT_PAGE_SIZE}.`)
@@ -99,13 +98,10 @@ export function parseGiftQuery(query: Record<string, unknown>): GiftQuery {
 /** Validates the query of `GET /api/people/:login`. */
 export function parsePersonGiftQuery(query: Record<string, unknown>): PersonGiftQuery {
   const direction = single(query.direction)
-  const cursor = single(query.cursor)
+  const cursor = parsePageCursor(query)
   const limit = single(query.limit)
   if (direction !== undefined) {
     invalid('`direction` is not accepted.')
-  }
-  if (cursor !== undefined && !isGiftId(cursor)) {
-    invalid('`cursor` is not a valid cursor.')
   }
   if (limit !== undefined && (!/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_GIFT_PAGE_SIZE)) {
     invalid(`\`limit\` must be between 1 and ${MAX_GIFT_PAGE_SIZE}.`)
@@ -308,12 +304,22 @@ export function parseDiscoverBody(body: unknown): ParsedPackage[] {
 }
 
 /** Validates the query of `GET /api/senders/:login`. */
-export function parseSenderPresentsQuery(query: Record<string, unknown>): { cursor?: string } {
-  const cursor = single(query.cursor)
-  if (cursor !== undefined && !isGiftId(cursor)) {
-    invalid('`cursor` is not a valid cursor.')
+export function parseSenderPresentsQuery(query: Record<string, unknown>): SenderPages {
+  return { presents: parsePageCursor(query, 'presents-'), ornaments: parsePageCursor(query, 'ornaments-') }
+}
+
+/** Validates the `after` and `before` cursors of a paged list, each a gift ID, under an optional prefix. */
+function parsePageCursor(query: Record<string, unknown>, prefix = ''): PageCursor {
+  const cursor: PageCursor = {}
+  for (const side of ['after', 'before'] as const) {
+    const value = single(query[`${prefix}${side}`])
+    if (value === undefined) continue
+    if (!isGiftId(value)) {
+      invalid(`\`${prefix}${side}\` is not a gift ID.`)
+    }
+    cursor[side] = value
   }
-  return { cursor }
+  return cursor
 }
 
 /** Validates a sender login route parameter. */

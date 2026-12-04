@@ -185,6 +185,12 @@ describe('presents share drafts', () => {
     expect(presentsDraft(sender, 12, URL)).not.toContain('@')
   })
 
+  it('counts ornaments after the presents, and says they were hung when there are only ornaments', () => {
+    expect(presentsDraft(sender, 3, URL, 2)).toBe(`daniel has put 3 presents and 2 ornaments under the tree for the people behind open source. 🎁\n\n${URL}`)
+    expect(presentsDraft(sender, 1, URL, 1)).toBe(`daniel has put 1 present and 1 ornament under the tree for the people behind open source. 🎁\n\n${URL}`)
+    expect(presentsDraft(sender, 0, URL, 4)).toBe(`daniel has hung 4 ornaments on the tree for the people behind open source. 🎄\n\n${URL}`)
+  })
+
   it('prefills each compose link with the draft alone', () => {
     const bluesky = new globalThis.URL(presentsShareLink(sender, 3, 'bluesky', URL))
     expect(`${bluesky.origin}${bluesky.pathname}`).toBe('https://bsky.app/intent/compose')

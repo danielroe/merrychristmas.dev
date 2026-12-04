@@ -216,12 +216,15 @@ test.describe('gift list', () => {
     expect(bottom).toBeGreaterThan(300)
     await next.focus()
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/cursor=.*#results$/)
+    await expect(page).toHaveURL(/\?after=[0-9a-f]{20}#results$/)
     const results = page.locator('#results')
     await expect(results).toHaveText('Page 2: 24 gifts.')
     await expect(results).toBeFocused()
-    await expect.poll(async () => Math.round((await results.boundingBox())!.y)).toBeLessThanOrEqual(24)
-    expect((await results.boundingBox())!.y).toBeGreaterThanOrEqual(-1)
+    // The page scrolls there smoothly, so wait for it to arrive rather than reading it mid-way.
+    await expect.poll(async () => {
+      const y = Math.round((await results.boundingBox())!.y)
+      return y >= -1 && y <= 24
+    }).toBe(true)
     expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said.filter(text => text.includes('Page 2')))).toEqual([])
 
     await page.goBack()

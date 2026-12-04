@@ -289,7 +289,12 @@ test('a sender\'s page lists their open presents and never an anonymous one', as
   const png = await image.body()
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
 
-  for (const path of ['/from/bob', '/from/nobody-here', '/from/not--valid', '/api/senders/bob', '/api/senders/not--valid', '/_og/d/c_Presents,login_bob.png', '/_og/s/c_Presents,login_not--valid.png']) {
+  // bob has hung an open ornament and placed no open present, so the ornament gives him a page.
+  const bob = await request.get('/from/bob')
+  expect(bob.status()).toBe(200)
+  expect(await bob.text()).toContain('Ornaments from bob')
+
+  for (const path of ['/from/nobody-here', '/from/not--valid', '/api/senders/nobody-here', '/api/senders/not--valid', '/_og/d/c_Presents,login_nobody-here.png', '/_og/s/c_Presents,login_not--valid.png']) {
     expect((await request.get(path)).status(), path).toBe(404)
   }
 })

@@ -11,6 +11,7 @@ import type { GitHubClient } from './github'
 import { refreshRecipientHandles } from './handles'
 import { declinedAmong, optedOutAmong, withdrawRefused } from './recipients'
 import { anonymousNonce, defaultPublishContext, publishAt } from './publish'
+import { recordSenderLogin } from './sender-logins'
 import type { PublishContext } from './publish'
 import type { Account } from './sponsorships'
 
@@ -137,5 +138,8 @@ export async function hangOrnament(
     throw refuse(withdrawn.get(sourceHash)!)
   }
   await refreshRecipientHandles(db, github, [recipient], context.now())
+  if (!request.anonymous) {
+    await recordSenderLogin(db, { id: sender.id, login: sender.login, type: sender.type, avatarUrl: sender.avatarUrl }, context.now())
+  }
   return { id }
 }

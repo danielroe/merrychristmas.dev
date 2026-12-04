@@ -3,6 +3,7 @@ import type { SenderPresents } from '#shared/types/gift'
 import { isGitHubLogin } from '#shared/utils/account/validation'
 import { presentsCard } from '#shared/utils/art/share-card'
 import { siteTheme } from '#shared/utils/art/style'
+import { senderGiftsLine } from '#shared/utils/share'
 import { WORDMARK } from '#shared/utils/wordmark'
 
 const { login = '' } = defineProps<{
@@ -16,8 +17,14 @@ if (isGitHubLogin(login)) {
   found = await $fetch<SenderPresents>(`${base}/senders/${login}`).catch(() => null)
 }
 
-const card = found ? presentsCard(found.sender.login, found.presents.map(present => present.id)) : null
-const line = found ? `${found.total} ${found.total === 1 ? 'present' : 'presents'} under the tree for the people behind open source` : ''
+// Someone who has only hung ornaments gets a pile of those instead.
+const card = found
+  ? found.presents.length
+    ? presentsCard(found.sender.login, found.presents.map(present => present.id))
+    : presentsCard(found.sender.login, found.ornaments.map(ornament => ornament.id), 'ornament')
+  : null
+const label = found?.total === 0 ? 'Ornaments from' : 'Presents from'
+const line = found ? `${senderGiftsLine(found.total, found.ornamentTotal).replace(/^has (put|hung) /, '')} for the people behind open source` : ''
 </script>
 
 <template>
@@ -45,7 +52,7 @@ const line = found ? `${found.total} ${found.total === 1 ? 'present' : 'presents
         :style="{ position: 'absolute', left: `${card.text.x}px`, top: `${card.text.y}px`, width: `${card.text.width}px` }"
       >
         <div :style="{ fontFamily: fonts.label, fontSize: `${card.label}px`, lineHeight: 1, color: colors['text-soft'] }">
-          Presents from
+          {{ label }}
         </div>
         <div
           class="flex flex-col"

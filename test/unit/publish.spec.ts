@@ -286,7 +286,7 @@ describe('the publication delay', () => {
     expect(tree.presents).toEqual([...refs].sort())
     const list = await listGifts(db, { limit: 3 }, at(0))
     expect(list.items.map(g => g.id)).toEqual([...refs].sort().slice(0, 3))
-    const next = await listGifts(db, { limit: 100, cursor: list.nextCursor! }, at(0))
+    const next = await listGifts(db, { limit: 100, cursor: { after: list.position.nextCursor! } }, at(0))
     expect(next.items.map(g => g.id)).toEqual([...refs].sort().slice(3))
   })
 
