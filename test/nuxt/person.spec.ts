@@ -50,6 +50,30 @@ describe('the ornament action on a discovered person', () => {
   })
 })
 
+describe('the repositories that name a discovered person', () => {
+  const namedBy = Array.from({ length: 5 }, (_, i) => `frosty/pkg-${i}`)
+
+  it('names them in the row, with no disclosure, when there are only a few', async () => {
+    const wrapper = await mountSuspended(PersonItem, { props: { person: { ...named, namedBy: namedBy.slice(0, 3) }, signedIn: false } })
+    expect(wrapper.find('.named').text()).toBe('Named by the project in its funding settings: frosty/pkg-0, frosty/pkg-1, frosty/pkg-2.')
+    expect(wrapper.find('details').exists()).toBe(false)
+  })
+
+  it('keeps the rest behind a disclosure, so a project that names dozens does not fill the row', async () => {
+    const wrapper = await mountSuspended(PersonItem, { props: { person: { ...named, namedBy }, signedIn: false } })
+    expect(wrapper.find('.named').text()).toBe('Named by the project in its funding settings: frosty/pkg-0, frosty/pkg-1, frosty/pkg-2 and 2 others.')
+    const rest = wrapper.find('details')
+    expect(rest.find('summary').text()).toBe('Show the other 2 repositories')
+    expect(rest.find('p').text()).toBe('frosty/pkg-3, frosty/pkg-4')
+  })
+
+  it('counts one more in the singular', async () => {
+    const wrapper = await mountSuspended(PersonItem, { props: { person: { ...named, namedBy: namedBy.slice(0, 4) }, signedIn: false } })
+    expect(wrapper.find('.named').text()).toBe('Named by the project in its funding settings: frosty/pkg-0, frosty/pkg-1, frosty/pkg-2 and 1 other.')
+    expect(wrapper.find('details summary').text()).toBe('Show the other repository')
+  })
+})
+
 describe('the actions a visitor who has not signed in is offered', () => {
   function signInLink(wrapper: VueWrapper, label: string) {
     return wrapper.findAll('a').find(link => link.attributes('aria-label') === label)

@@ -15,6 +15,7 @@ const emit = defineEmits<{
 }>()
 
 const MAX_REPOS_SHOWN = 3
+const MAX_NAMED_SHOWN = 3
 
 const id = useId()
 const route = useRoute()
@@ -37,6 +38,8 @@ const ornament = computed(() => {
 })
 const shownRepos = computed(() => props.person.repos.slice(0, MAX_REPOS_SHOWN))
 const moreRepos = computed(() => props.person.repos.length - shownRepos.value.length)
+const shownNamed = computed(() => props.person.namedBy.slice(0, MAX_NAMED_SHOWN))
+const hiddenNamed = computed(() => props.person.namedBy.slice(MAX_NAMED_SHOWN))
 /** The login shows in the row, so the button label stays short and the accessible name carries it. */
 const giveLabel = computed(() => given.value ? `Your present for ${props.person.login}` : `Give a present to ${props.person.login}`)
 
@@ -87,8 +90,15 @@ async function onHung(giftId: string, anonymous: boolean) {
           v-if="person.namedBy.length > 0"
           class="named"
         >
-          Named by the project in its funding settings: {{ person.namedBy.join(', ') }}.
+          Named by the project in its funding settings: {{ shownNamed.join(', ') }}{{ hiddenNamed.length > 0 ? ` and ${hiddenNamed.length} ${hiddenNamed.length === 1 ? 'other' : 'others'}` : '' }}.
         </p>
+        <details
+          v-if="hiddenNamed.length > 0"
+          class="named-rest"
+        >
+          <summary>Show the other {{ hiddenNamed.length === 1 ? 'repository' : `${hiddenNamed.length} repositories` }}</summary>
+          <p>{{ hiddenNamed.join(', ') }}</p>
+        </details>
         <p
           v-if="person.repos.length > 0"
           class="muted"
@@ -277,6 +287,28 @@ async function onHung(giftId: string, anonymous: boolean) {
 .named {
   color: var(--color-accent-strong);
   font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.named-rest {
+  min-width: 0;
+  color: var(--color-text);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.named-rest summary {
+  width: fit-content;
+  color: var(--color-accent-strong);
+  cursor: pointer;
+}
+
+.named-rest summary:hover {
+  color: var(--color-text);
+}
+
+.named-rest p {
+  margin: 0.25rem 0 0;
 }
 
 .muted {
