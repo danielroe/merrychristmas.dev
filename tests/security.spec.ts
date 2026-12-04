@@ -186,7 +186,7 @@ test('streams a scan as NDJSON and ends with the ranking', async ({ page }) => {
   expect(response.status).toBe(200)
   expect(response.headers['content-type']).toContain('application/x-ndjson')
   const events = response.text.trim().split('\n').map(line => JSON.parse(line))
-  expect(events[0]).toEqual({ type: 'resolved', repos: 2, unresolved: ['not-on-npm'] })
+  expect(events[0]).toEqual({ type: 'resolved', repos: 2, unresolved: ['not-on-npm'], lookupFailed: [] })
   expect(events.filter(e => e.type === 'repo').map(e => e.repo.repo).sort()).toEqual(['one/core', 'two-org/utils'])
   expect(events.at(-2).type).toBe('ranked')
   expect(events.at(-1)).toEqual({ type: 'done' })

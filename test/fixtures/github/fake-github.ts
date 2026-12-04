@@ -88,6 +88,11 @@ export interface FakeWorld {
   packages: Record<string, unknown>
   /** `ecosystem:name`, such as `pypi:requests`, to the `codeRepository` ecosyste.ms gives, or null for none. */
   ecosystemPackages?: Record<string, string | null>
+  /**
+   * What the npm registry or ecosyste.ms responds with for a package, by `ecosystem:name` such as
+   * `npm:four-lib`, in place of the package. `hang` responds only by failing once the request is aborted.
+   */
+  registryFailures?: Record<string, { status: number, headers?: Record<string, string> } | 'hang'>
   /** Remaining REST and GraphQL calls per login. Defaults to 5000. */
   rateLimitRemaining?: Record<string, number>
   /** The OAuth scopes each login's token was granted. Defaults to `read:user`, all the site asks for. */
@@ -734,6 +739,19 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
     })
   }
 
+  function registryFailure(key: string, signal: AbortSignal): Promise<Response> | null {
+    const failure = world.registryFailures?.[key]
+    if (!failure) {
+      return null
+    }
+    if (failure === 'hang') {
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    }
+    return Promise.resolve(json({ error: 'failure' }, { status: failure.status, headers: failure.headers }))
+  }
+
   return async function fakeFetch(input, init) {
     const request = new Request(input, init)
     const url = new URL(request.url)
@@ -776,6 +794,10 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
     if (url.origin === 'https://registry.npmjs.org' && request.method === 'GET') {
       const match = /^\/(.+)\/latest$/.exec(url.pathname)
       const name = match ? decodeURIComponent(match[1]!) : ''
+      const failure = registryFailure(`npm:${name}`, init?.signal ?? request.signal)
+      if (failure) {
+        return failure
+      }
       if (!(name in world.packages)) {
         return json({ error: 'Not found' }, { status: 404 })
       }
@@ -787,6 +809,10 @@ export function createFakeFetch(world: FakeWorld, options: FakeFetchOptions = {}
       const match = /^\/api\/v1\/registries\/([^/]+)\/packages\/([^/]+)\/codemeta$/.exec(url.pathname)
       const ecosystem = match ? ECOSYSTEM_REGISTRIES[match[1]!] : undefined
       const key = ecosystem ? `${ecosystem}:${decodeURIComponent(match![2]!)}` : ''
+      const failure = registryFailure(key, init?.signal ?? request.signal)
+      if (failure) {
+        return failure
+      }
       if (!world.ecosystemPackages || !(key in world.ecosystemPackages)) {
         return json({ error: 'not found' }, { status: 404 })
       }

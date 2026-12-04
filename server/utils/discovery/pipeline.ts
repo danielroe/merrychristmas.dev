@@ -18,7 +18,10 @@ import type { FundingFileResult } from './funding'
 import { ACCOUNT_BATCH_SIZE, PROFILE_BATCH_SIZE, REPOSITORY_BATCH_SIZE, fetchNamedAccounts, fetchRepositories, fetchSponsorProfiles } from './graphql'
 import type { FetchedAccount } from './graphql'
 import { checkIdentities } from './identity'
+import { RegistryError } from './npm'
 import { lookupPackageRepository } from './packages'
+import { createRegistryFetch, sharedRegistryHosts } from './registry-limits'
+import type { RegistryHosts } from './registry-limits'
 import { repoKey } from './repository'
 import type { GitHubRepoRef } from './repository'
 import type { OptedOut } from './opt-outs'
@@ -33,13 +36,20 @@ const REPO_CACHE_TTL = 14 * DAY
 const MISSING_CACHE_TTL = DAY
 const PROFILE_CACHE_TTL = DAY
 const GITHUB_CONCURRENCY = 8
-const REGISTRY_CONCURRENCY = 16
+const NPM_CONCURRENCY = 16
+const ECOSYSTEMS_CONCURRENCY = 8
+/** How long one package's registry lookup may take, retry included, before it counts as failed. */
+export const LOOKUP_TIMEOUT_MS = 10_000
+/** After this many lookups to one registry time out, the scan sends that registry nothing more. */
+const MAX_LOOKUP_TIMEOUTS = 3
 
 interface DiscoverOptions {
   db: Database
   github: GitHubClient
   /** Used for the npm registry and ecosyste.ms. */
   fetch?: typeof globalThis.fetch
+  /** Each registry host's rate-limit back-off. Defaults to the one this server instance shares. */
+  registryHosts?: RegistryHosts
   now?: () => Date
   sleep?: (ms: number) => Promise<void>
   /** No request or retry starts after this time, in milliseconds on `clock`, and requests in flight are aborted. */
@@ -199,7 +209,7 @@ function createBudget(options: DiscoverOptions): Budget {
     },
     fetch: (input, init) => {
       guard()
-      return fetchImpl(input, { ...init, signal: controller.signal })
+      return fetchImpl(input, { ...init, signal: withBudget(init?.signal ?? undefined) })
     },
     dispose: () => {
       clearTimeout(timer)
@@ -374,32 +384,66 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
   }
   const unique = [...merged.values()]
   const repoByPackage = new Map<string, string | null>()
+  /** Repositories cached for longer than they are trusted, shown only when the package cannot be looked up. */
+  const staleRepos = new Map<string, string>()
   if (unique.length > 0) {
     const cached = await db.select().from(packageRepos)
-      .where(and(inArray(packageRepos.name, [...new Set(unique.map(pkg => pkg.name))]), gt(packageRepos.fetchedAt, cutoff(PACKAGE_CACHE_TTL))))
+      .where(inArray(packageRepos.name, [...new Set(unique.map(pkg => pkg.name))]))
     for (const row of cached) {
-      if (!row.missing || row.fetchedAt > cutoff(MISSING_CACHE_TTL)) {
+      if (row.fetchedAt > cutoff(row.missing ? MISSING_CACHE_TTL : PACKAGE_CACHE_TTL)) {
         repoByPackage.set(packageKey(row), row.repo)
+      }
+      else if (row.repo) {
+        staleRepos.set(packageKey(row), row.repo)
       }
     }
   }
+  const clock = options.clock ?? Date.now
+  const registryFetch = createRegistryFetch(budget.fetch, {
+    hosts: options.registryHosts ?? sharedRegistryHosts,
+    clock,
+    sleep,
+    canWait: ms => budget.open() && (options.deadline === undefined || clock() + ms < options.deadline),
+  })
+  const unresponsive = {
+    npm: { timeouts: 0, controller: new AbortController() },
+    ecosystems: { timeouts: 0, controller: new AbortController() },
+  }
   const resolvedNow: (typeof packageRepos.$inferInsert & Pick<ParsedPackage, 'ecosystem'>)[] = []
-  await forEachConcurrent(unique.filter(pkg => !repoByPackage.has(packageKey(pkg))), REGISTRY_CONCURRENCY, async (pkg) => {
+  async function resolvePackage(pkg: ParsedPackage) {
+    const breaker = unresponsive[pkg.ecosystem === 'npm' ? 'npm' : 'ecosystems']
     if (!canCall()) {
       return
     }
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(new RegistryError('The lookup timed out.')), LOOKUP_TIMEOUT_MS)
+    const signal = AbortSignal.any([timeout.signal, breaker.controller.signal])
     try {
-      const lookup = await lookupPackageRepository(pkg, budget.fetch)
+      const lookup = await lookupPackageRepository(pkg, (input, init) => {
+        signal.throwIfAborted()
+        return registryFetch(input, { ...init, signal })
+      })
       const repo = lookup.kind === 'found' && lookup.repo ? `${lookup.repo.owner}/${lookup.repo.name}` : null
       repoByPackage.set(packageKey(pkg), repo)
       resolvedNow.push({ ecosystem: pkg.ecosystem, name: pkg.name, repo, missing: lookup.kind === 'missing', fetchedAt: now })
     }
-    catch (error) {
-      if (isBudgetError(error)) {
+    catch {
+      if (!budget.open()) {
         stop(budget.reason())
       }
+      else if (timeout.signal.aborted && ++breaker.timeouts >= MAX_LOOKUP_TIMEOUTS) {
+        breaker.controller.abort(new RegistryError('The registry is not responding.'))
+      }
     }
-  })
+    finally {
+      clearTimeout(timer)
+    }
+  }
+  const pending = unique.filter(pkg => !repoByPackage.has(packageKey(pkg)))
+  await Promise.all([
+    forEachConcurrent(pending.filter(pkg => pkg.ecosystem === 'npm'), NPM_CONCURRENCY, resolvePackage),
+    forEachConcurrent(pending.filter(pkg => pkg.ecosystem !== 'npm'), ECOSYSTEMS_CONCURRENCY, resolvePackage),
+  ])
   if (resolvedNow.length > 0) {
     await db.insert(packageRepos).values(byKey(resolvedNow, packageKey))
       .onConflictDoUpdate({ target: [packageRepos.ecosystem, packageRepos.name], set: { repo: sql`excluded.repo`, missing: sql`excluded.missing`, fetchedAt: sql`excluded.fetched_at` } })
@@ -407,8 +451,14 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
 
   const declared = new Map<string, RepoGroup>()
   const unresolved: string[] = []
+  const lookupFailed: string[] = []
   for (const pkg of unique) {
-    const repo = repoByPackage.get(packageKey(pkg))
+    const cacheKey = packageKey(pkg)
+    const repo = repoByPackage.has(cacheKey) ? repoByPackage.get(cacheKey) ?? null : staleRepos.get(cacheKey)
+    if (repo === undefined) {
+      lookupFailed.push(pkg.name)
+      continue
+    }
     if (!repo) {
       unresolved.push(pkg.name)
       continue
@@ -506,7 +556,7 @@ async function run(packages: ParsedPackage[], options: DiscoverOptions, budget: 
     groups.set(canonical, merged)
   }
 
-  channel.push({ type: 'resolved', repos: groups.size + local.length, unresolved })
+  channel.push({ type: 'resolved', repos: groups.size + local.length, unresolved, lookupFailed })
   for (const { group, status } of local) {
     channel.push({
       type: 'repo',

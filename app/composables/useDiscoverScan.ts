@@ -12,6 +12,7 @@ export function useDiscoverScan() {
   const sample = ref<string | null>(null)
   const repoTotal = ref(0)
   const unresolved = ref<string[]>([])
+  const lookupFailed = ref<string[]>([])
   const repos = shallowRef<ScannedRepo[]>([])
   const scanned = ref(0)
   const profiles = shallowRef(new Map<number, SponsorProfile>())
@@ -29,6 +30,7 @@ export function useDiscoverScan() {
       case 'resolved':
         repoTotal.value = event.repos
         unresolved.value = event.unresolved
+        lookupFailed.value = event.lookupFailed
         break
       case 'repo':
         repos.value = [...repos.value, event.repo]
@@ -71,6 +73,7 @@ export function useDiscoverScan() {
     sample.value = null
     repoTotal.value = 0
     unresolved.value = []
+    lookupFailed.value = []
     repos.value = []
     scanned.value = 0
     profiles.value = new Map()
@@ -145,5 +148,5 @@ export function useDiscoverScan() {
 
   onScopeDispose(() => controller?.abort())
 
-  return { state, sample, repoTotal, scanned, unresolved, repos, profiles, stopped, failure, ranking, start, loadExample, reset }
+  return { state, sample, repoTotal, scanned, unresolved, lookupFailed, repos, profiles, stopped, failure, ranking, start, loadExample, reset }
 }

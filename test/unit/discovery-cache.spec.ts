@@ -383,7 +383,7 @@ describe('the shared package cache', () => {
     const db = await createTestDatabase()
     const world = createWorld()
     const first = await scanPackages(db, world, NOW)
-    expect(first.events[0]).toEqual({ type: 'resolved', repos: 0, unresolved: ['not-on-npm', 'no-repo'] })
+    expect(first.events[0]).toEqual({ type: 'resolved', repos: 0, unresolved: ['not-on-npm', 'no-repo'], lookupFailed: [] })
 
     world.packages['not-on-npm'] = 'four/lib'
     const sameDay = await scanPackages(db, world, new Date(NOW.getTime() + 12 * 60 * 60 * 1000))
@@ -392,7 +392,7 @@ describe('the shared package cache', () => {
 
     const nextDay = await scanPackages(db, world, new Date(NOW.getTime() + DAY + 60_000))
     expect(nextDay.registry).toEqual(['/not-on-npm/latest'])
-    expect(nextDay.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'] })
+    expect(nextDay.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'], lookupFailed: [] })
   })
 
   it('keeps packages of the same name in different ecosystems apart', async () => {
@@ -411,12 +411,12 @@ describe('the shared package cache', () => {
     }
 
     const first = await scan()
-    expect(first.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'] })
+    expect(first.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'], lookupFailed: [] })
     expect(first.lookups.sort()).toEqual(['https://packages.ecosyste.ms/api/v1/registries/pypi.org/packages/no-repo/codemeta', 'https://registry.npmjs.org/no-repo/latest'])
 
     const second = await scan()
     expect(second.lookups).toEqual([])
-    expect(second.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'] })
+    expect(second.events[0]).toEqual({ type: 'resolved', repos: 1, unresolved: ['no-repo'], lookupFailed: [] })
     expect(second.events).toContainEqual({ type: 'repo', repo: expect.objectContaining({ repo: 'four/lib', packages: ['no-repo'] }) })
   })
 })

@@ -145,7 +145,7 @@ describe('discover', () => {
     const { run, requests, sleeps } = setup()
     const events = await run(db, PACKAGES)
 
-    expect(events[0]).toEqual({ type: 'resolved', repos: 5, unresolved: ['gitlab-thing', 'no-repo', 'not-on-npm'] })
+    expect(events[0]).toEqual({ type: 'resolved', repos: 5, unresolved: ['gitlab-thing', 'no-repo', 'not-on-npm'], lookupFailed: [] })
     expect(events.at(-1)).toEqual({ type: 'done' })
     expect(events.some(e => e.type === 'stopped')).toBe(false)
 
@@ -212,7 +212,7 @@ describe('discover', () => {
       { ecosystem: 'gem', name: 'not-indexed', direct: false },
     ])
 
-    expect(events[0]).toEqual({ type: 'resolved', repos: 3, unresolved: ['someone/no-repo', 'on-gitlab', 'not-indexed'] })
+    expect(events[0]).toEqual({ type: 'resolved', repos: 3, unresolved: ['someone/no-repo', 'on-gitlab', 'not-indexed'], lookupFailed: [] })
     const byName = repos(events)
     expect(byName.get('one/core')).toMatchObject({ status: 'ok', direct: true, packages: ['one-core'] })
     expect(byName.get('four/lib')).toMatchObject({ status: 'ok', packages: ['four-lib'] })

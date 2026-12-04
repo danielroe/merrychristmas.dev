@@ -80,6 +80,10 @@ async function scan(spec: ExampleSpec, github: GitHubClient, db: Database): Prom
     hideSponsored: false,
   })) {
     if (event.type === 'resolved') {
+      if (event.lookupFailed.length > 0) {
+        controller.abort()
+        throw new Error(`${spec.source}: ${event.lookupFailed.length} packages could not be looked up in their registry. Try again later.`)
+      }
       repoTotal = event.repos
       unresolved = event.unresolved
     }

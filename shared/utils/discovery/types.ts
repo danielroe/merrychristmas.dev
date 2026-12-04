@@ -60,7 +60,11 @@ export interface NamedAccount {
 
 /** One line of the NDJSON stream `POST /api/discover` responds with. */
 export type DiscoverEvent
-  = | { type: 'resolved', repos: number, unresolved: string[] }
+  /**
+   * `unresolved` packages have no GitHub repository. `lookupFailed` packages could not be looked up,
+   * because their registry failed, timed out or is rate limited.
+   */
+  = | { type: 'resolved', repos: number, unresolved: string[], lookupFailed: string[] }
     | { type: 'repo', repo: ScannedRepo }
     /** Funding links for a repository already sent, read after every repository's contributors. */
     | { type: 'funding', repo: string, funding: FundingLink[] }

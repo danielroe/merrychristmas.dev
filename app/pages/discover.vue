@@ -1048,6 +1048,12 @@ function formatDate(iso: string) {
           >
             {{ scan.unresolved.value.length }} packages have no GitHub repository, so they are not included.
           </p>
+          <p
+            v-if="scan.lookupFailed.value.length > 0"
+            class="results__aside"
+          >
+            {{ count(scan.lookupFailed.value.length, 'package', 'packages') }} couldn't be looked up right now, so {{ scan.lookupFailed.value.length === 1 ? 'it is' : 'they are' }} not included. Try again later.
+          </p>
           <DiscoverShareResult
             v-if="shareable"
             :people="listedPeople.length"
