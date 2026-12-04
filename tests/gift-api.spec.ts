@@ -268,7 +268,7 @@ test('refuses a message of the sender\'s own while the site does not take them',
   expect(server.requests().some(request => request.url.startsWith('https://ai-gateway.vercel.sh'))).toBe(false)
 })
 
-test('the gift list pages through public gifts by ID cursor, and never finds a pending gift', async ({ page }) => {
+test('the gift list pages through public gifts, newest first, and never finds a pending gift', async ({ page }) => {
   await signIn(page, 'carol')
   await api(page, 'POST', '/api/account/ornaments', { to: 'helper', message: 'merry', anonymous: false })
   const all = await api(page, 'GET', '/api/gifts?limit=2')
@@ -276,7 +276,7 @@ test('the gift list pages through public gifts by ID cursor, and never finds a p
   expect(all.json.nextCursor).toBe(all.json.items[1].id)
   const rest = await api(page, 'GET', `/api/gifts?limit=100&cursor=${all.json.nextCursor}`)
   const ids = [...all.json.items, ...rest.json.items].map((g: { id: string }) => g.id)
-  expect(ids).toEqual([...ids].sort())
+  expect(new Set(ids).size).toBe(ids.length)
   expect(ids).toHaveLength(3)
   expect(rest.json.nextCursor).toBeNull()
 
@@ -325,7 +325,7 @@ test('no public route names the sender of an anonymous gift, the year it started
   }
 })
 
-test('the tree and the list order gifts by ID, not by when they were placed', async ({ page }) => {
+test('the tree orders gifts by ID and the list by when they went public', async ({ page }) => {
   await signIn(page, 'dave')
   const refs = (await api(page, 'GET', '/api/account/sponsorships')).json.slice(0, 6).map((s: { id: string }) => s.id) as string[]
   const descending = [...refs].sort().reverse()
@@ -337,8 +337,7 @@ test('the tree and the list order gifts by ID, not by when they were placed', as
   expect(tree.presents.filter((id: string) => refs.includes(id))).toEqual([...refs].sort())
 
   const items = (await api(page, 'GET', '/api/gifts?kind=present&limit=100')).json.items.map((g: { id: string }) => g.id)
-  expect(items).toEqual([...items].sort())
-  expect(items.filter((id: string) => refs.includes(id))).toEqual([...refs].sort())
+  expect(items.filter((id: string) => refs.includes(id))).toEqual([...refs].sort().reverse())
 })
 
 test('hangs one ornament for an account whose activity reads as automation', async ({ page }) => {

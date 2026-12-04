@@ -92,14 +92,14 @@ test('refuses a message while the decision model cannot be reached', async ({ pa
 })
 
 test('the admin page is a 404 for anyone not on the allowlist', async ({ page }) => {
-  const [ornament] = (await api(page, 'GET', '/api/gifts?kind=ornament')).json.items
+  const ornament = (await api(page, 'GET', '/api/gifts?kind=ornament&q=bob')).json.items[0]
   expect((await api(page, 'GET', '/api/admin/messages')).status).toBe(404)
   expect((await page.goto('/admin'))!.status()).toBe(404)
   await signIn(page, 'carol')
   expect((await api(page, 'GET', '/api/admin/messages')).status).toBe(404)
   expect((await api(page, 'PATCH', `/api/admin/messages/${ornament.id}`, { hidden: true })).status).toBe(404)
   expect((await api(page, 'PUT', '/api/admin/bans/1002', { banned: true })).status).toBe(404)
-  expect((await api(page, 'GET', '/api/gifts?kind=ornament')).json.items[0].customMessage).toBe('Your docs got me through my first job.')
+  expect((await api(page, 'GET', '/api/gifts?kind=ornament&q=bob')).json.items[0].customMessage).toBe('Your docs got me through my first job.')
   expect((await page.goto('/admin'))!.status()).toBe(404)
   await page.goto('/me')
   await expect(page.getByRole('link', { name: 'Review ornament messages' })).toHaveCount(0)
@@ -133,7 +133,7 @@ test('an admin hides a message, and bans its sender', async ({ page }) => {
 
   await item.getByRole('button', { name: 'Show it' }).click()
   await expect(status).toHaveText('Showing the message from bob again.')
-  expect((await api(page, 'GET', '/api/gifts?kind=ornament')).json.items[0].customMessage).toBe('Your docs got me through my first job.')
+  expect((await api(page, 'GET', '/api/gifts?kind=ornament&q=bob')).json.items[0].customMessage).toBe('Your docs got me through my first job.')
 
   await item.getByRole('button', { name: 'Ban bob' }).click()
   await expect(status).toHaveText('Banned bob and hid their messages.')
