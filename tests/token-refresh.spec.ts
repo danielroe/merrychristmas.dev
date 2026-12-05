@@ -1,11 +1,24 @@
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { BrowserContext, Page } from '@playwright/test'
 import type { FakeWorld } from '../test/fixtures/github/fake-github'
+import { createWorld } from '../test/fixtures/github/world'
 import { api, authorizeUrl, callbackUrl, fakeGitHubServer, returnFromGitHub, signIn } from './support/fake-github'
 
 const server = fakeGitHubServer('token-refresh')
 test.use({ nuxt: server.nuxt })
 test.describe.configure({ mode: 'serial' })
+
+test.beforeEach(async ({ page }) => {
+  // Every account checked for gifts that arrived just now, so the toast for them reads nothing
+  // and the only account reads are the ones each test makes.
+  await page.addInitScript((accounts) => {
+    // `about:blank` has no storage.
+    if (location.protocol === 'about:') return
+    for (const account of accounts) {
+      localStorage.setItem(`merrychristmas:received-seen:${account}`, JSON.stringify({ checkedAt: Date.now(), seen: [] }))
+    }
+  }, createWorld().accounts.map(account => account.id))
+})
 
 /** A world whose OAuth app issues refresh tokens, with `changes` on top of the defaults. */
 function refreshable(changes: Partial<FakeWorld> = {}) {

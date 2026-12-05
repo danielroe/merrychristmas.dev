@@ -20,6 +20,7 @@ const { aboveTreeControls = false } = defineProps<{
 const route = useRoute()
 const { user } = useUserSession()
 const $accountFetch = useAccountFetch()
+const nuxtApp = useNuxtApp()
 const text = useGiftText()
 
 const counts = shallowRef<{ presents: number, ornaments: number } | null>(null)
@@ -60,14 +61,11 @@ async function checkArrivals(account: number) {
   const last = readLastVisit(key)
   if (last && Date.now() - last.checkedAt < CHECK_EVERY_MS) return
 
-  let received: ReceivedGifts
-  try {
-    received = await $accountFetch<ReceivedGifts>('/api/account/received')
-  }
-  catch {
-    // The next page load tries again.
-    return
-  }
+  // A page that read them on the server, `/me`, hands them over in its payload. Only that is read,
+  // with no ref kept, so the page still reads them afresh when the visitor comes back to it.
+  const rendered = nuxtApp.payload.data['account-received'] as ReceivedGifts | undefined
+  const received = rendered ?? await readReceived()
+  if (!received) return
   try {
     localStorage.setItem(key, JSON.stringify({ checkedAt: Date.now(), seen: received.gifts.map(gift => gift.id) } satisfies LastVisit))
   }
@@ -81,6 +79,17 @@ async function checkArrivals(account: number) {
   const seen = new Set(last.seen)
   const arrived = received.gifts.filter(gift => !seen.has(gift.id))
   if (arrived.length > 0) show(countKinds(arrived))
+}
+
+/** Reads the gifts for the visitor, or null when that fails. */
+async function readReceived(): Promise<ReceivedGifts | null> {
+  try {
+    return await $accountFetch<ReceivedGifts>('/api/account/received')
+  }
+  catch {
+    // The next page load tries again.
+    return null
+  }
 }
 
 /** The last visit's check, or null for a first visit or anything unreadable. */
@@ -117,7 +126,7 @@ function resumeClosing(event?: FocusEvent | PointerEvent) {
   const toast = event?.currentTarget as HTMLElement | undefined
   if (toast?.matches(':hover, :focus-within')) return
   clearTimeout(timer)
-  timer = setTimeout(close, SHOWN_MS)
+  timer = setTimeout(close, window.__ARRIVALS_SHOWN_MS__ ?? SHOWN_MS)
 }
 
 function close() {
@@ -130,6 +139,13 @@ onBeforeUnmount(() => clearTimeout(timer))
 interface LastVisit {
   checkedAt: number
   seen: string[]
+}
+
+declare global {
+  interface Window {
+    /** How long the toast stays, for tests on a page that may load slowly. */
+    __ARRIVALS_SHOWN_MS__?: number
+  }
 }
 </script>
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
-import { api, fakeGitHubServer, signIn } from './support/fake-github'
+import { api, fakeGitHubServer, signIn, waitForHydration } from './support/fake-github'
 
 const server = fakeGitHubServer('account-reads')
 server.updateWorld((world) => {
@@ -225,6 +225,7 @@ test('makes no gifts read on a page whose session has ended', async ({ page }) =
   await signIn(page, 'read-signed-out')
   await page.goto('/gifts')
   await expect(page.getByRole('heading', { level: 1, name: 'Every gift on the tree' })).toBeVisible()
+  await waitForHydration(page)
   const origin = new URL(page.url()).origin
   expect((await page.request.post('/auth/sign-out', { headers: { origin, 'sec-fetch-site': 'same-origin' }, maxRedirects: 0 })).status()).toBe(303)
 

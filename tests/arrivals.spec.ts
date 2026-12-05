@@ -9,6 +9,10 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQ
 const MAINTAINER_ONE = 2001
 
 test.beforeEach(async ({ page }) => {
+  // The toast closes itself after a few seconds, which a slow page load could outlast.
+  await page.addInitScript(() => {
+    window.__ARRIVALS_SHOWN_MS__ = 600_000
+  })
   await page.route(/^https:\/\/(avatars\.githubusercontent\.com|github\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }))
 })
 
@@ -29,6 +33,8 @@ test('tells a returning recipient what arrived for them since their last visit',
   await signIn(page, 'maintainer-one')
   await expect.poll(() => seenBy(page, MAINTAINER_ONE), { timeout: 30_000 }).toEqual([])
   await expect(page.getByText(/arrived for you since your last visit/)).toHaveCount(0)
+  // Checked now that the first visit stored what it saw, so no page of this visit checks again.
+  await leaveForAWhile(page, MAINTAINER_ONE)
 
   await signIn(page, 'alice')
   const ref = (await api(page, 'GET', '/api/account/sponsorships')).json.find((s: { to: { login: string } }) => s.to.login === 'maintainer-one').id
@@ -37,19 +43,22 @@ test('tells a returning recipient what arrived for them since their last visit',
   expect((await api(page, 'POST', '/api/account/ornaments', { to: 'maintainer-one', message: 'depend', anonymous: false })).status).toBe(201)
   await expect(page.getByText(/arrived for you since your last visit/)).toHaveCount(0)
 
-  // Coming straight back reads nothing, so the toast waits for a visit after a while.
   await signIn(page, 'maintainer-one')
-  await expect.poll(() => seenBy(page, MAINTAINER_ONE)).toEqual([])
-  await leaveForAWhile(page, MAINTAINER_ONE)
-  await page.reload()
   const toast = page.getByRole('status').filter({ hasText: '1 present and 1 ornament have arrived for you since your last visit.' })
   await expect(toast).toBeVisible({ timeout: 30_000 })
   await expect(toast.getByRole('link', { name: 'See them' })).toHaveAttribute('href', '/me#received-heading')
   await toast.getByRole('button', { name: 'Dismiss' }).click()
   await expect(page.getByText(/arrived for you since your last visit/)).toHaveCount(0)
 
+  // The next visit after a while has nothing new to show.
   await leaveForAWhile(page, MAINTAINER_ONE)
   await page.reload()
-  await expect.poll(() => seenBy(page, MAINTAINER_ONE)).toHaveLength(2)
+  await expect.poll(() => checkedAgo(page, MAINTAINER_ONE), { timeout: 30_000 }).toBeLessThan(60_000)
+  expect(await seenBy(page, MAINTAINER_ONE)).toHaveLength(2)
   await expect(page.getByText(/arrived for you since your last visit/)).toHaveCount(0)
 })
+
+/** How long ago the toast last checked for an account. */
+async function checkedAgo(page: Page, account: number): Promise<number> {
+  return await page.evaluate(key => Date.now() - JSON.parse(localStorage.getItem(key)!).checkedAt, `merrychristmas:received-seen:${account}`)
+}
