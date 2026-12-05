@@ -785,6 +785,8 @@ const label = computed(() => {
 }
 
 .tree-view__controls {
+  /* The toast for gifts that arrived since the last visit sits above these. */
+  anchor-name: --tree-view-controls;
   position: absolute;
   z-index: 3;
   right: 1rem;

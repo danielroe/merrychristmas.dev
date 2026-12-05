@@ -88,6 +88,8 @@ NUXT_PUBLIC_GIFTS_API_BASE=/_fixtures/api/medium pnpm dev
 
 The size is `empty`, `one`, `small`, `medium`, `large` (50,000 presents and 20,000 ornaments), `<presents>x<ornaments>`, or `<presents>x<ornaments>x<new>` to set how many presents are new this Christmas.
 
+A signed-in visitor sees a toast when gifts arrived for them since their last visit. To look at it without signing in, add `?arrivals=<presents>x<ornaments>` to any page in development, such as `/?arrivals=3x1`.
+
 To measure frame times with the large dataset:
 
 ```bash

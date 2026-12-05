@@ -89,6 +89,7 @@ const links = [
     </main>
     <SiteFooter :snow="onTree" />
     <NuxtRouteAnnouncer />
+    <AccountArrivalsToast :above-tree-controls="onTree" />
   </div>
 </template>
 
