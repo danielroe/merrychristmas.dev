@@ -36,12 +36,14 @@ export function preferredLocale(header: string | null | undefined): string | und
   return ranked[0] ? canonical(ranked[0].tag)!.toString() : undefined
 }
 
-/** A tree height, given in metres, in the unit and number format of a locale. */
+/**
+ * A tree height, given in metres, in the unit of a locale. The number itself
+ * is always written the English way, like every other number on the site.
+ */
 export function formatTreeHeight(metres: number, locale: string | undefined): string {
   const unit = heightUnit(locale)
   const value = unit === 'foot' ? metres / 0.3048 : metres
-  const formatLocale = canonical(locale) ? locale : DEFAULT_LOCALE
-  return new Intl.NumberFormat(formatLocale, {
+  return new Intl.NumberFormat(DEFAULT_LOCALE, {
     style: 'unit',
     unit,
     unitDisplay: 'short',

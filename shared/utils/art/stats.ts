@@ -20,9 +20,9 @@ interface StatRow {
  * in their order: new sponsorships this Christmas, sponsorships in all,
  * thank-yous and the tree's height.
  */
-export function statRows(stats: TreeStats | null | undefined, heightLocale: string | undefined, numberLocale = heightLocale ?? DEFAULT_LOCALE): StatRow[] {
-  const format = new Intl.NumberFormat(numberLocale)
-  const plural = new Intl.PluralRules(numberLocale)
+export function statRows(stats: TreeStats | null | undefined, heightLocale: string | undefined): StatRow[] {
+  const format = new Intl.NumberFormat(DEFAULT_LOCALE)
+  const plural = new Intl.PluralRules(DEFAULT_LOCALE)
   const count = (icon: StatIcon, n: number | undefined, one: string, other: string, qualifier = ''): StatRow => {
     const form = n !== undefined && plural.select(n) === 'one' ? one : other
     return {

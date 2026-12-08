@@ -10,7 +10,7 @@ const { stats, thinned = false } = defineProps<{
 
 const copy = useTreeCopy()
 const locale = useTreeLocale()
-const rows = computed(() => statRows(stats, locale.value, 'en-GB'))
+const rows = computed(() => statRows(stats, locale.value))
 const note = useTemplateRef<HTMLElement>('note')
 
 /** `note` is the tab on the panel's top edge that says to zoom in, laid out whether shown or not. */

@@ -12,9 +12,9 @@ describe('tree height units', () => {
     }
   })
 
-  it('formats the height in the locale', () => {
+  it('picks the unit from the locale but always writes English numbers', () => {
     expect(formatTreeHeight(34.6, 'en-GB')).toBe('34.6 m')
-    expect(formatTreeHeight(34.6, 'de-DE')).toBe('34,6 m')
+    expect(formatTreeHeight(34.6, 'de-DE')).toBe('34.6 m')
     expect(formatTreeHeight(34.6, 'en-US')).toBe('113.5 ft')
     expect(formatTreeHeight(1.2, undefined)).toBe('1.2 m')
     expect(formatTreeHeight(1.2, 'not a locale')).toBe('1.2 m')
