@@ -48,6 +48,11 @@ const EXAMPLES: ExampleSpec[] = [
   { slug: 'vite', source: 'vitejs/vite', description: '60 of the packages the build tool runs on.', limit: 60 },
   { slug: 'uv', source: 'astral-sh/uv', description: '60 of the Rust and Python packages a package manager is built with.', limit: 60 },
   { slug: 'flask', source: 'pallets/flask', description: 'Every package a small Python web framework depends on.', limit: 80 },
+  { slug: 'next', source: 'vercel/next.js', description: '60 of the packages the React framework is built on.', limit: 60 },
+  { slug: 'svelte', source: 'sveltejs/svelte', description: '60 of the packages the compiler and framework are built on.', limit: 60 },
+  { slug: 'pnpm', source: 'pnpm/pnpm', description: '60 of the packages the fast, disk-efficient package manager is built on.', limit: 60 },
+  { slug: 'satori', source: 'vercel/satori', description: '60 of the packages that turn HTML and CSS into SVG.', limit: 60 },
+  { slug: 'turborepo', source: 'vercel/turborepo', description: '60 of the packages the build system is built on.', limit: 60 },
 ]
 
 const OUTPUT = fileURLToPath(new URL('../server/utils/discovery/example-scans.json', import.meta.url))
