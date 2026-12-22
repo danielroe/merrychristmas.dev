@@ -24,7 +24,10 @@ function gaps(checks: number[], from: number) {
 
 describe('the sponsorship watch', () => {
   beforeEach(() => vi.useFakeTimers({ now: 0 }))
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
 
   it('checks a few seconds apart at first, then further apart', async () => {
     const { watch, checks } = setup()
@@ -75,6 +78,19 @@ describe('the sponsorship watch', () => {
     watch.resume()
     await vi.advanceTimersByTimeAsync(0)
     expect(checks).toEqual([5 * 60_000])
+  })
+
+  it.each(['2026-12-09', '2026-12-25', '2027-01-20'])('checks at once on a return before the first check on %s', async (date) => {
+    vi.setSystemTime(date)
+    const fakeSetTimeout = setTimeout
+    // Browsers convert the delay to a signed 32-bit integer.
+    vi.stubGlobal('setTimeout', (callback: () => void, delay: number) => fakeSetTimeout(callback, delay | 0))
+    const { watch, checks } = setup()
+    watch.start()
+    watch.suspend()
+    watch.resume()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(checks).toEqual([Date.parse(date)])
   })
 
   it('does not check twice at once when the tab regains focus right after a check', async () => {

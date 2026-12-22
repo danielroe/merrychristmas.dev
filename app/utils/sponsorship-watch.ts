@@ -65,7 +65,7 @@ export function createSponsorshipWatch({ check, active, onState, now = () => Dat
   function schedule(delay: number) {
     clear()
     if (state !== 'watching' || !active()) return
-    timer = setTimeout(tick, Math.max(delay, notBefore - now()))
+    timer = setTimeout(tick, Math.max(0, delay, notBefore - now()))
   }
 
   async function tick() {
