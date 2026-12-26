@@ -30,7 +30,7 @@
     "knip": "knip"
   },
   "dependencies": {
-    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite": "0.6.4",
     "@neondatabase/serverless": "1.2.2",
     "@nuxt/eslint": "^1.17.0",
     "@nuxt/fonts": "^1.2.2",
@@ -38,15 +38,15 @@
     "@nuxt/scripts": "^1.3.15",
     "@nuxtjs/html-validator": "^2.1.0",
     "@takumi-rs/core": "^2.22.1",
-    "@unveil/identity": "3.3.0",
+    "@unveil/identity": "3.3.1",
     "beasties": "^0.5.7",
     "drizzle-orm": "0.45.4",
     "lru-cache": "^11.5.4",
     "nuxt": "^5.0.0-alpha.0",
-    "nuxt-auth-utils": "0.6.2",
+    "nuxt-auth-utils": "0.6.5",
     "nuxt-og-image": "^7.3.0",
     "smol-toml": "^1.9.1",
-    "tinyaml": "0.1.2",
+    "tinyaml": "0.1.4",
     "vue": "3.5.47",
     "vue-router": "^5.6.0",
     "yaml": "2.9.1"
@@ -54,7 +54,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@nuxt/test-utils": "4.4.0",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.1",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
@@ -64,13 +64,13 @@
     "knip": "6.53.0",
     "nano-staged": "1.0.2",
     "nitro": "^3.0.261221-rc",
-    "playwright-core": "1.65.2",
+    "playwright-core": "1.66.1",
     "sharp": "0.35.6",
     "simple-git-hooks": "2.14.0",
     "subset-font": "2.10.0",
     "typescript": "6.0.3",
     "vitest": "5.1.2",
-    "vue-tsc": "3.3.14",
+    "vue-tsc": "3.4.4",
     "zod": "4.6.7"
   },
   "engines": {
@@ -82,7 +82,7 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "12.26.0",
+      "version": "12.31.0",
       "onFail": "download"
     }
   },
